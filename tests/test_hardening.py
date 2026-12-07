@@ -411,40 +411,46 @@ def test_unknown_default_strategy_is_reported() -> None:
     assert problem is not None and "agent.default_strategy" in problem.message
 
 
-def _settings_with_lengths(max_tokens: int, reranker_max_length: int) -> Settings:
+def _settings_with_lengths(
+    max_tokens: int, reranker_max_length: int = 512, query_max_tokens: int = 64
+) -> Settings:
     base = get_settings()
     return base.model_copy(
         update={
             "chunking": base.chunking.model_copy(update={"max_tokens": max_tokens}),
             "retrieval": base.retrieval.model_copy(
-                update={"reranker_max_length": reranker_max_length}
+                update={
+                    "reranker_max_length": reranker_max_length,
+                    "reranker_query_max_tokens": query_max_tokens,
+                }
             ),
         }
     )
 
 
-def test_configured_reranker_fits_a_chunk_and_a_query() -> None:
-    settings = get_settings()
-    assert (
-        settings.chunking.max_tokens + 2 + startup.RERANK_QUERY_TOKENS
-        <= settings.retrieval.reranker_max_length
-    )
-    assert startup.check_reranker_length(settings) is None
+def test_configured_chunks_fit_the_reranker_budget() -> None:
+    assert startup.check_reranker_length(get_settings()) is None
 
 
-def test_reranker_length_boundary() -> None:
-    assert startup.check_reranker_length(_settings_with_lengths(478, 512)) is None  # 478+2+32
-    problem = startup.check_reranker_length(_settings_with_lengths(479, 512))
+def test_reranker_budget_boundary() -> None:
+    assert startup.check_reranker_length(_settings_with_lengths(444)) is None  # 512 - 4 - 64
+    problem = startup.check_reranker_length(_settings_with_lengths(445))
     assert problem is not None and problem.check == "reranker"
-    assert "reranker_max_length=512" in problem.message and "max_tokens=479" in problem.message
+    assert "max_tokens=445" in problem.message and "budget of 444" in problem.message
+    assert "tokenizer" in problem.message  # notes that the two tokenizers differ
 
 
-def test_short_reranker_fails_startup(tmp_path: Path) -> None:
+def test_reranker_budget_counts_the_query_cap() -> None:
+    assert startup.check_reranker_length(_settings_with_lengths(400, 512, 108)) is None
+    assert startup.check_reranker_length(_settings_with_lengths(400, 512, 109)) is not None
+
+
+def test_oversized_chunks_fail_startup(tmp_path: Path) -> None:
     settings = _settings_with_lengths(450, 256).model_copy(
         update={"paths": _settings_with_index(tmp_path).paths}
     )
     problems = startup.run_checks("cli", settings)
-    assert any(p.check == "reranker" and "= 484" in p.message for p in problems)
+    assert any(p.check == "reranker" and "budget of 188" in p.message for p in problems)
 
 
 def test_invalid_config_message_lists_fields_without_values() -> None:

@@ -1,4 +1,10 @@
-"""Cross-encoder reranking (default model: BAAI/bge-reranker-base, from settings)."""
+"""Cross-encoder reranking (default model: BAAI/bge-reranker-base, from settings).
+
+The reranker reads ``query + chunk`` within ``retrieval.reranker_max_length`` reranker tokens.
+The query is cut to ``retrieval.reranker_query_max_tokens`` first, so a long query never makes
+the model truncate the chunk; the startup check keeps chunks within the rest
+(:func:`reranker_chunk_budget`).
+"""
 
 from __future__ import annotations
 
@@ -11,6 +17,9 @@ from mlsec_planner.models import ScoredChunk
 
 logger = logging.getLogger(__name__)
 
+# <s> query </s></s> chunk </s> for XLM-RoBERTa cross-encoders such as bge-reranker-base.
+PAIR_SPECIAL_TOKENS = 4
+
 
 class RerankError(RuntimeError):
     """The reranker model could not be loaded or failed to score."""
@@ -22,25 +31,55 @@ class Reranker(Protocol):
         ...
 
 
+def reranker_chunk_budget(cfg: RetrievalConfig) -> int:
+    """Reranker tokens left for a chunk: max length minus special tokens and the query cap."""
+    return cfg.reranker_max_length - PAIR_SPECIAL_TOKENS - cfg.reranker_query_max_tokens
+
+
+def truncate_query(query: str, tokenizer: Any, max_tokens: int) -> str:
+    """``query`` cut to at most ``max_tokens`` tokens of ``tokenizer`` (a Hugging Face fast
+    tokenizer, special tokens not counted), at a token boundary; unchanged if it fits."""
+    backend = tokenizer.backend_tokenizer
+    enc = backend.encode(query, add_special_tokens=False)
+    if len(enc.ids) <= max_tokens:
+        return query
+    keep = max_tokens
+    while keep > 0:
+        cut = query[: enc.offsets[keep - 1][1]].rstrip()
+        # Re-tokenizing a prefix can merge differently; shrink until it fits.
+        if len(backend.encode(cut, add_special_tokens=False).ids) <= max_tokens:
+            logger.debug("Reranker query cut from %d to %d tokens", len(enc.ids), keep)
+            return cut
+        keep -= 1
+    return ""
+
+
 class CrossEncoderReranker:
     """sentence-transformers CrossEncoder, loaded on first use."""
 
     def __init__(
         self,
         model_name: str = "BAAI/bge-reranker-base",
-        max_length: int = 256,
+        max_length: int = 512,
         batch_size: int = 16,
         device: str | None = None,
+        query_max_tokens: int = 64,
     ) -> None:
         self.model_name = model_name
         self._max_length = max_length
+        self._query_max_tokens = query_max_tokens
         self._batch_size = batch_size
         self._device = device
         self._model: Any = None
 
     @classmethod
     def from_config(cls, cfg: RetrievalConfig) -> CrossEncoderReranker:
-        return cls(cfg.reranker_model, cfg.reranker_max_length, cfg.reranker_batch_size)
+        return cls(
+            cfg.reranker_model,
+            cfg.reranker_max_length,
+            cfg.reranker_batch_size,
+            query_max_tokens=cfg.reranker_query_max_tokens,
+        )
 
     def _load(self) -> Any:
         if self._model is None:
@@ -63,6 +102,7 @@ class CrossEncoderReranker:
             return []
         model = self._load()
         try:
+            query = truncate_query(query, model.tokenizer, self._query_max_tokens)
             scores = model.predict(
                 [(query, t) for t in texts],
                 batch_size=self._batch_size,
@@ -74,14 +114,14 @@ class CrossEncoderReranker:
         return [float(s) for s in scores]
 
 
-def _rerank_text(hit: ScoredChunk) -> str:
+def rerank_text(hit: ScoredChunk) -> str:
     c = hit.chunk
     return f"{c.section}\n{c.text}" if c.section else c.text
 
 
 def rerank(query: str, hits: Sequence[ScoredChunk], reranker: Reranker) -> list[ScoredChunk]:
     """Reorder ``hits`` by cross-encoder score; the score is added as ``stage_scores['rerank']``."""
-    scores = reranker.score(query, [_rerank_text(h) for h in hits])
+    scores = reranker.score(query, [rerank_text(h) for h in hits])
     if len(scores) != len(hits):
         raise RerankError("Reranker returned the wrong number of scores")
     order = sorted(range(len(hits)), key=lambda i: (-scores[i], i))
@@ -98,4 +138,13 @@ def rerank(query: str, hits: Sequence[ScoredChunk], reranker: Reranker) -> list[
     ]
 
 
-__all__ = ["CrossEncoderReranker", "RerankError", "Reranker", "rerank"]
+__all__ = [
+    "PAIR_SPECIAL_TOKENS",
+    "CrossEncoderReranker",
+    "RerankError",
+    "Reranker",
+    "rerank",
+    "rerank_text",
+    "reranker_chunk_budget",
+    "truncate_query",
+]

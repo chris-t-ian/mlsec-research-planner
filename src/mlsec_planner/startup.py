@@ -10,9 +10,9 @@ Checks, in order:
 2. Secrets the app needs are set: ``OPENROUTER_API_KEY`` and, for the web UI login,
    ``CHAINLIT_AUTH_SECRET``, ``DEMO_USERNAME`` and ``DEMO_PASSWORD`` (presence only).
 3. ``config/strategies.yaml`` loads and contains ``agent.default_strategy``.
-4. The reranker input fits a chunk plus a query: ``chunking.max_tokens`` + 2 special tokens
-   + :data:`RERANK_QUERY_TOKENS` must not exceed ``retrieval.reranker_max_length``, or the
-   reranker would score truncated chunks.
+4. A chunk fits the reranker next to a (truncated) query: ``chunking.max_tokens`` must not
+   exceed ``reranker_max_length - 4 - reranker_query_max_tokens`` (see
+   :func:`~mlsec_planner.retrieval.rerank.reranker_chunk_budget`).
 5. The search index exists and is not empty; otherwise the message names the ingest script.
 """
 
@@ -26,6 +26,7 @@ from pydantic import BaseModel
 
 from mlsec_planner.config import PROJECT_ROOT, ConfigError, Settings, get_settings
 from mlsec_planner.ingest.index import BM25_FILE, CHROMA_DIR, BM25Store, ChunkIndexError
+from mlsec_planner.retrieval.rerank import PAIR_SPECIAL_TOKENS, reranker_chunk_budget
 
 logger = logging.getLogger(__name__)
 
@@ -36,10 +37,6 @@ INGEST_HINT = (
     "`uv run just ingest` (or: `uv run python scripts/build_corpus.py` followed by "
     "`uv run python scripts/ingest.py`)."
 )
-
-# Reranker budget per (query, chunk) pair: the chunk, its 2 special tokens and a short query.
-RERANK_SPECIAL_TOKENS = 2
-RERANK_QUERY_TOKENS = 32
 
 
 class StartupProblem(BaseModel):
@@ -135,18 +132,26 @@ def check_strategies(settings: Settings) -> StartupProblem | None:
 
 
 def check_reranker_length(settings: Settings) -> StartupProblem | None:
-    """None if a full chunk plus a short query fits ``retrieval.reranker_max_length``."""
+    """None if ``chunking.max_tokens`` fits the reranker's chunk budget.
+
+    The budget is in reranker tokens, ``max_tokens`` in embedding-model tokens. The two
+    tokenizers differ; ``tests/test_rerank.py::test_real_chunks_fit_reranker_budget``
+    (integration) checks real chunks with the reranker's own tokenizer.
+    """
+    r = settings.retrieval
     chunk = settings.chunking.max_tokens
-    needed = chunk + RERANK_SPECIAL_TOKENS + RERANK_QUERY_TOKENS
-    limit = settings.retrieval.reranker_max_length
-    if needed <= limit:
+    budget = reranker_chunk_budget(r)
+    if chunk <= budget:
         return None
     return StartupProblem(
         check="reranker",
-        message=f"retrieval.reranker_max_length={limit} is too short for "
-        f"chunking.max_tokens={chunk} ({chunk} + {RERANK_SPECIAL_TOKENS} special + "
-        f"{RERANK_QUERY_TOKENS} query tokens = {needed}); the reranker would cut chunks off. "
-        "Raise reranker_max_length or lower chunking.max_tokens in config/settings.yaml.",
+        message=f"chunking.max_tokens={chunk} exceeds the reranker chunk budget of {budget} "
+        f"tokens (reranker_max_length={r.reranker_max_length} - {PAIR_SPECIAL_TOKENS} special "
+        f"- reranker_query_max_tokens={r.reranker_query_max_tokens}); the reranker would cut "
+        "chunks off. Lower chunking.max_tokens or reranker_query_max_tokens, or raise "
+        "reranker_max_length, in config/settings.yaml. Note: max_tokens counts embedding-model "
+        "tokens and the reranker's tokenizer counts differently; see the integration test "
+        "test_real_chunks_fit_reranker_budget.",
     )
 
 
@@ -177,8 +182,6 @@ def ensure_ready(target: Target = "app", settings: Settings | None = None) -> Se
 
 __all__ = [
     "INGEST_HINT",
-    "RERANK_QUERY_TOKENS",
-    "RERANK_SPECIAL_TOKENS",
     "StartupError",
     "StartupProblem",
     "check_index",

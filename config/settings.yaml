@@ -46,9 +46,11 @@ retrieval:
   collection_name: chunks
   # Cross-encoder for strategies with rerank: true (see config/strategies.yaml).
   reranker_model: BAAI/bge-reranker-base
-  # Reranker input length in tokens (query + chunk). Must fit chunking.max_tokens + 2 special
-  # + 32 query tokens (startup check); 256 would cut 450-token chunks off.
+  # Reranker input length in reranker tokens (query + chunk + 4 special tokens).
   reranker_max_length: 512
+  # Queries are cut to this many reranker tokens before scoring, so truncation never hits the
+  # chunk. Startup check: chunking.max_tokens <= reranker_max_length - 4 - this (444).
+  reranker_query_max_tokens: 64
   reranker_batch_size: 16
   rrf_k: 60
 
@@ -57,7 +59,7 @@ chunking:
   # special tokens. bge-small-en-v1.5 embeds at most 510 such tokens (512 minus [CLS]/[SEP]);
   # longer chunks would be truncated silently, so ingest refuses a larger max_tokens.
   # Changing these values needs a full re-index: uv run just ingest --rebuild
-  max_tokens: 450
+  max_tokens: 400
   overlap_tokens: 60
 
 arxiv:

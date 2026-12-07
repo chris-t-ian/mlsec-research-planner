@@ -131,7 +131,10 @@ class RetrievalConfig(BaseModel):
     collection_name: str = "chunks"
     # Cross-encoder used by strategies with ``rerank: true``.
     reranker_model: str = "BAAI/bge-reranker-base"
-    reranker_max_length: int = Field(default=256, gt=0)
+    # Input length in reranker tokens: query + chunk + special tokens.
+    reranker_max_length: int = Field(default=512, gt=0)
+    # Queries are cut to this many reranker tokens before scoring (never the chunk).
+    reranker_query_max_tokens: int = Field(default=64, gt=0)
     reranker_batch_size: int = Field(default=16, gt=0)
     # Reciprocal Rank Fusion constant: score = sum 1 / (rrf_k + rank).
     rrf_k: int = Field(default=60, gt=0)
@@ -141,7 +144,7 @@ class ChunkingConfig(BaseModel):
     """Chunk sizes in tokens of the embedding model's tokenizer (``retrieval.embedding_model``),
     without special tokens. ``max_tokens`` must fit the model's input limit; ingest checks it."""
 
-    max_tokens: int = Field(default=450, gt=0)
+    max_tokens: int = Field(default=400, gt=0)
     overlap_tokens: int = Field(default=60, ge=0)
 
     @model_validator(mode="after")
