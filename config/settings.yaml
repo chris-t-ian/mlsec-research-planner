@@ -2,17 +2,17 @@
 # Model IDs are OpenRouter model slugs (https://openrouter.ai/models).
 
 models:
-  main: anthropic/claude-sonnet-5.5
-  judge: google/gemini-3.8-flash
-  fallback: openai/gpt-4.1-mini
+  main: deepseek/deepseek-v4-flash-0731
+  judge: google/gemini-3.1-flash-lite
+  fallback: openai/gpt-oss-120b
   # Additional models offered in the UI model setting (main and fallback are always offered).
   selectable: []
   # Query rewriter for retrieval-only tuning (eval/tune_retrieval.py); judge if unset.
-  retrieval_tuning: anthropic/claude-haiku-4.5
+  retrieval_tuning: deepseek/deepseek-v4-flash-0731
   # Independent claim judge for eval/run_eval.py: re-checks the final answer of every arm, so
   # verification modes are not scored by the verifier they use (judge). A different model
   # family than main (writer) and judge (verifier). Remove to score with the verifier.
-  eval_judge: openai/gpt-4.1-mini
+  eval_judge: google/gemini-3.1-flash-lite
 
 llm:
   base_url: https://openrouter.ai/api/v1
