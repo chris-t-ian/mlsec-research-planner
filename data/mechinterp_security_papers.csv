@@ -1,0 +1,51 @@
+arxiv_id;title;first_author;year;category;id_verified_on_arxiv
+2604.18756;Towards Understanding the Robustness of Sparse Autoencoders;Saiyed;2026;seed / SAE robustness;yes
+2505.16004;Evaluating Adversarial Robustness of Concept Representations in Sparse Autoencoders (v1: Interpretability Illusions with SAEs);Li;2025;seed / SAE robustness;yes
+2412.09565;Obfuscated Activations Bypass LLM Latent-Space Defenses;Bailey;2024;attacks on latent monitors;yes
+2506.14261;RL-Obfuscation: Can Language Models Learn to Evade Latent-Space Monitors?;Gupta;2025;attacks on latent monitors;yes
+2512.11949;Neural Chameleons: Language Models Can Learn to Hide Their Thoughts from Unseen Activation Monitors;McGuinness;2025;attacks on latent monitors;yes
+2401.06122;Manipulating Feature Visualizations with Gradient Slingshots;Bareeva;2024;attacks on interpretability;yes
+1906.02108;Evaluating Explanation Methods for Deep Learning in Security;Warnecke;2019;attacks on interpretability;yes
+1902.02041;Fooling Neural Network Interpretations via Adversarial Model Manipulation;Heo;2019;attacks on interpretability;yes
+1906.07983;Explanations can be manipulated and geometry is to blame;Dombrowski;2019;attacks on interpretability;yes
+2502.16681;Are Sparse Autoencoders Useful? A Case Study in Sparse Probing;Kantamneni;2025;SAE monitoring baselines;yes
+2406.11717;Refusal in Language Models Is Mediated by a Single Direction;Arditi;2024;refusal / jailbreak mechanisms;yes
+2502.17420;The Geometry of Refusal in Large Language Models: Concept Cones and Representational Independence;Wollschlaeger;2025;refusal / jailbreak mechanisms;yes
+2406.09289;Understanding Jailbreak Success: A Study of Latent Space Dynamics in LLMs;Ball;2024;refusal / jailbreak mechanisms;yes
+2409.20089;Robust LLM Safeguarding via Refusal Feature Adversarial Training (ReFAT);Yu;2024;refusal / jailbreak mechanisms;yes
+2407.10264;What Makes and Breaks Safety Fine-tuning? A Mechanistic Study;Jain;2024;refusal / jailbreak mechanisms;yes
+2402.05162;Assessing the Brittleness of Safety Alignment via Pruning and Low-Rank Modifications;Wei;2024;refusal / jailbreak mechanisms;yes
+2401.01967;A Mechanistic Understanding of Alignment Algorithms: A Case Study on DPO and Toxicity;Lee;2024;refusal / jailbreak mechanisms;yes
+2310.01405;Representation Engineering: A Top-Down Approach to AI Transparency;Zou;2023;steering / representation defenses;yes
+2406.04313;Improving Alignment and Robustness with Circuit Breakers;Zou;2024;steering / representation defenses;yes
+2411.11296;Steering Language Model Refusal with Sparse Autoencoders;O'Brien;2024;steering / representation defenses;yes
+2602.12418;Sparse Autoencoders are Capable LLM Jailbreak Mitigators;Assogba;2026;steering / representation defenses;yes
+2509.22067;The Rogue Scalpel: Activation Steering Compromises LLM Safety;Korznikov;2025;steering as attack;yes
+2312.06681;Steering Llama 2 via Contrastive Activation Addition;Panickssery (formerly Rimsky);2023;steering / representation defenses;yes
+2411.02193;Improving Steering Vectors by Targeting Sparse Autoencoder Features;Chalnev;2024;steering / representation defenses;yes
+2403.05030;Defending Against Unforeseen Failure Modes with Latent Adversarial Training;Casper;2024;latent adversarial training;yes
+2407.15549;Latent Adversarial Training Improves Robustness to Persistent Harmful Behaviors in LLMs;Sheshadri;2024;latent adversarial training;yes
+2402.09063;Soft Prompt Threats: Attacking Safety Alignment and Unlearning in Open-Source LLMs through the Embedding Space;Schwinn;2024;embedding-space attacks;yes
+2401.05566;Sleeper Agents: Training Deceptive LLMs that Persist Through Safety Training;Hubinger;2024;backdoors / hidden behavior;yes
+2502.03407;Detecting Strategic Deception Using Linear Probes;Goldowsky-Dill;2025;backdoors / hidden behavior;yes
+2503.10965;Auditing Language Models for Hidden Objectives;Marks;2025;backdoors / hidden behavior;yes
+2506.19823;Persona Features Control Emergent Misalignment;Wang;2025;backdoors / hidden behavior;yes
+2302.12461;Analyzing and Editing Inner Mechanisms of Backdoored Language Models;Lamparth;2023;backdoors / hidden behavior;yes
+2406.17092;BEEAR: Embedding-based Adversarial Removal of Safety Backdoors in Instruction-tuned Language Models;Zeng;2024;backdoors / hidden behavior;yes
+2605.17658;When a Zero-Shooter Cheats: Improving Age Estimation via Activation Steering;Imgrund;2026;steering (VLM);yes
+;"Precise and Interpretable Editing of Code Knowledge in Large Language Models (ICLR 2026; no arXiv ID found)";Xue;2026;transcoder editing;no arXiv
+2411.19876;LUMIA: Linear Probing for Unimodal and MultiModal Membership Inference Attacks leveraging internal LLM states;Ibanez-Lissen;2024;privacy / MIA via internals;yes
+2403.19851;Localizing Paragraph Memorization in Language Models;Stoehr;2024;privacy / memorization;yes
+2407.17817;Demystifying Verbatim Memorization in Large Language Models;Huang;2024;privacy / memorization;yes
+2311.09060;Do Localization Methods Actually Localize Memorized Data in LLMs? A Tale of Two Benchmarks;Chang;2023;privacy / memorization;yes
+2403.03218;The WMDP Benchmark: Measuring and Reducing Malicious Use With Unlearning (RMU);Li;2024;unlearning;yes
+2409.18025;An Adversarial Perspective on Machine Unlearning for AI Safety;Lucki;2024;unlearning;yes
+2410.19278;Applying Sparse Autoencoders to Unlearn Knowledge in Language Models;Farrell;2024;unlearning;yes
+2411.18895;Evaluating Sparse Autoencoders on Targeted Concept Erasure Tasks;Karvonen;2024;unlearning;yes
+2404.14082;Mechanistic Interpretability for AI Safety: A Review;Bereska;2024;background;yes
+2501.16496;Open Problems in Mechanistic Interpretability;Sharkey;2025;background;yes
+2403.19647;Sparse Feature Circuits: Discovering and Editing Interpretable Causal Graphs in Language Models;Marks;2024;background;yes
+2406.04093;Scaling and Evaluating Sparse Autoencoders;Gao;2024;background;yes
+2408.05147;Gemma Scope: Open Sparse Autoencoders Everywhere All At Once on Gemma 2;Lieberum;2024;background / tooling;yes
+2503.09532;SAEBench: A Comprehensive Benchmark for Sparse Autoencoders in Language Model Interpretability;Karvonen;2025;background / tooling;yes
+2410.14670;Decomposing The Dark Matter of Sparse Autoencoders;Engels;2024;background;yes
