@@ -194,7 +194,7 @@ def _authorize(policy: ToolPolicy, name: str, args: dict, calls: int = 0, ids=fr
 
 def test_policy_allowlist_and_confirmation_only_tools() -> None:
     policy = ToolPolicy()
-    assert _authorize(policy, "dp_accountant", {}).allowed
+    assert _authorize(policy, "arxiv_search", {}).allowed
     for name in ("confirm_ingest", "arxiv_ingest"):
         d = _authorize(policy, name, {"arxiv_id": "1610.05820"})
         assert not d.allowed and d.kind == "not_allowed" and "confirm" in (d.reason or "")

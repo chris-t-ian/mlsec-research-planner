@@ -140,7 +140,6 @@ from mlsec_planner.tools.arxiv_tools import (
 )
 from mlsec_planner.tools.base import ToolArgs, ToolDeps, format_validation_error
 from mlsec_planner.tools.citations import CitationGraphArgs, citation_graph
-from mlsec_planner.tools.dp import DPAccountantArgs, dp_accountant
 from mlsec_planner.tools.registry import build_tools
 from mlsec_planner.verification.claims import summary_line
 from mlsec_planner.verification.verifier import (
@@ -174,8 +173,6 @@ from the collected sources and tool results, with citations.
 research content (methods, results, comparisons, definitions). For broad or multi-part \
 questions, run one to three focused searches. Use it for follow-up questions as well, with \
 a self-contained query.
-- dp_accountant: privacy-budget computations for DP-SGD. Map the user's notation: sigma = \
-noise_multiplier, q = sample_rate (or batch_size / dataset_size), T = steps.
 - citation_graph: papers citing an arXiv paper (direction="citations") or cited by it \
 ("references").
 - arxiv_search: find papers on arXiv that are not in the knowledge base, or look up an ID.
@@ -390,7 +387,6 @@ _DOMAIN_TOOLS: dict[str, tuple[type[ToolArgs], Callable[..., ToolResult]]] = {
     "arxiv_search": (ArxivSearchArgs, arxiv_search),
     "arxiv_ingest_request": (ArxivIngestRequestArgs, arxiv_ingest_request),
     "citation_graph": (CitationGraphArgs, citation_graph),
-    "dp_accountant": (DPAccountantArgs, dp_accountant),
     "bibtex_export": (BibtexExportArgs, bibtex_export),
 }
 

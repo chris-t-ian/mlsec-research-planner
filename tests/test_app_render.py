@@ -97,28 +97,6 @@ def test_injection_step_hides_scores_and_patterns() -> None:
     assert "warn" in out and "0.55" not in out and "ignore_previous" not in out
 
 
-def test_dp_accountant_table() -> None:
-    data = {
-        "mode": "epsilon",
-        "accountant": "rdp",
-        "epsilon": 1.234567,
-        "delta": 1e-5,
-        "noise_multiplier": 1.1,
-        "sample_rate": 0.01,
-        "steps": 10000,
-        "target_epsilon": None,
-        "sampling": "poisson",
-        "neighboring_relation": "add_or_remove_one",
-        "warnings": ["delta too large"],
-    }
-    out = render.format_tool_result(
-        "dp_accountant", ToolResult(ok=True, data=data, source="dp_accounting")
-    )
-    assert "| ε (epsilon) | 1.235 |" in out
-    assert "| T (steps) | 10000 |" in out
-    assert "⚠️ delta too large" in out
-
-
 def test_citation_graph_links_and_badge() -> None:
     data = {
         "arxiv_id": "1610.05820",

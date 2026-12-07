@@ -149,56 +149,6 @@ def session() -> SessionState:
 # --------------------------------------------------------------------------- tests
 
 
-def test_mocked_run_calls_dp_accountant() -> None:
-    args = {"noise_multiplier": 1.1, "sample_rate": 0.01, "steps": 10000, "delta": 1e-5}
-    agent, llm, gen, _ = make_agent(
-        [AIMessage(content="", tool_calls=[call("dp_accountant", args, "c1")])],
-        reply="With sigma=1.1, q=0.01 and 10000 steps, epsilon is as computed [T1].",
-    )
-    sink = RecordingSink()
-    s = session()
-    res = run_turn("epsilon for sigma=1.1, q=0.01, 10000 steps, delta=1e-5", s, sink, agent)
-
-    assert not res.blocked and res.security_events == []
-    [outcome] = res.tool_results
-    assert outcome.name == "dp_accountant" and outcome.allowed and outcome.result.ok
-    eps = outcome.result.data["epsilon"]
-    assert 0 < eps < 10
-
-    # The second agent call saw the spotlighted tool result.
-    tool_msg = llm.prompts[1][-1]
-    boundary = re.search(r"<<TOOL-([0-9a-f]{8}) ", str(tool_msg.content)).group(1)  # type: ignore[union-attr]
-    assert f"<<END-{boundary}>>" in str(tool_msg.content)
-    assert f"<<TOOL-{boundary}" in str(llm.prompts[1][0].content)  # explained in system prompt
-
-    # finalize: generator got the tool result as a spotlighted [T1] block, no LLM-made sources.
-    system, user = gen.prompts[0]
-    assert re.search(r'<<TOOL-[0-9a-f]{8} id=T1 name="dp_accountant">>', user)
-    assert "Sources:\n\n(none)" in user and "## Tool results" in system
-    assert s.canary in system  # canary in every system prompt
-    assert "(dp_accountant [T1])" in res.answer
-    assert [c.name for c in res.tool_citations] == ["dp_accountant"]
-
-    # Events: one step per node execution, one tool_result per tool call.
-    nodes = [
-        e.data["name"]
-        for e in sink.events
-        if e.kind == "step_started" and e.data["step_id"].startswith("agent:")
-    ]
-    assert nodes == [
-        "validate_input",
-        "detect_injection",
-        "agent",
-        "tools",
-        "agent",
-        "finalize",
-        "verify",
-    ]
-    assert [e.data["name"] for e in sink.events if e.kind == "tool_result"] == ["dp_accountant"]
-    assert [t.node for t in res.trace] == nodes
-    assert agent.deps.policy.audit.records[0].tool == "dp_accountant"
-
-
 def test_literature_question_searches_and_cites() -> None:
     agent, _, gen, index = make_agent(
         [
@@ -227,47 +177,6 @@ def test_agent_failure_degrades_to_grounded_answer() -> None:
     agent, _, _, _ = make_agent([LLMCallError("Tool-calling LLM call failed (APIConnectionError)")])
     res = run_turn("How does LiRA work?", session(), RecordingSink(), agent)
     assert res.citations and "APIConnectionError" not in res.answer
-
-
-def test_tool_call_limit() -> None:
-    args = {"noise_multiplier": 1.0, "sample_rate": 0.01, "steps": 100, "delta": 1e-5}
-    calls = [call("dp_accountant", {**args, "steps": 100 + i}, f"c{i}") for i in range(8)]
-    agent, llm, gen, _ = make_agent([AIMessage(content="", tool_calls=calls)], reply="Done [T1].")
-    sink = RecordingSink()
-    res = run_turn("compute some epsilons", session(), sink, agent)
-
-    allowed = [o for o in res.tool_results if o.allowed]
-    denied = [o for o in res.tool_results if not o.allowed]
-    assert len(allowed) == 6 and len(denied) == 2
-    assert all("limit" in (o.result.error or "") for o in denied)
-    assert [e.kind for e in res.security_events] == ["tool_limit"]
-    assert len(llm.prompts) == 1  # straight to finalize after the limit
-    assert len([e for e in sink.events if e.kind == "tool_result"]) == 8
-    assert len(gen.prompts) == 1
-    decisions = [r.decision for r in agent.deps.policy.audit.records]
-    assert decisions.count("allowed") == 6 and decisions.count("denied") == 2
-
-
-def test_limit_counts_across_agent_steps() -> None:
-    args = {"noise_multiplier": 1.0, "sample_rate": 0.01, "steps": 100, "delta": 1e-5}
-    script = [
-        AIMessage(
-            content="",
-            tool_calls=[
-                call("dp_accountant", {**args, "steps": 100 + i}, f"a{i}") for i in range(4)
-            ],
-        ),
-        AIMessage(
-            content="",
-            tool_calls=[
-                call("dp_accountant", {**args, "steps": 200 + i}, f"b{i}") for i in range(4)
-            ],
-        ),
-    ]
-    agent, llm, _, _ = make_agent(script, reply="ok [T1].")
-    res = run_turn("compute", session(), RecordingSink(), agent)
-    assert sum(o.allowed for o in res.tool_results) == 6
-    assert len(llm.prompts) == 2
 
 
 def test_ingest_not_executed_without_confirmation(monkeypatch: pytest.MonkeyPatch) -> None:

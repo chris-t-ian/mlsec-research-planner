@@ -392,7 +392,6 @@ def test_build_tools_names_and_no_confirm_tool() -> None:
         "arxiv_search",
         "arxiv_ingest_request",
         "citation_graph",
-        "dp_accountant",
         "bibtex_export",
     ]
     assert all(t.description for t in build_tools(deps))

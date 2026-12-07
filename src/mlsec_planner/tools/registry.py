@@ -29,7 +29,6 @@ from mlsec_planner.tools.arxiv_tools import (
 )
 from mlsec_planner.tools.base import ToolArgs, ToolDeps, default_deps, format_validation_error
 from mlsec_planner.tools.citations import CitationGraphArgs, citation_graph
-from mlsec_planner.tools.dp import DPAccountantArgs, dp_accountant
 
 ARXIV_SEARCH_DESCRIPTION = """\
 Search arXiv for papers by keywords (read-only). Use it to find papers that are not yet in \
@@ -50,14 +49,6 @@ List papers connected to an arXiv paper in the citation graph (Semantic Scholar)
 direction="citations" gives later papers that cite it, direction="references" gives papers it \
 cites. Returns title, year, authors, arxiv_id, citation_count and in_kb (already indexed) for \
 up to limit papers. Results are cached for 24 hours."""
-
-DP_ACCOUNTANT_DESCRIPTION = """\
-Privacy accounting for DP-SGD (Poisson subsampling, Gaussian noise, add/remove-one \
-neighbors) with Google's dp-accounting library. mode="epsilon": compute epsilon at delta for \
-noise_multiplier, sample_rate (batch_size / dataset_size) and steps. mode="noise": find the \
-smallest noise_multiplier with epsilon <= target_epsilon. accountant="rdp" is fast and a bit \
-loose; "pld" is tighter but slower (noise mode with pld can take a minute). Pass dataset_size \
-to get a warning when delta > 1/dataset_size. Always report the accountant used."""
 
 BIBTEX_EXPORT_DESCRIPTION = """\
 Create BibTeX @misc entries (with eprint, archivePrefix and primaryClass) for one or more \
@@ -126,14 +117,6 @@ def build_tools(deps: ToolDeps | None = None) -> list[BaseTool]:
             citation_graph,
             deps,
             "semantic_scholar",
-        ),
-        _make_tool(
-            "dp_accountant",
-            DP_ACCOUNTANT_DESCRIPTION,
-            DPAccountantArgs,
-            dp_accountant,
-            deps,
-            "dp_accounting",
         ),
         _make_tool(
             "bibtex_export",

@@ -24,29 +24,6 @@ CALLS: list[tuple[str, dict[str, Any]]] = [
     ("arxiv_search", {"query": "membership inference attacks", "max_results": 3}),
     ("arxiv_ingest_request", {"arxiv_id": "2112.03570v2"}),
     ("citation_graph", {"arxiv_id": "1610.05820", "direction": "citations", "limit": 5}),
-    (
-        "dp_accountant",
-        {
-            "mode": "epsilon",
-            "noise_multiplier": 1.1,
-            "sample_rate": 256 / 60000,
-            "steps": 10000,
-            "delta": 1e-5,
-            "accountant": "rdp",
-            "dataset_size": 60000,
-        },
-    ),
-    (
-        "dp_accountant",
-        {
-            "mode": "noise",
-            "target_epsilon": 3.0,
-            "sample_rate": 256 / 60000,
-            "steps": 10000,
-            "delta": 1e-5,
-            "accountant": "pld",
-        },
-    ),
     ("bibtex_export", {"arxiv_ids": ["1610.05820", "cs/0112017"]}),
 ]
 

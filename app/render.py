@@ -127,7 +127,6 @@ STEP_LABELS = {
 
 TOOL_LABELS = {
     "search_knowledge_base": "Search knowledge base",
-    "dp_accountant": "DP accountant",
     "citation_graph": "Citation graph",
     "arxiv_search": "arXiv search",
     "arxiv_ingest_request": "Ingest request",
@@ -347,29 +346,6 @@ def format_search(data: dict[str, Any]) -> str:
     return head + table(["#", "Reference", "Title", "Section", "arXiv"], rows)
 
 
-def format_dp(data: dict[str, Any]) -> str:
-    rows: list[tuple[str, str]] = [
-        ("Mode", "epsilon for given noise" if data.get("mode") == "epsilon" else "noise search"),
-        ("Accountant", str(data.get("accountant", "")).upper()),
-        ("ε (epsilon)", fmt_number(data.get("epsilon"))),
-        ("δ (delta)", fmt_number(data.get("delta"))),
-        ("σ (noise multiplier)", fmt_number(data.get("noise_multiplier"))),  # noqa: RUF001
-        ("q (sample rate)", fmt_number(data.get("sample_rate"))),
-        ("T (steps)", fmt_number(data.get("steps"))),
-    ]
-    if data.get("target_epsilon") is not None:
-        rows.append(("Target ε", fmt_number(data.get("target_epsilon"))))
-    rows += [
-        ("Sampling", str(data.get("sampling", ""))),
-        ("Neighboring relation", str(data.get("neighboring_relation", "")).replace("_", " ")),
-    ]
-    text = table(["Parameter", "Value"], rows)
-    warnings = data.get("warnings") or []
-    if warnings:
-        text += "\n\n" + "\n".join(f"- ⚠️ {md(w, 400)}" for w in warnings)
-    return text
-
-
 def _paper_line(p: dict[str, Any], abstract_key: str | None = None) -> str:
     authors = p.get("authors") or []
     bits = [paper_link(p.get("title"), p.get("arxiv_id"), p.get("doi"))]
@@ -463,8 +439,6 @@ def format_tool_result(name: str, result: ToolResult) -> str:
     match name:
         case "search_knowledge_base":
             return format_search(data)
-        case "dp_accountant":
-            return format_dp(data)
         case "citation_graph":
             return format_citation_graph(data)
         case "arxiv_search":

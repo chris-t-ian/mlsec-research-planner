@@ -15,7 +15,6 @@ from mlsec_planner.tools.base import (
     default_deps,
 )
 from mlsec_planner.tools.citations import citation_graph
-from mlsec_planner.tools.dp import dp_accountant
 from mlsec_planner.tools.registry import build_tools
 
 __all__ = [
@@ -32,6 +31,5 @@ __all__ = [
     "citation_graph",
     "confirm_ingest",
     "default_deps",
-    "dp_accountant",
     "parse_arxiv_id",
 ]

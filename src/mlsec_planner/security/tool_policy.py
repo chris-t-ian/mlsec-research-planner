@@ -45,7 +45,6 @@ ALLOWED_TOOLS: frozenset[str] = frozenset(
         "arxiv_search",
         "arxiv_ingest_request",
         "citation_graph",
-        "dp_accountant",
         "bibtex_export",
     }
 )
