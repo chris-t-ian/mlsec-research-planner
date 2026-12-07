@@ -18,6 +18,23 @@ Topic = Literal[
     "data_extraction",
     "prompt_injection",
     "other",
+    # Mech-interp security corpus (v2), from data/mechinterp_security_papers.csv
+    "seed_sae_robustness",
+    "attacks_on_latent_monitors",
+    "attacks_on_interpretability",
+    "sae_monitoring_baselines",
+    "refusal_jailbreak_mechanisms",
+    "steering_representation_defenses",
+    "steering_as_attack",
+    "steering_vlm",
+    "latent_adversarial_training",
+    "embedding_space_attacks",
+    "backdoors_hidden_behavior",
+    "privacy_mia_via_internals",
+    "privacy_memorization",
+    "unlearning",
+    "background",
+    "background_tooling",
 ]
 
 

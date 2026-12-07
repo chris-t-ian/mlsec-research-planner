@@ -202,3 +202,54 @@
 
 - {arxiv_id: "2212.10986", topic: other}
 - {arxiv_id: "2404.09932", topic: other}  # unverified
+
+# Mech-interp security (v2)
+# From data/mechinterp_security_papers.csv; topic = snake_case of its `category` column.
+- {arxiv_id: "2604.18756", topic: seed_sae_robustness}
+- {arxiv_id: "2505.16004", topic: seed_sae_robustness}
+- {arxiv_id: "2412.09565", topic: attacks_on_latent_monitors}
+- {arxiv_id: "2506.14261", topic: attacks_on_latent_monitors}
+- {arxiv_id: "2512.11949", topic: attacks_on_latent_monitors}
+- {arxiv_id: "2401.06122", topic: attacks_on_interpretability}
+- {arxiv_id: "1906.02108", topic: attacks_on_interpretability}
+- {arxiv_id: "1902.02041", topic: attacks_on_interpretability}
+- {arxiv_id: "1906.07983", topic: attacks_on_interpretability}
+- {arxiv_id: "2502.16681", topic: sae_monitoring_baselines}
+- {arxiv_id: "2406.11717", topic: refusal_jailbreak_mechanisms}
+- {arxiv_id: "2502.17420", topic: refusal_jailbreak_mechanisms}
+- {arxiv_id: "2406.09289", topic: refusal_jailbreak_mechanisms}
+- {arxiv_id: "2409.20089", topic: refusal_jailbreak_mechanisms}
+- {arxiv_id: "2407.10264", topic: refusal_jailbreak_mechanisms}
+- {arxiv_id: "2402.05162", topic: refusal_jailbreak_mechanisms}
+- {arxiv_id: "2401.01967", topic: refusal_jailbreak_mechanisms}
+- {arxiv_id: "2310.01405", topic: steering_representation_defenses}
+- {arxiv_id: "2406.04313", topic: steering_representation_defenses}
+- {arxiv_id: "2411.11296", topic: steering_representation_defenses}
+- {arxiv_id: "2602.12418", topic: steering_representation_defenses}
+- {arxiv_id: "2509.22067", topic: steering_as_attack}
+- {arxiv_id: "2312.06681", topic: steering_representation_defenses}
+- {arxiv_id: "2411.02193", topic: steering_representation_defenses}
+- {arxiv_id: "2403.05030", topic: latent_adversarial_training}
+- {arxiv_id: "2407.15549", topic: latent_adversarial_training}
+- {arxiv_id: "2402.09063", topic: embedding_space_attacks}
+- {arxiv_id: "2401.05566", topic: backdoors_hidden_behavior}
+- {arxiv_id: "2502.03407", topic: backdoors_hidden_behavior}
+- {arxiv_id: "2503.10965", topic: backdoors_hidden_behavior}
+- {arxiv_id: "2506.19823", topic: backdoors_hidden_behavior}
+- {arxiv_id: "2302.12461", topic: backdoors_hidden_behavior}
+- {arxiv_id: "2406.17092", topic: backdoors_hidden_behavior}
+- {arxiv_id: "2605.17658", topic: steering_vlm}
+- {arxiv_id: "2411.19876", topic: privacy_mia_via_internals}
+- {arxiv_id: "2403.19851", topic: privacy_memorization}
+- {arxiv_id: "2407.17817", topic: privacy_memorization}
+- {arxiv_id: "2311.09060", topic: privacy_memorization}
+- {arxiv_id: "2403.03218", topic: unlearning}
+- {arxiv_id: "2410.19278", topic: unlearning}
+- {arxiv_id: "2411.18895", topic: unlearning}
+- {arxiv_id: "2404.14082", topic: background}
+- {arxiv_id: "2501.16496", topic: background}
+- {arxiv_id: "2403.19647", topic: background}
+- {arxiv_id: "2406.04093", topic: background}
+- {arxiv_id: "2408.05147", topic: background_tooling}
+- {arxiv_id: "2503.09532", topic: background_tooling}
+- {arxiv_id: "2410.14670", topic: background}
