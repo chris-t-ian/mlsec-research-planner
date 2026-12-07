@@ -1,15 +1,14 @@
 """Chainlit entry point: ``uv run chainlit run app/main.py -w``.
 
-Thin layer: it calls the core (``run_turn``, ``confirm_pending_ingest``, exports) and renders
-the results with :mod:`render`. No retrieval, agent, security or export logic lives here.
+Thin layer: it calls the core (``run_turn``, ``confirm_pending_ingest``) and renders
+the results with :mod:`render`. No retrieval, agent or security logic lives here.
 
 Startup fails fast: the module runs the core startup checks (configuration, secrets,
 strategies, search index) when Chainlit loads it and exits with a readable message if any
 fails. Every incoming message passes the per-session rate limit first.
 
 Chat history is stored in SQLite (schema: ``mlsec_planner.persistence``); it needs a
-login, so a password callback checks the demo user from .env. Each answer message stores its
-``TurnResult`` as JSON in its metadata, from which the export actions rebuild the conversation.
+login, so a password callback checks the demo user from .env.
 """
 
 from __future__ import annotations
@@ -19,7 +18,6 @@ import uuid
 from typing import Any
 
 import chainlit as cl
-from chainlit.data import get_data_layer
 from chainlit.data.sql_alchemy import SQLAlchemyDataLayer
 from chainlit.input_widget import Select, Slider
 from chainlit.types import ThreadDict
@@ -45,15 +43,6 @@ from mlsec_planner.agent import SessionState, TurnResult
 from mlsec_planner.agent.graph import confirm_pending_ingest, default_agent, run_turn
 from mlsec_planner.auth import check_demo_credentials
 from mlsec_planner.config import ConfigError, Settings, get_settings
-from mlsec_planner.export import (
-    Conversation,
-    conversation_from_thread,
-    export_citations_csv,
-    export_json,
-    export_messages_csv,
-    export_pdf,
-    turn_metadata,
-)
 from mlsec_planner.models import IngestRequest
 from mlsec_planner.persistence import init_db, sqlalchemy_url
 from mlsec_planner.rag_trace import build_rag_trace
@@ -278,9 +267,6 @@ async def _render_turn(
         elements += sink.files
     message.elements = elements
     ensure_files_dir()
-    strategy = session.strategy or get_settings().agent.default_strategy
-    message.metadata = turn_metadata(result, strategy, session.top_k)
-    message.actions = export_actions()
     if sink.streamed:  # the message already exists in the UI: replace the raw streamed text
         await message.update()
     else:
@@ -353,7 +339,7 @@ async def on_message(message: cl.Message) -> None:
         root.start = utc_now()
         await root.send()
         # Streamed messages get no timestamp from Chainlit; without one the stored answer
-        # sorts before its question in the history and exports.
+        # sorts before its question in the history.
         answer = cl.Message(content="", created_at=utc_now())
         sink = ChainlitSink(root, answer)
         try:
@@ -372,86 +358,3 @@ async def on_message(message: cl.Message) -> None:
     except Exception:
         logger.exception("Unhandled error in on_message [error id %s]", error_id)
         await cl.Message(content=GENERIC_ERROR.format(error_id=error_id)).send()
-
-
-# --------------------------------------------------------------------------- export
-
-EXPORT_FORMATS = ("json", "csv", "pdf")
-EXPORT_ERROR = "Sorry, the export failed. Please try again (error id `{error_id}`)."
-
-
-def export_actions() -> list[cl.Action]:
-    return [
-        cl.Action(
-            name=f"export_{fmt}",
-            payload={},
-            label=f"Export {fmt.upper()}",
-            icon="download",
-            tooltip=f"Download the whole conversation as {fmt.upper()}",
-        )
-        for fmt in EXPORT_FORMATS
-    ]
-
-
-async def _load_conversation() -> Conversation | None:
-    """The current thread as stored by the data layer (only the logged-in user's own)."""
-    data_layer = get_data_layer()
-    user = cl.context.session.user
-    if data_layer is None or user is None:
-        return None
-    thread = await data_layer.get_thread(cl.context.session.thread_id)
-    if not thread or thread.get("userIdentifier") != user.identifier:
-        return None
-    return conversation_from_thread(thread)
-
-
-def _export_files(fmt: str, conv: Conversation) -> list[cl.File]:
-    stem = f"conversation-{(conv.created_at or conv.exported_at):%Y%m%d-%H%M}"
-    if fmt == "json":
-        return [cl.File(name=f"{stem}.json", content=export_json(conv), mime="application/json")]
-    if fmt == "csv":
-        return [
-            cl.File(
-                name=f"{stem}-messages.csv", content=export_messages_csv(conv), mime="text/csv"
-            ),
-            cl.File(
-                name=f"{stem}-citations.csv", content=export_citations_csv(conv), mime="text/csv"
-            ),
-        ]
-    return [cl.File(name=f"{stem}.pdf", content=export_pdf(conv), mime="application/pdf")]
-
-
-async def _export(action: cl.Action, fmt: str) -> None:
-    error_id = _error_id()
-    try:
-        conv = await _load_conversation()
-        if conv is None or not conv.messages:
-            await cl.Message(
-                content="Nothing to export yet: this conversation is not saved (logged in?)."
-            ).send()
-            return
-        files = await cl.make_async(_export_files)(fmt, conv)
-        target = action.forId
-        if target is None:
-            await cl.Message(content=f"{fmt.upper()} export:", elements=list(files)).send()
-            return
-        for f in files:  # attach the download(s) to the answer whose button was clicked
-            await f.send(for_id=target, persist=False)
-    except Exception:
-        logger.exception("Export %s failed [error id %s]", fmt, error_id)
-        await cl.Message(content=EXPORT_ERROR.format(error_id=error_id)).send()
-
-
-@cl.action_callback("export_json")
-async def on_export_json(action: cl.Action) -> None:
-    await _export(action, "json")
-
-
-@cl.action_callback("export_csv")
-async def on_export_csv(action: cl.Action) -> None:
-    await _export(action, "csv")
-
-
-@cl.action_callback("export_pdf")
-async def on_export_pdf(action: cl.Action) -> None:
-    await _export(action, "pdf")

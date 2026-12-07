@@ -11,10 +11,9 @@ from chainlit.data.sql_alchemy import SQLAlchemyDataLayer
 from chainlit.user import User
 from pydantic import SecretStr
 
-from mlsec_planner.agent.state import SessionState, TurnResult
+from mlsec_planner.agent.state import SessionState
 from mlsec_planner.auth import check_demo_credentials
 from mlsec_planner.config import Settings
-from mlsec_planner.export import conversation_from_thread, turn_metadata
 from mlsec_planner.persistence import init_db, sqlalchemy_url
 
 TABLES = {"users", "threads", "steps", "elements", "feedbacks"}
@@ -37,7 +36,6 @@ async def test_data_layer_round_trip(tmp_path: Path) -> None:
         assert user is not None and user.identifier == "demo"
 
         await dl.update_thread("t1", name="First question", user_id=user.id)
-        result = TurnResult(session_id="t1", turn_id="x", question="Q ε?", answer="A δ.")
         # create_step is queued until the first user message inside a websocket session;
         # call the undecorated method directly.
         create_step = SQLAlchemyDataLayer.create_step.__wrapped__  # type: ignore[attr-defined]
@@ -73,7 +71,7 @@ async def test_data_layer_round_trip(tmp_path: Path) -> None:
                 "isError": False,
                 "waitForAnswer": False,
                 "language": None,
-                "metadata": turn_metadata(result, "hybrid", 8),
+                "metadata": {},
             },
         )
         await create_step(
@@ -97,10 +95,6 @@ async def test_data_layer_round_trip(tmp_path: Path) -> None:
         assert thread is not None
         assert thread["userIdentifier"] == "demo" and thread["name"] == "First question"
         assert {s["id"] for s in thread["steps"]} == {"s1", "s2", "r1"}
-
-        conv = conversation_from_thread(thread)
-        assert [m.role for m in conv.messages] == ["user", "assistant"]
-        assert conv.messages[1].turn == result and conv.messages[1].strategy == "hybrid"
 
         # The history sidebar lists the user's threads.
         from chainlit.types import Pagination, ThreadFilter
