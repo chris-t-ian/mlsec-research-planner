@@ -6,6 +6,10 @@ Layout under ``index_dir``:
     bm25.pkl   tokenized chunks + chunk data (plain builtins only, loaded with a
                restricted unpickler); the BM25 model is rebuilt from it on load
 
+The Chroma collection metadata records the embedding model and the chunk settings
+(:func:`~mlsec_planner.ingest.chunking.chunking_signature`); ingest refuses to add chunks made
+with other settings (:meth:`ChunkIndex.check_chunking`).
+
 Both indexes are written per paper: :meth:`ChunkIndex.replace_paper` deletes all chunks
 of a paper and upserts the new ones, so re-indexing is idempotent and never leaves stale
 chunks behind. Quarantined chunks are indexed but excluded from search by default.
@@ -107,7 +111,33 @@ class SentenceTransformerEmbedder:
         return vectors.astype(np.float32).tolist()
 
     def embed_documents(self, texts: Sequence[str]) -> list[list[float]]:
-        return self._encode(texts) if texts else []
+        if not texts:
+            return []
+        self._warn_if_truncated(texts)
+        return self._encode(texts)
+
+    def _warn_if_truncated(self, texts: Sequence[str]) -> int:
+        """Log (and return) how many texts exceed the model's input limit.
+
+        sentence-transformers truncates them silently; with chunks sized by
+        :func:`~mlsec_planner.ingest.chunking.check_chunk_size` this should never happen.
+        """
+        model = self._load()
+        limit = int(model.max_seq_length)
+        backend = model.tokenizer.backend_tokenizer
+        lengths = [len(e.ids) for e in backend.encode_batch(list(texts))]  # with special tokens
+        over = sum(n > limit for n in lengths)
+        if over:
+            logger.warning(
+                "%d of %d texts exceed the %d-token limit of %s and are truncated "
+                "(longest: %d tokens); lower chunking.max_tokens",
+                over,
+                len(texts),
+                limit,
+                self._model_name,
+                max(lengths),
+            )
+        return over
 
     def embed_query(self, text: str) -> list[float]:
         return self._encode([self._query_instruction + text])[0]
@@ -336,6 +366,16 @@ def chunk_from_record(chunk_id: str, text: str, meta: dict[str, Any]) -> Chunk:
     )
 
 
+_CHUNK_META_PREFIX = "chunk_"
+
+
+def _describe_chunking(sig: dict[str, str | int]) -> str:
+    return (
+        f"chunks of max {sig.get('chunk_max_tokens')} / overlap "
+        f"{sig.get('chunk_overlap_tokens')} tokens of {sig.get('chunk_tokenizer')}"
+    )
+
+
 class ChunkIndex:
     """Chroma (dense) + BM25 (sparse) over the same chunks, stored in ``index_dir``.
 
@@ -374,6 +414,35 @@ class ChunkIndex:
                 f"{embedder.model_name!r}; rebuild it with scripts/ingest.py --rebuild"
             )
         self._bm25 = BM25Store(index_dir / BM25_FILE)
+
+    # ------------------------------------------------------------------ chunk settings
+
+    def stored_chunking(self) -> dict[str, str | int] | None:
+        """The chunk settings recorded in the index, or None (empty or legacy index)."""
+        meta = self._collection.metadata or {}
+        sig = {k: v for k, v in meta.items() if k.startswith(_CHUNK_META_PREFIX)}
+        return sig or None  # type: ignore[return-value]
+
+    def check_chunking(self, signature: dict[str, str | int]) -> None:
+        """Ensure new chunks match the chunks already indexed.
+
+        An empty index records ``signature``. An index with chunks made with other (or
+        unrecorded) settings raises :class:`ChunkIndexError`: mixing chunk sizes would make
+        retrieval inconsistent, so the index has to be rebuilt.
+        """
+        stored = self.stored_chunking()
+        if stored == signature:
+            return
+        if self.count() == 0 and not self.paper_ids():
+            meta = dict(self._collection.metadata or {})
+            meta = {k: v for k, v in meta.items() if not k.startswith(_CHUNK_META_PREFIX)}
+            self._collection.modify(metadata={**meta, **signature})
+            return
+        built = _describe_chunking(stored) if stored else "unrecorded chunk settings"
+        raise ChunkIndexError(
+            f"The index was built with {built}, but the settings now give "
+            f"{_describe_chunking(signature)}; rebuild it with `uv run just ingest --rebuild`"
+        )
 
     @classmethod
     def from_config(

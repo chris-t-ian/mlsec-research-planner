@@ -54,10 +54,12 @@ retrieval:
   rrf_k: 60
 
 chunking:
-  # Sizes in tokens; tiktoken cl100k_base is used as an approximation for all models.
-  max_tokens: 800
-  overlap_tokens: 100
-  encoding: cl100k_base
+  # Sizes in tokens of the embedding model's own tokenizer (retrieval.embedding_model), without
+  # special tokens. bge-small-en-v1.5 embeds at most 510 such tokens (512 minus [CLS]/[SEP]);
+  # longer chunks would be truncated silently, so ingest refuses a larger max_tokens.
+  # Changing these values needs a full re-index: uv run just ingest --rebuild
+  max_tokens: 450
+  overlap_tokens: 60
 
 arxiv:
   api_url: https://export.arxiv.org/api/query

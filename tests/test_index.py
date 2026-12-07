@@ -4,16 +4,19 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import math
 import pickle
 import shutil
 from collections.abc import Sequence
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 from mlsec_planner.config import ChunkingConfig, PathsConfig, Settings, get_settings
 from mlsec_planner.events import RecordingSink
+from mlsec_planner.ingest import chunking
 from mlsec_planner.ingest.arxiv_fetch import ArxivNotFoundError
 from mlsec_planner.ingest.chunking import QUARANTINED
 from mlsec_planner.ingest.index import (
@@ -383,3 +386,141 @@ def test_ingest_paper_reports_fetch_failure(tmp_path: Path) -> None:
 def test_ingest_paper_rejects_invalid_ids(tmp_path: Path, bad: str) -> None:
     with pytest.raises(IngestError, match="not a valid arXiv ID"):
         ingest_paper(bad, RecordingSink(), settings=_settings(tmp_path))
+
+
+# --------------------------------------------------------------------------- chunk settings
+
+SIG = {"chunk_tokenizer": "m/x", "chunk_max_tokens": 450, "chunk_overlap_tokens": 60}
+
+
+def test_empty_index_records_chunking_and_keeps_it(tmp_path: Path) -> None:
+    idx = ChunkIndex(tmp_path / "index", HashEmbedder())
+    assert idx.stored_chunking() is None
+    idx.check_chunking(SIG)
+    idx.upsert(CHUNKS)
+    reopened = ChunkIndex(tmp_path / "index", HashEmbedder())
+    assert reopened.stored_chunking() == SIG
+    reopened.check_chunking(SIG)  # same settings: fine
+
+
+def test_index_with_other_chunk_settings_is_rejected(tmp_path: Path) -> None:
+    idx = ChunkIndex(tmp_path / "index", HashEmbedder())
+    idx.check_chunking(SIG)
+    idx.upsert(CHUNKS)
+    with pytest.raises(ChunkIndexError, match=r"max 450 .* max 400 .*--rebuild"):
+        idx.check_chunking({**SIG, "chunk_max_tokens": 400})
+
+
+def test_legacy_index_without_recorded_chunking_is_rejected(index: ChunkIndex) -> None:
+    with pytest.raises(ChunkIndexError, match=r"unrecorded chunk settings.*--rebuild"):
+        index.check_chunking(SIG)
+
+
+class _FakeBackend:
+    def encode_batch(self, texts: list[str]) -> list[Any]:
+        return [type("Enc", (), {"ids": [0] * (len(t.split()) + 2)})() for t in texts]
+
+
+class _FakeSentenceModel:
+    max_seq_length = 6
+
+    def __init__(self) -> None:
+        self.tokenizer = type("Tok", (), {"backend_tokenizer": _FakeBackend()})()
+
+    def encode(self, texts: list[str], **_: Any) -> Any:
+        import numpy as np
+
+        return np.ones((len(texts), 3), dtype=np.float32)
+
+
+def test_embedder_warns_about_truncated_texts(caplog: pytest.LogCaptureFixture) -> None:
+    emb = SentenceTransformerEmbedder("fake/model")
+    emb._model = _FakeSentenceModel()
+    with caplog.at_level(logging.WARNING, logger="mlsec_planner.ingest.index"):
+        vectors = emb.embed_documents(["short text", "one two three four five six seven"])
+    assert len(vectors) == 2
+    assert "1 of 2 texts exceed the 6-token limit of fake/model" in caplog.text
+
+
+def test_embedder_is_quiet_when_texts_fit(caplog: pytest.LogCaptureFixture) -> None:
+    emb = SentenceTransformerEmbedder("fake/model")
+    emb._model = _FakeSentenceModel()
+    with caplog.at_level(logging.WARNING, logger="mlsec_planner.ingest.index"):
+        emb.embed_documents(["short text"])
+    assert "exceed" not in caplog.text
+
+
+# --------------------------------------------------------------------------- pipeline guards
+
+
+class _Tok:
+    """Fake model tokenizer: word tokens, given input limit, two special tokens."""
+
+    def __init__(self, model_max_length: int) -> None:
+        self.model_max_length = model_max_length
+        self.backend_tokenizer = type(
+            "B",
+            (),
+            {
+                "encode": staticmethod(
+                    lambda t, add_special_tokens=True: type("E", (), {"ids": t.split()})()
+                )
+            },
+        )()
+
+    def num_special_tokens_to_add(self, pair: bool = False) -> int:
+        return 2
+
+
+def test_ingest_paper_uses_model_tokens_and_rejects_oversized_chunks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _raw_paper(tmp_path, "clean", "2401.00001")
+    settings = _settings(tmp_path)  # max_tokens=40
+    monkeypatch.setattr(chunking, "load_model_tokenizer", lambda name: _Tok(30))
+    with pytest.raises(IngestError, match=r"max_tokens=40 exceeds .* \(28 tokens\)"):
+        ingest_paper(
+            "2401.00001",
+            RecordingSink(),
+            index=ChunkIndex(tmp_path / "index", HashEmbedder()),
+            settings=settings,
+            min_latex_chars=0,
+        )
+
+    monkeypatch.setattr(chunking, "load_model_tokenizer", lambda name: _Tok(512))
+    idx = ChunkIndex(tmp_path / "index", HashEmbedder())
+    result = ingest_paper(
+        "2401.00001", RecordingSink(), index=idx, settings=settings, min_latex_chars=0
+    )
+    assert result.n_chunks > 0
+    assert idx.stored_chunking() == chunking.chunking_signature(
+        settings.chunking, settings.retrieval.embedding_model
+    )
+
+
+def test_ingest_paper_refuses_index_with_other_chunk_settings(tmp_path: Path) -> None:
+    _raw_paper(tmp_path, "clean", "2401.00001")
+    idx = ChunkIndex(tmp_path / "index", HashEmbedder())
+    settings = _settings(tmp_path)
+    ingest_paper(
+        "2401.00001",
+        RecordingSink(),
+        index=idx,
+        settings=settings,
+        count_tokens=words,
+        min_latex_chars=0,
+    )
+    changed = settings.model_copy(
+        update={"chunking": ChunkingConfig(max_tokens=30, overlap_tokens=5)}
+    )
+    sink = RecordingSink()
+    with pytest.raises(IngestError, match="--rebuild"):
+        ingest_paper(
+            "2401.00001",
+            sink,
+            index=idx,
+            settings=changed,
+            count_tokens=words,
+            min_latex_chars=0,
+        )
+    assert sink.events[-1].data["output"] == "failed"

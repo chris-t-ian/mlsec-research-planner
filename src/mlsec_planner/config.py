@@ -138,11 +138,11 @@ class RetrievalConfig(BaseModel):
 
 
 class ChunkingConfig(BaseModel):
-    """Chunk sizes are in tokens of ``encoding`` (tiktoken), used as an approximation."""
+    """Chunk sizes in tokens of the embedding model's tokenizer (``retrieval.embedding_model``),
+    without special tokens. ``max_tokens`` must fit the model's input limit; ingest checks it."""
 
-    max_tokens: int = Field(default=800, gt=0)
-    overlap_tokens: int = Field(default=100, ge=0)
-    encoding: str = "cl100k_base"
+    max_tokens: int = Field(default=450, gt=0)
+    overlap_tokens: int = Field(default=60, ge=0)
 
     @model_validator(mode="after")
     def _check_overlap(self) -> ChunkingConfig:

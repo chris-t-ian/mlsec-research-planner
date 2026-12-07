@@ -3,7 +3,9 @@
 Each section is split on its own (chunks never cross section boundaries), recursively on
 paragraph, line, sentence and word boundaries until every piece fits, then pieces are
 merged greedily up to ``max_tokens`` with ~``overlap_tokens`` of overlap. Token counts use
-tiktoken (``cl100k_base`` by default) as an approximation for all models.
+the tokenizer of the embedding model (:func:`model_token_counter`), so a chunk never exceeds
+what the model embeds: :func:`check_chunk_size` rejects a ``max_tokens`` above the model's
+budget. The index records :func:`chunking_signature` to detect chunks made with other settings.
 
 Chunk ids are ``<arxiv_id>:<section_idx>:<chunk_idx>``. ``char_start``/``char_end`` refer
 to :meth:`ParsedDocument.full_text`. Injection findings are mapped onto chunks: chunks
@@ -17,6 +19,7 @@ import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from functools import lru_cache
+from typing import Any, Protocol
 
 import tiktoken
 
@@ -35,10 +38,88 @@ _REPORT_ONLY_TYPES = {"comment_instruction"}
 _PAYLOAD_MATCH_WORDS = 12
 
 
+# Tokenizers report a huge placeholder as model_max_length when the model sets no limit.
+_UNKNOWN_LIMIT = 1_000_000
+
+
+class ChunkSizeError(ValueError):
+    """``chunking.max_tokens`` is larger than what the embedding model embeds."""
+
+
+class ModelTokenizer(Protocol):
+    """The part of a Hugging Face fast tokenizer used here."""
+
+    @property
+    def model_max_length(self) -> int: ...
+
+    @property
+    def backend_tokenizer(self) -> Any: ...
+
+    def num_special_tokens_to_add(self, pair: bool = False) -> int: ...
+
+
 @lru_cache(maxsize=4)
 def tiktoken_counter(encoding: str = "cl100k_base") -> TokenCounter:
+    """Approximate token counts (tiktoken), e.g. for LLM context sizes. Not for chunking."""
     enc = tiktoken.get_encoding(encoding)
     return lambda text: len(enc.encode(text, disallowed_special=()))
+
+
+@lru_cache(maxsize=4)
+def load_model_tokenizer(model_name: str) -> ModelTokenizer:
+    """The fast tokenizer of a Hugging Face model (downloaded on first use, then cached)."""
+    from transformers import AutoTokenizer  # heavy import, kept out of module import time
+
+    tokenizer = AutoTokenizer.from_pretrained(model_name)
+    if not tokenizer.is_fast:
+        raise ChunkSizeError(f"{model_name} has no fast tokenizer; cannot count chunk tokens")
+    return tokenizer  # type: ignore[no-any-return]
+
+
+def counter_from_tokenizer(tokenizer: ModelTokenizer) -> TokenCounter:
+    """Count content tokens (no special tokens). The backend tokenizer neither truncates nor
+    warns about long texts, so whole sections can be counted."""
+    backend = tokenizer.backend_tokenizer
+    return lambda text: len(backend.encode(text, add_special_tokens=False).ids)
+
+
+def token_budget(tokenizer: ModelTokenizer, model_name: str = "the embedding model") -> int:
+    """Content tokens the model embeds: its maximum input length minus special tokens."""
+    limit = tokenizer.model_max_length
+    if limit >= _UNKNOWN_LIMIT:
+        raise ChunkSizeError(f"{model_name} declares no maximum input length")
+    return limit - tokenizer.num_special_tokens_to_add(pair=False)
+
+
+def model_token_counter(model_name: str) -> TokenCounter:
+    """Token counter of the embedding model, used for chunk sizes."""
+    return counter_from_tokenizer(load_model_tokenizer(model_name))
+
+
+def check_chunk_size(
+    config: ChunkingConfig, model_name: str, tokenizer: ModelTokenizer | None = None
+) -> int:
+    """Raise :class:`ChunkSizeError` if ``config.max_tokens`` exceeds the model's budget.
+
+    Returns the budget. Without this check, sentence-transformers silently truncates
+    longer chunks, so their tail never reaches the embedding.
+    """
+    budget = token_budget(tokenizer or load_model_tokenizer(model_name), model_name)
+    if config.max_tokens > budget:
+        raise ChunkSizeError(
+            f"chunking.max_tokens={config.max_tokens} exceeds what {model_name} embeds "
+            f"({budget} tokens); lower it in config/settings.yaml"
+        )
+    return budget
+
+
+def chunking_signature(config: ChunkingConfig, model_name: str) -> dict[str, str | int]:
+    """What the chunks of an index were made with; stored in the index metadata."""
+    return {
+        "chunk_tokenizer": model_name,
+        "chunk_max_tokens": config.max_tokens,
+        "chunk_overlap_tokens": config.overlap_tokens,
+    }
 
 
 # --------------------------------------------------------------------------- splitting
@@ -170,8 +251,12 @@ def chunk_document(
     config: ChunkingConfig | None = None,
     count_tokens: TokenCounter | None = None,
 ) -> list[Chunk]:
+    """Chunks of ``doc``. ``count_tokens`` must be the embedding model's token counter
+    (:func:`model_token_counter`) in production; tests pass a simple counter."""
+    if count_tokens is None:
+        raise ValueError("chunk_document needs count_tokens, e.g. model_token_counter(model)")
     cfg = config or ChunkingConfig()
-    count = count_tokens or tiktoken_counter(cfg.encoding)
+    count = count_tokens
     regions = _flag_regions(doc, findings)
     chunks: list[Chunk] = []
     for s_idx, (section, base) in enumerate(zip(doc.sections, doc.section_offsets(), strict=True)):

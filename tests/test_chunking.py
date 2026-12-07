@@ -13,9 +13,14 @@ from pdf_builder import Rect, Text, build_pdf
 from mlsec_planner.config import ChunkingConfig
 from mlsec_planner.ingest.chunking import (
     QUARANTINED,
+    ChunkSizeError,
+    check_chunk_size,
     chunk_document,
+    chunking_signature,
+    counter_from_tokenizer,
     split_text,
     tiktoken_counter,
+    token_budget,
 )
 from mlsec_planner.ingest.pdf_parse import PdfParseError, normalize, parse_pdf
 from mlsec_planner.ingest.process import process_corpus, process_paper
@@ -288,3 +293,92 @@ def test_parse_pdf_skips_rotated_text(tmp_path: Path) -> None:
 
 def test_normalize_expands_ligatures() -> None:
     assert normalize("di\ufb00erential  pro\ufb01le\n") == "differential profile"
+
+
+# --------------------------------------------------------------------------- model tokens
+
+
+class _Encoding:
+    def __init__(self, ids: list[int]) -> None:
+        self.ids = ids
+
+
+class _Backend:
+    """Word-level stand-in for a Hugging Face backend tokenizer."""
+
+    def encode(self, text: str, add_special_tokens: bool = True) -> _Encoding:
+        ids = list(range(len(text.split())))
+        return _Encoding([-1, *ids, -2] if add_special_tokens else ids)
+
+
+class FakeTokenizer:
+    def __init__(self, model_max_length: int = 512, specials: int = 2) -> None:
+        self.model_max_length = model_max_length
+        self.backend_tokenizer = _Backend()
+        self._specials = specials
+
+    def num_special_tokens_to_add(self, pair: bool = False) -> int:
+        return self._specials
+
+
+def test_counter_from_tokenizer_counts_content_tokens_only() -> None:
+    count = counter_from_tokenizer(FakeTokenizer())
+    assert count("one two three") == 3
+    assert count("word " * 5000) == 5000  # long sections are counted, not truncated
+
+
+def test_token_budget_subtracts_special_tokens() -> None:
+    assert token_budget(FakeTokenizer(512, 2)) == 510
+
+
+def test_token_budget_rejects_models_without_a_limit() -> None:
+    with pytest.raises(ChunkSizeError, match="no maximum input length"):
+        token_budget(FakeTokenizer(model_max_length=10**30), "some/model")
+
+
+def test_check_chunk_size_accepts_chunks_that_fit() -> None:
+    cfg = ChunkingConfig(max_tokens=510, overlap_tokens=60)
+    assert check_chunk_size(cfg, "m", FakeTokenizer(512, 2)) == 510
+
+
+def test_check_chunk_size_rejects_chunks_the_model_would_truncate() -> None:
+    cfg = ChunkingConfig(max_tokens=800, overlap_tokens=100)
+    with pytest.raises(ChunkSizeError, match=r"max_tokens=800 exceeds .* \(510 tokens\)"):
+        check_chunk_size(cfg, "BAAI/bge-small-en-v1.5", FakeTokenizer(512, 2))
+
+
+def test_default_chunking_fits_a_512_token_model() -> None:
+    assert ChunkingConfig().max_tokens <= token_budget(FakeTokenizer(512, 2))
+
+
+def test_chunks_stay_within_max_tokens_of_the_counter() -> None:
+    count = counter_from_tokenizer(FakeTokenizer())
+    doc = ParsedDocument(
+        arxiv_id="2401.00001",
+        source="latex",
+        sections=[ParsedSection(title="Intro", kind="body", text=" ".join(["w"] * 500))],
+    )
+    chunks = chunk_document(doc, config=SMALL, count_tokens=count)
+    assert len(chunks) > 1 and all(count(c.text) <= SMALL.max_tokens for c in chunks)
+
+
+def test_chunk_document_requires_a_token_counter() -> None:
+    doc = ParsedDocument(arxiv_id="2401.00001", source="latex", sections=[])
+    with pytest.raises(ValueError, match="count_tokens"):
+        chunk_document(doc, config=SMALL)
+
+
+def test_chunking_signature_names_tokenizer_and_sizes() -> None:
+    sig = chunking_signature(ChunkingConfig(max_tokens=450, overlap_tokens=60), "m/x")
+    assert sig == {"chunk_tokenizer": "m/x", "chunk_max_tokens": 450, "chunk_overlap_tokens": 60}
+
+
+@pytest.mark.integration
+def test_real_bge_tokenizer_budget_and_counter() -> None:
+    from mlsec_planner.config import get_settings
+    from mlsec_planner.ingest.chunking import model_token_counter
+
+    settings = get_settings()
+    model = settings.retrieval.embedding_model
+    assert check_chunk_size(settings.chunking, model) == 510  # bge-small: 512 - [CLS]/[SEP]
+    assert model_token_counter(model)("membership inference") > 0

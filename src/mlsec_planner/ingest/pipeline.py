@@ -29,8 +29,12 @@ from mlsec_planner.ingest.arxiv_fetch import (
 from mlsec_planner.ingest.chunking import (
     QUARANTINED,
     SUSPICIOUS,
+    ChunkSizeError,
     TokenCounter,
+    check_chunk_size,
     chunk_document,
+    chunking_signature,
+    model_token_counter,
 )
 from mlsec_planner.ingest.index import ChunkIndex, ChunkIndexError
 from mlsec_planner.ingest.process import (
@@ -115,8 +119,10 @@ def ingest_paper(
     """Fetch (unless already downloaded), parse, scan, chunk and index one paper.
 
     Re-running for the same paper replaces its chunks in the index. ``topic`` overrides the
-    topic from data/papers.yaml. Raises :class:`IngestError` (with a user-safe message) on
-    failure; the failing stage is reported to ``sink`` with output ``"failed"``.
+    topic from data/papers.yaml. Chunks are sized in tokens of the embedding model unless
+    ``count_tokens`` is given (tests); the index must hold chunks made with the same settings.
+    Raises :class:`IngestError` (with a user-safe message) on failure; the failing stage is
+    reported to ``sink`` with output ``"failed"``.
     """
     settings = settings or get_settings()
     paths = settings.paths.resolve()
@@ -178,10 +184,16 @@ def ingest_paper(
 
     # chunk (also refreshes data/processed/<id>.jsonl)
     step = run_stage("chunk", {"sections": len(doc.sections)})
+    model = settings.retrieval.embedding_model
     try:
+        if count_tokens is None:
+            check_chunk_size(settings.chunking, model)
+            count_tokens = model_token_counter(model)
         chunks = chunk_document(doc, paper, findings, settings.chunking, count_tokens)
         out = paths.processed_dir / f"{paper_dir(paths.raw_dir, arxiv_id).name}.jsonl"
         write_jsonl(out, (c.model_dump_json() for c in chunks))
+    except ChunkSizeError as exc:
+        raise fail(step, IngestError(str(exc))) from None
     except (OSError, ValueError) as exc:
         raise fail(step, exc) from exc
     n_quarantined = sum(QUARANTINED in c.flags for c in chunks)
@@ -196,6 +208,7 @@ def ingest_paper(
     step = run_stage("index", {"chunks": len(chunks), "topic": chosen})
     try:
         index = index or ChunkIndex.from_config(paths.index_dir, settings.retrieval)
+        index.check_chunking(chunking_signature(settings.chunking, model))
         index.replace_paper(arxiv_id, chunks, chosen)
     except (ChunkIndexError, OSError, ValueError) as exc:
         raise fail(step, exc) from exc

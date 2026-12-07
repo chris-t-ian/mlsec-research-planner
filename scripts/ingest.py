@@ -19,6 +19,7 @@ from tqdm import tqdm
 from tqdm.contrib.logging import logging_redirect_tqdm
 
 from mlsec_planner.config import ConfigError, get_settings
+from mlsec_planner.ingest.chunking import ChunkSizeError, check_chunk_size, chunking_signature
 from mlsec_planner.ingest.index import ChunkIndex, ChunkIndexError
 from mlsec_planner.ingest.pipeline import IngestResult, ingest_paper
 from mlsec_planner.ingest.process import IngestError
@@ -81,6 +82,19 @@ def main(argv: list[str] | None = None) -> int:
     except ChunkIndexError as exc:
         print(f"Index error: {exc}", file=sys.stderr)
         return 2
+    # Fail once, before any paper, if chunks would not fit the embedding model or would not
+    # match the chunks already in the index.
+    model = settings.retrieval.embedding_model
+    try:
+        budget = check_chunk_size(settings.chunking, model)
+        index.check_chunking(chunking_signature(settings.chunking, model))
+    except (ChunkSizeError, ChunkIndexError) as exc:
+        print(f"Chunking error: {exc}", file=sys.stderr)
+        return 2
+    print(
+        f"Chunks: max {settings.chunking.max_tokens} / overlap {settings.chunking.overlap_tokens} "
+        f"tokens of {model} (model budget {budget})."
+    )
 
     skipped: list[str] = []
     if not args.paper:
