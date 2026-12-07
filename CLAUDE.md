@@ -32,6 +32,8 @@ Claude Code writes plumbing, boilerplate and tests from specs.
 - No LLM-generated code is ever executed. Experiments run only as
   `python run.py --config configs/<id>.yaml` with a config that passed schema validation.
   Runs write `runs/<id>/` (config.yaml, metrics.json, seed, git hash).
+- Legacy Q&A path (see docs/cleanup-proposal.md): do not extend it or build new code on it;
+  reuse only by copying what the prompt names (e.g. the security wrapper).
 
 ## Stack
 - Python 3.12, uv (`uv add`, `uv run`), just (`uv run just <recipe>`).
