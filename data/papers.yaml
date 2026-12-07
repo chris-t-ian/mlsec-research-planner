@@ -253,3 +253,26 @@
 - {arxiv_id: "2408.05147", topic: mechinterp_foundations}
 - {arxiv_id: "2503.09532", topic: mechinterp_foundations}
 - {arxiv_id: "2410.14670", topic: mechinterp_foundations}
+
+# Carried over from the predecessor's data/raw (not in the v1 list)
+# Topics from their meta.json; topics no longer in the Topic list became `other`.
+- {arxiv_id: "1704.08996", topic: other}  # was adversarial_examples
+- {arxiv_id: "1811.09985", topic: other}  # was poisoning_backdoors
+- {arxiv_id: "1905.12386", topic: other}  # was adversarial_examples
+- {arxiv_id: "2003.08633", topic: other}  # was poisoning_backdoors
+- {arxiv_id: "2010.09470", topic: other}
+- {arxiv_id: "2010.09569", topic: other}  # was adversarial_examples
+- {arxiv_id: "2108.11577", topic: unlearning}
+- {arxiv_id: "2205.12543", topic: other}  # was adversarial_examples
+- {arxiv_id: "2210.09126", topic: unlearning}
+- {arxiv_id: "2303.14443", topic: other}  # was adversarial_examples
+- {arxiv_id: "2304.08411", topic: other}  # was poisoning_backdoors
+- {arxiv_id: "2310.15085", topic: other}  # was adversarial_examples
+- {arxiv_id: "2409.11026", topic: prompt_injection}
+- {arxiv_id: "2504.15942", topic: other}  # was adversarial_examples
+- {arxiv_id: "2512.12583", topic: other}
+- {arxiv_id: "2605.01098", topic: other}  # was adversarial_examples
+- {arxiv_id: "2605.22568", topic: other}
+- {arxiv_id: "2605.29979", topic: other}
+- {arxiv_id: "2607.23147", topic: other}
+- {arxiv_id: "2608.02052", topic: data_extraction}
