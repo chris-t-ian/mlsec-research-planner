@@ -25,7 +25,6 @@ from chainlit.utils import utc_now
 from plotly.subplots import make_subplots
 
 from mlsec_planner.agent import TurnResult
-from mlsec_planner.app_guide import GuideAnswer, HelpSection, help_ref_name
 from mlsec_planner.generation.answer import citation_ref_name, render_with_references
 from mlsec_planner.models import Answer, Citation, ClaimCheck, SecurityEvent, ToolResult
 from mlsec_planner.rag_trace import CandidateRow, RagTrace, SearchView
@@ -119,8 +118,6 @@ STEP_LABELS = {
     # generation
     "generate": "Generate answer",
     "cite": "Check citations",
-    # App Guide
-    "guide_search": "Search help page",
     # ingest
     "fetch": "Download from arXiv",
     "parse_scan": "Parse and scan for hidden injections",
@@ -314,9 +311,6 @@ def format_step_output(name: str, output: Any, metadata: Mapping[str, Any] | Non
             lines.append(f"⚠️ {md(out['error'])}")
         else:
             lines.append(f"{out.get('chars', 0)} characters from {md(meta.get('model') or '')}")
-    elif name == "guide_search":
-        sections = out.get("sections") or []
-        lines.append("Help sections: " + (", ".join(md(t) for t in sections) or "none"))
     elif name == "cite":
         cited = ", ".join(f"[{n}]" for n in out.get("citations", [])) or "none"
         lines.append(f"Cited sources: {cited}")
@@ -1214,19 +1208,3 @@ def rag_summary(trace: RagTrace) -> str:
         bits.append(f"{len(trace.cited)}/{len(trace.sources)} sources cited")
     bits.append(fmt_seconds(trace.total_latency_ms))
     return " · ".join(bits)
-
-
-# --------------------------------------------------------------------------- App Guide
-
-
-def help_element(section: HelpSection) -> cl.Text:
-    """Side-panel element for a cited help section (help.md is our own trusted text)."""
-    return cl.Text(
-        name=help_ref_name(section),
-        content=f"**{section.title}**\n\n{section.text}",
-        display="side",
-    )
-
-
-def guide_markdown(ans: GuideAnswer) -> str:
-    return ans.text

@@ -9,7 +9,6 @@ import render
 from chainlit.context import init_http_context
 
 from mlsec_planner.agent.state import TurnResult
-from mlsec_planner.app_guide import GuideAnswer, HelpSection
 from mlsec_planner.models import (
     Answer,
     Citation,
@@ -432,13 +431,6 @@ async def test_rag_elements_are_inline_plotly(chainlit_context: None) -> None:
     elements = render.rag_elements(rag([search_view(hybrid_rows())]))
     assert [e.name for e in elements] == ["Candidates per stage", "Latency per stage"]
     assert all(e.display == "inline" for e in elements)
-
-
-async def test_help_element_is_named_like_the_reference(chainlit_context: None) -> None:
-    sec = HelpSection(title="Export", text="JSON, CSV, PDF")
-    ans = GuideAnswer(question="q", text="Use export (Help: Export).", cited=[sec])
-    el = render.help_element(ans.cited[0])
-    assert el.name == "Help: Export" and el.name in ans.text
 
 
 # --------------------------------------------------------------------------- claim badges
