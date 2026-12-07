@@ -25,9 +25,9 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from research_assistant.abtest.gold import GoldFileError, file_sha256, load_gold
-from research_assistant.abtest.report import summarize, verification_effect, write_report
-from research_assistant.abtest.runner import (
+from mlsec_planner.abtest.gold import GoldFileError, file_sha256, load_gold
+from mlsec_planner.abtest.report import summarize, verification_effect, write_report
+from mlsec_planner.abtest.runner import (
     RESULTS_FILE,
     EvalRunError,
     ResultStore,
@@ -45,10 +45,10 @@ from research_assistant.abtest.runner import (
     save_manifest,
     utc_now,
 )
-from research_assistant.abtest.stats import DEFAULT_RESAMPLES, DEFAULT_SEED
-from research_assistant.agent.graph import AgentConfigError
-from research_assistant.config import PROJECT_ROOT, ConfigError, Settings, get_settings
-from research_assistant.retrieval.strategies import StrategyConfigError, strategy_names
+from mlsec_planner.abtest.stats import DEFAULT_RESAMPLES, DEFAULT_SEED
+from mlsec_planner.agent.graph import AgentConfigError
+from mlsec_planner.config import PROJECT_ROOT, ConfigError, Settings, get_settings
+from mlsec_planner.retrieval.strategies import StrategyConfigError, strategy_names
 
 EVAL_DIR = PROJECT_ROOT / "eval"
 DEFAULT_GOLD = EVAL_DIR / "gold_questions.yaml"

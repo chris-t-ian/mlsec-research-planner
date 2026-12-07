@@ -7,8 +7,8 @@ import sys
 
 from langchain_core.messages import BaseMessage
 
-from research_assistant.config import ConfigError, get_settings
-from research_assistant.llm import LLMConfigError, get_chat_model
+from mlsec_planner.config import ConfigError, get_settings
+from mlsec_planner.llm import LLMConfigError, get_chat_model
 
 logger = logging.getLogger("smoke_llm")
 

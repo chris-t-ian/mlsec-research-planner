@@ -13,13 +13,13 @@ import pytest
 from langchain_core.messages import ToolMessage
 from tenacity import wait_none
 
-from research_assistant.config import ArxivConfig, get_settings
-from research_assistant.events import RecordingSink
-from research_assistant.ingest.arxiv_fetch import ArxivClient, RateLimiter
-from research_assistant.ingest.pipeline import IngestResult
-from research_assistant.ingest.process import IngestError
-from research_assistant.models import Finding, IngestRequest, ToolResult
-from research_assistant.tools import (
+from mlsec_planner.config import ArxivConfig, get_settings
+from mlsec_planner.events import RecordingSink
+from mlsec_planner.ingest.arxiv_fetch import ArxivClient, RateLimiter
+from mlsec_planner.ingest.pipeline import IngestResult
+from mlsec_planner.ingest.process import IngestError
+from mlsec_planner.models import Finding, IngestRequest, ToolResult
+from mlsec_planner.tools import (
     StaticKnowledgeBase,
     ToolDeps,
     arxiv_ingest_request,
@@ -30,8 +30,8 @@ from research_assistant.tools import (
     confirm_ingest,
     parse_arxiv_id,
 )
-from research_assistant.tools.arxiv_ids import ArxivIdError
-from research_assistant.tools.arxiv_tools import build_search_query
+from mlsec_planner.tools.arxiv_ids import ArxivIdError
+from mlsec_planner.tools.arxiv_tools import build_search_query
 
 Handler = Callable[[httpx.Request], httpx.Response]
 

@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from research_assistant.ingest.latex_parse import (
+from mlsec_planner.ingest.latex_parse import (
     LatexParseError,
     find_main_tex,
     flatten,

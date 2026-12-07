@@ -13,9 +13,9 @@ import httpx
 import pytest
 from tenacity import wait_none
 
-from research_assistant.config import ArxivConfig
-from research_assistant.events import RecordingSink
-from research_assistant.ingest.arxiv_fetch import (
+from mlsec_planner.config import ArxivConfig
+from mlsec_planner.events import RecordingSink
+from mlsec_planner.ingest.arxiv_fetch import (
     ArxivClient,
     ArxivNotFoundError,
     EprintFormatError,
@@ -26,7 +26,7 @@ from research_assistant.ingest.arxiv_fetch import (
     load_paper_list,
     parse_metadata,
 )
-from research_assistant.models import Paper, PaperListEntry
+from mlsec_planner.models import Paper, PaperListEntry
 
 CFG = ArxivConfig(max_retries=2)
 PDF = b"%PDF-1.5\n fake pdf body\n%%EOF"

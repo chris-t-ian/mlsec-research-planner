@@ -1,5 +1,5 @@
 # DRAFT schema examples for eval/gold_questions.yaml (validated by
-# research_assistant.abtest.gold.GoldQuestion). Placeholders only: these are NOT gold data.
+# mlsec_planner.abtest.gold.GoldQuestion). Placeholders only: these are NOT gold data.
 #
 # Fields:
 #   id              unique; int or string

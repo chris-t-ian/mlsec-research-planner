@@ -11,10 +11,10 @@ import pytest
 from pydantic import SecretStr
 from tenacity import wait_none
 
-from research_assistant.config import SemanticScholarConfig, get_settings
-from research_assistant.ingest.arxiv_fetch import RateLimiter
-from research_assistant.tools import StaticKnowledgeBase, ToolDeps, citation_graph
-from research_assistant.tools.semantic_scholar import (
+from mlsec_planner.config import SemanticScholarConfig, get_settings
+from mlsec_planner.ingest.arxiv_fetch import RateLimiter
+from mlsec_planner.tools import StaticKnowledgeBase, ToolDeps, citation_graph
+from mlsec_planner.tools.semantic_scholar import (
     PAPER_FIELDS,
     JsonDiskCache,
     SemanticScholarClient,

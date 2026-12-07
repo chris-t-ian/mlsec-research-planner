@@ -6,8 +6,8 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from research_assistant.events import RecordingSink
-from research_assistant.security.output_filter import (
+from mlsec_planner.events import RecordingSink
+from mlsec_planner.security.output_filter import (
     IMAGE_REMOVED,
     LINK_REMOVED,
     OutputFilterSink,

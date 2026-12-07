@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from research_assistant.abtest.gold import (
+from mlsec_planner.abtest.gold import (
     GoldFileError,
     GoldQuestion,
     assign_splits,
@@ -17,15 +17,15 @@ from research_assistant.abtest.gold import (
     parse_gold,
     write_splits,
 )
-from research_assistant.abtest.judge import LLMJudge, spotlight_answer
-from research_assistant.abtest.metrics import (
+from mlsec_planner.abtest.judge import LLMJudge, spotlight_answer
+from mlsec_planner.abtest.metrics import (
     compute_metrics,
     gold_citation_rate,
     key_fact_coverage,
     recall_at_k,
     reciprocal_rank,
 )
-from research_assistant.abtest.records import (
+from mlsec_planner.abtest.records import (
     EvalRecord,
     FactJudgment,
     JudgeResult,
@@ -33,19 +33,19 @@ from research_assistant.abtest.records import (
     RetrievedChunk,
     SearchRecord,
 )
-from research_assistant.abtest.report import summarize, verification_effect, write_report
-from research_assistant.abtest.runner import ClaimMeasurement, ResultStore, RunManifest, run_eval
-from research_assistant.abtest.stats import (
+from mlsec_planner.abtest.report import summarize, verification_effect, write_report
+from mlsec_planner.abtest.runner import ClaimMeasurement, ResultStore, RunManifest, run_eval
+from mlsec_planner.abtest.stats import (
     accuracy,
     bootstrap_mean,
     cohens_kappa,
     paired_bootstrap,
 )
-from research_assistant.agent.graph import UNEXPECTED_ERROR_MESSAGE
-from research_assistant.agent.state import SessionState, SourceRef, TurnResult
-from research_assistant.events import EventSink
-from research_assistant.llm import LLMCallError
-from research_assistant.models import (
+from mlsec_planner.agent.graph import UNEXPECTED_ERROR_MESSAGE
+from mlsec_planner.agent.state import SessionState, SourceRef, TurnResult
+from mlsec_planner.events import EventSink
+from mlsec_planner.llm import LLMCallError
+from mlsec_planner.models import (
     CandidateScore,
     Citation,
     ClaimCheck,
@@ -612,7 +612,7 @@ def test_summarize_and_report(tmp_path: Path) -> None:
 
 
 def test_llm_failure_answers_are_not_stored_and_cached_ones_are_rerun(tmp_path: Path) -> None:
-    from research_assistant.generation.answer import LLM_FAILED_MESSAGE
+    from mlsec_planner.generation.answer import LLM_FAILED_MESSAGE
 
     questions = [q("1"), q("2")]
     manifest = _manifest(["1", "2"], ["baseline_dense"])
@@ -637,7 +637,7 @@ def test_llm_failure_answers_are_not_stored_and_cached_ones_are_rerun(tmp_path: 
 
 
 def test_run_stops_after_consecutive_failures(tmp_path: Path) -> None:
-    from research_assistant.abtest.runner import EvalRunError
+    from mlsec_planner.abtest.runner import EvalRunError
 
     questions = [q(str(i)) for i in range(1, 6)]
     manifest = _manifest([x.id for x in questions], ["baseline_dense"])

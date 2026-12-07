@@ -11,11 +11,11 @@ from chainlit.data.sql_alchemy import SQLAlchemyDataLayer
 from chainlit.user import User
 from pydantic import SecretStr
 
-from research_assistant.agent.state import SessionState, TurnResult
-from research_assistant.auth import check_demo_credentials
-from research_assistant.config import Settings
-from research_assistant.export import conversation_from_thread, turn_metadata
-from research_assistant.persistence import init_db, sqlalchemy_url
+from mlsec_planner.agent.state import SessionState, TurnResult
+from mlsec_planner.auth import check_demo_credentials
+from mlsec_planner.config import Settings
+from mlsec_planner.export import conversation_from_thread, turn_metadata
+from mlsec_planner.persistence import init_db, sqlalchemy_url
 
 TABLES = {"users", "threads", "steps", "elements", "feedbacks"}
 

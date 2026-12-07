@@ -1,5 +1,7 @@
 # ML Privacy & Security Research Assistant
 
+Builds on [MLsec-Research-Assistant](https://github.com/chris-t-ian/MLsec-Research-Assistant).
+
 A cited research assistant for machine-learning privacy and security: membership inference,
 differential privacy and DP-SGD, model inversion, training-data extraction and prompt
 injection. Ask a question and a LangGraph agent searches a local index of 194 arXiv papers.
@@ -52,7 +54,7 @@ leaks and exfiltration links before anyone sees it.
 
 ## Architecture
 
-All logic lives in `src/research_assistant/` (the *core*), which never imports Chainlit.
+All logic lives in `src/mlsec_planner/` (the *core*), which never imports Chainlit.
 `app/` is a thin Chainlit layer: it calls core functions and renders the events they emit
 through the `EventSink` protocol. `tests/test_architecture.py` enforces the split. The same
 core serves the web UI, the CLI scripts and the offline evaluation.
@@ -80,7 +82,7 @@ flowchart LR
         main["main.py<br/>handlers, settings, ingest dialog, export buttons"]
         render["render.py<br/>ChainlitSink: steps, streaming, sources, badges, charts"]
     end
-    subgraph core["src/research_assistant/ — core (never imports chainlit)"]
+    subgraph core["src/mlsec_planner/ — core (never imports chainlit)"]
         agent["agent/<br/>LangGraph graph, run_turn"]
         sec["security/<br/>validation, injection, canary,<br/>tool policy, output filter, rate limit"]
         ret["retrieval/<br/>7 strategies"]
@@ -543,7 +545,7 @@ What can go wrong or is weaker than it looks, and why.
 ```text
 app/                 Chainlit UI (main.py, render.py, help.md)
 config/              settings.yaml (models, limits, paths), strategies.yaml
-src/research_assistant/
+src/mlsec_planner/
   agent/             LangGraph agent, session state, turn results
   ingest/            arXiv client, LaTeX/PDF parsing, injection scan, chunking, Chroma + BM25
   retrieval/         query translation, self-query filters, reranking, strategies

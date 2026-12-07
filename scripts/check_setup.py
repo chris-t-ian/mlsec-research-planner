@@ -12,7 +12,7 @@ from __future__ import annotations
 import argparse
 import sys
 
-from research_assistant.startup import format_problems, run_checks
+from mlsec_planner.startup import format_problems, run_checks
 
 
 def main(argv: list[str] | None = None) -> int:

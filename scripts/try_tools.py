@@ -16,9 +16,9 @@ import sys
 import time
 from typing import Any
 
-from research_assistant.events import RecordingSink
-from research_assistant.models import IngestRequest, ToolResult
-from research_assistant.tools import build_tools, confirm_ingest, default_deps
+from mlsec_planner.events import RecordingSink
+from mlsec_planner.models import IngestRequest, ToolResult
+from mlsec_planner.tools import build_tools, confirm_ingest, default_deps
 
 CALLS: list[tuple[str, dict[str, Any]]] = [
     ("arxiv_search", {"query": "membership inference attacks", "max_results": 3}),

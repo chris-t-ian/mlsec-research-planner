@@ -12,8 +12,8 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from research_assistant.tools import dp_accountant
-from research_assistant.tools.dp import REL_TOL, compute_epsilon
+from mlsec_planner.tools import dp_accountant
+from mlsec_planner.tools.dp import REL_TOL, compute_epsilon
 
 # Realistic DP-SGD ranges; keeps PLD evaluations around a second each.
 sigmas = st.floats(min_value=0.6, max_value=5.0)

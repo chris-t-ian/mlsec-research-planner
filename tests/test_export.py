@@ -11,8 +11,8 @@ from typing import Any
 import pdfplumber
 import pytest
 
-from research_assistant.agent.state import ToolCallOutcome, TraceStep, TurnResult
-from research_assistant.export import (
+from mlsec_planner.agent.state import ToolCallOutcome, TraceStep, TurnResult
+from mlsec_planner.export import (
     CITATION_COLUMNS,
     MESSAGE_COLUMNS,
     METADATA_KEY,
@@ -27,8 +27,8 @@ from research_assistant.export import (
     parse_turn_metadata,
     turn_metadata,
 )
-from research_assistant.export.csv_export import safe_cell
-from research_assistant.models import Citation, ToolResult
+from mlsec_planner.export.csv_export import safe_cell
+from mlsec_planner.models import Citation, ToolResult
 
 T0 = datetime(2026, 11, 22, 10, 0, tzinfo=UTC)
 T1 = datetime(2026, 11, 22, 10, 1, tzinfo=UTC)
@@ -255,7 +255,7 @@ def test_conversation_from_thread() -> None:
 
 
 def test_markdown_lines_for_pdf() -> None:
-    from research_assistant.export.pdf_export import markdown_lines
+    from mlsec_planner.export.pdf_export import markdown_lines
 
     md = (
         "## Summary\n**What (ε, δ)-DP guarantees**\n- A **bold** claim [1]\n\n"

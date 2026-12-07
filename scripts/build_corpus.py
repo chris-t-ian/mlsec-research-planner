@@ -16,8 +16,8 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from research_assistant.config import ConfigError, get_settings
-from research_assistant.ingest.arxiv_fetch import ArxivClient, build_corpus, load_paper_list
+from mlsec_planner.config import ConfigError, get_settings
+from mlsec_planner.ingest.arxiv_fetch import ArxivClient, build_corpus, load_paper_list
 
 logger = logging.getLogger("build_corpus")
 

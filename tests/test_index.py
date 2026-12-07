@@ -12,11 +12,11 @@ from pathlib import Path
 
 import pytest
 
-from research_assistant.config import ChunkingConfig, PathsConfig, Settings, get_settings
-from research_assistant.events import RecordingSink
-from research_assistant.ingest.arxiv_fetch import ArxivNotFoundError
-from research_assistant.ingest.chunking import QUARANTINED
-from research_assistant.ingest.index import (
+from mlsec_planner.config import ChunkingConfig, PathsConfig, Settings, get_settings
+from mlsec_planner.events import RecordingSink
+from mlsec_planner.ingest.arxiv_fetch import ArxivNotFoundError
+from mlsec_planner.ingest.chunking import QUARANTINED
+from mlsec_planner.ingest.index import (
     BM25_FILE,
     BM25Store,
     ChunkIndex,
@@ -24,9 +24,9 @@ from research_assistant.ingest.index import (
     SentenceTransformerEmbedder,
     tokenize,
 )
-from research_assistant.ingest.pipeline import STAGES, ingest_paper
-from research_assistant.ingest.process import IngestError
-from research_assistant.models import Chunk, Paper
+from mlsec_planner.ingest.pipeline import STAGES, ingest_paper
+from mlsec_planner.ingest.process import IngestError
+from mlsec_planner.models import Chunk, Paper
 
 FIXTURES = Path(__file__).parent / "fixtures" / "latex"
 

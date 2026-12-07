@@ -12,9 +12,9 @@ import argparse
 import re
 import sys
 
-from research_assistant.config import ConfigError, get_settings
-from research_assistant.ingest.index import ChunkIndex, ChunkIndexError
-from research_assistant.models import ScoredChunk
+from mlsec_planner.config import ConfigError, get_settings
+from mlsec_planner.ingest.index import ChunkIndex, ChunkIndexError
+from mlsec_planner.models import ScoredChunk
 
 SAMPLE_QUERIES = (
     "How does DP-SGD bound the contribution of a single training example?",

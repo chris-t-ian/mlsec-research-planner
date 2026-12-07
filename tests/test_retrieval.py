@@ -13,20 +13,20 @@ from langchain_core.messages import AIMessage
 from langchain_core.runnables import RunnableLambda
 from pydantic import BaseModel
 
-from research_assistant.config import PROJECT_ROOT
-from research_assistant.events import RecordingSink
-from research_assistant.ingest.index import ChunkIndex, ChunkMeta, tokenize
-from research_assistant.llm import ChatStructuredLLM, LLMCallError
-from research_assistant.models import Chunk, QueryFilters, ScoredChunk, TokenUsage
-from research_assistant.retrieval.query_translation import (
+from mlsec_planner.config import PROJECT_ROOT
+from mlsec_planner.events import RecordingSink
+from mlsec_planner.ingest.index import ChunkIndex, ChunkMeta, tokenize
+from mlsec_planner.llm import ChatStructuredLLM, LLMCallError
+from mlsec_planner.models import Chunk, QueryFilters, ScoredChunk, TokenUsage
+from mlsec_planner.retrieval.query_translation import (
     HypotheticalPassage,
     Paraphrases,
     SubQuestions,
     translate_query,
 )
-from research_assistant.retrieval.rerank import RerankError, rerank
-from research_assistant.retrieval.retrievers import fuse, interleave, reciprocal_rank_fusion
-from research_assistant.retrieval.self_query import (
+from mlsec_planner.retrieval.rerank import RerankError, rerank
+from mlsec_planner.retrieval.retrievers import fuse, interleave, reciprocal_rank_fusion
+from mlsec_planner.retrieval.self_query import (
     IndexCatalog,
     RawQueryFilters,
     SelfQueryOutput,
@@ -37,7 +37,7 @@ from research_assistant.retrieval.self_query import (
     self_query,
     validate_filters,
 )
-from research_assistant.retrieval.strategies import (
+from mlsec_planner.retrieval.strategies import (
     RetrievalDeps,
     RetrievalError,
     StrategyConfig,
@@ -753,7 +753,7 @@ def test_retrieve_rejects_bad_questions(index: ChunkIndex) -> None:
 
 
 def test_with_top_k_raises_fetch_and_rerank_k() -> None:
-    from research_assistant.retrieval.strategies import StrategyConfig, with_top_k
+    from mlsec_planner.retrieval.strategies import StrategyConfig, with_top_k
 
     base = StrategyConfig(name="s", rerank=True, fetch_k=10, top_k=5, rerank_k=8)
     assert with_top_k(base, 3).top_k == 3
@@ -763,7 +763,7 @@ def test_with_top_k_raises_fetch_and_rerank_k() -> None:
 
 
 def test_strategy_names_lists_configured_strategies() -> None:
-    from research_assistant.retrieval.strategies import strategy_names
+    from mlsec_planner.retrieval.strategies import strategy_names
 
     names = strategy_names()
     assert "hybrid" in names and len(names) == len(set(names))

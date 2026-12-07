@@ -8,15 +8,15 @@ from langchain_core.runnables import RunnableWithFallbacks
 from langchain_openai import ChatOpenAI
 from pydantic import SecretStr, ValidationError
 
-from research_assistant.config import SETTINGS_YAML, Settings
-from research_assistant.events import EventSink, NullSink, RecordingSink
-from research_assistant.llm import (
+from mlsec_planner.config import SETTINGS_YAML, Settings
+from mlsec_planner.events import EventSink, NullSink, RecordingSink
+from mlsec_planner.llm import (
     LLMConfigError,
     get_chat_model,
     get_tool_calling_llm,
     usage_from_message,
 )
-from research_assistant.models import Chunk
+from mlsec_planner.models import Chunk
 
 
 @pytest.fixture

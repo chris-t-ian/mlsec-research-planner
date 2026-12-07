@@ -10,8 +10,8 @@ import sqlite3
 import sys
 from pathlib import Path
 
-from research_assistant.config import ConfigError, get_settings
-from research_assistant.persistence import init_db
+from mlsec_planner.config import ConfigError, get_settings
+from mlsec_planner.persistence import init_db
 
 
 def main(argv: list[str] | None = None) -> int:

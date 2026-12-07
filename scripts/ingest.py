@@ -18,10 +18,10 @@ from typing import Any
 from tqdm import tqdm
 from tqdm.contrib.logging import logging_redirect_tqdm
 
-from research_assistant.config import ConfigError, get_settings
-from research_assistant.ingest.index import ChunkIndex, ChunkIndexError
-from research_assistant.ingest.pipeline import IngestResult, ingest_paper
-from research_assistant.ingest.process import IngestError
+from mlsec_planner.config import ConfigError, get_settings
+from mlsec_planner.ingest.index import ChunkIndex, ChunkIndexError
+from mlsec_planner.ingest.pipeline import IngestResult, ingest_paper
+from mlsec_planner.ingest.process import IngestError
 
 logger = logging.getLogger("ingest")
 

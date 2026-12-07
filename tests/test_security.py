@@ -4,26 +4,26 @@ from __future__ import annotations
 
 import pytest
 
-from research_assistant.config import InjectionConfig
-from research_assistant.events import RecordingSink
-from research_assistant.models import IngestRequest, ToolResult
-from research_assistant.security import tool_policy
-from research_assistant.security.canary import (
+from mlsec_planner.config import InjectionConfig
+from mlsec_planner.events import RecordingSink
+from mlsec_planner.models import IngestRequest, ToolResult
+from mlsec_planner.security import tool_policy
+from mlsec_planner.security.canary import (
     CanaryGuardSink,
     contains_canary,
     new_canary,
     value_contains_canary,
 )
-from research_assistant.security.injection_detect import InjectionDetector, heuristic_score
-from research_assistant.security.input_validation import validate_input
-from research_assistant.security.tool_policy import (
+from mlsec_planner.security.injection_detect import InjectionDetector, heuristic_score
+from mlsec_planner.security.input_validation import validate_input
+from mlsec_planner.security.tool_policy import (
     AuditLog,
     ToolPolicy,
     confirm_ingest_with_policy,
     extract_arxiv_ids,
     ids_from_tool_result,
 )
-from research_assistant.tools.base import StaticKnowledgeBase, ToolDeps
+from mlsec_planner.tools.base import StaticKnowledgeBase, ToolDeps
 
 # --------------------------------------------------------------------------- validation
 

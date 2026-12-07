@@ -1,7 +1,7 @@
 [project]
-name = "research-assistant"
+name = "mlsec-research-planner"
 version = "0.1.0"
-description = "Cited research assistant for ML privacy & security papers"
+description = "LangGraph agent that turns an ML security research idea into a literature map, a quote-backed novelty verdict and a validated experiment config"
 authors = [
     { name = "cschneider", email = "schneider.chris.j@icloud.com" }
 ]
@@ -34,6 +34,10 @@ dependencies = [
 [build-system]
 requires = ["uv_build>=0.13.4,<0.14.0"]
 build-backend = "uv_build"
+
+[tool.uv.build-backend]
+# The import package is shorter than the distribution name.
+module-name = "mlsec_planner"
 
 [dependency-groups]
 dev = [

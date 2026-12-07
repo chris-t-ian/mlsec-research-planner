@@ -17,13 +17,13 @@ import re
 import sys
 from typing import Any
 
-from research_assistant.agent import (
+from mlsec_planner.agent import (
     AgentConfigError,
     ResearchAgent,
     SessionState,
     TurnResult,
 )
-from research_assistant.config import ConfigError, get_settings
+from mlsec_planner.config import ConfigError, get_settings
 
 _CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")  # tool output / excerpts are untrusted
 

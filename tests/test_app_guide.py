@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from research_assistant.app_guide import (
+from mlsec_planner.app_guide import (
     INJECTION_REFUSAL,
     LLM_FAILED_MESSAGE,
     AppGuide,
@@ -18,12 +18,12 @@ from research_assistant.app_guide import (
     quick_reference,
     render_guide_citations,
 )
-from research_assistant.config import get_settings
-from research_assistant.events import RecordingSink
-from research_assistant.llm import LLMCallError, StreamResult
-from research_assistant.models import TokenUsage
-from research_assistant.retrieval.strategies import strategy_names
-from research_assistant.security.injection_detect import InjectionDetector
+from mlsec_planner.config import get_settings
+from mlsec_planner.events import RecordingSink
+from mlsec_planner.llm import LLMCallError, StreamResult
+from mlsec_planner.models import TokenUsage
+from mlsec_planner.retrieval.strategies import strategy_names
+from mlsec_planner.security.injection_detect import InjectionDetector
 
 HELP = Path(__file__).resolve().parents[1] / "app" / "help.md"
 HYDE_QUESTION = "What is HyDE and when should I use it?"

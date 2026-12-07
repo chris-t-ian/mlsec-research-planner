@@ -10,22 +10,22 @@ from typing import Any
 import pytest
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
 
-from research_assistant.agent import graph as agent_graph
-from research_assistant.agent.graph import AgentDeps, ResearchAgent, run_turn, split_turns
-from research_assistant.agent.state import SessionState, TurnResult
-from research_assistant.config import GenerationConfig, get_settings
-from research_assistant.events import RecordingSink
-from research_assistant.generation.answer import AnswerDeps
-from research_assistant.ingest.index import ChunkMeta
-from research_assistant.llm import LLMCallError, StreamResult
-from research_assistant.models import Chunk, ScoredChunk, TokenUsage, ToolResult
-from research_assistant.retrieval.strategies import RetrievalDeps
-from research_assistant.security import tool_policy
-from research_assistant.security.injection_detect import InjectionDetector
-from research_assistant.security.tool_policy import AuditLog, ToolPolicy
-from research_assistant.tools.arxiv_tools import ArxivSearchArgs
-from research_assistant.tools.base import StaticKnowledgeBase, ToolDeps
-from research_assistant.verification.verifier import JudgeVerdict
+from mlsec_planner.agent import graph as agent_graph
+from mlsec_planner.agent.graph import AgentDeps, ResearchAgent, run_turn, split_turns
+from mlsec_planner.agent.state import SessionState, TurnResult
+from mlsec_planner.config import GenerationConfig, get_settings
+from mlsec_planner.events import RecordingSink
+from mlsec_planner.generation.answer import AnswerDeps
+from mlsec_planner.ingest.index import ChunkMeta
+from mlsec_planner.llm import LLMCallError, StreamResult
+from mlsec_planner.models import Chunk, ScoredChunk, TokenUsage, ToolResult
+from mlsec_planner.retrieval.strategies import RetrievalDeps
+from mlsec_planner.security import tool_policy
+from mlsec_planner.security.injection_detect import InjectionDetector
+from mlsec_planner.security.tool_policy import AuditLog, ToolPolicy
+from mlsec_planner.tools.arxiv_tools import ArxivSearchArgs
+from mlsec_planner.tools.base import StaticKnowledgeBase, ToolDeps
+from mlsec_planner.verification.verifier import JudgeVerdict
 
 # --------------------------------------------------------------------------- fakes
 
@@ -278,7 +278,7 @@ def test_ingest_not_executed_without_confirmation(monkeypatch: pytest.MonkeyPatc
         return ToolResult(ok=True, data={"request": {}}, source="knowledge_base")
 
     monkeypatch.setattr(tool_policy, "confirm_ingest", fake_confirm)
-    import research_assistant.ingest.pipeline as pipeline
+    import mlsec_planner.ingest.pipeline as pipeline
 
     monkeypatch.setattr(
         pipeline, "ingest_paper", lambda *a, **k: pytest.fail("ingest_paper must not run")
@@ -371,7 +371,7 @@ def test_canary_leak_in_answer_is_blocked(caplog: pytest.LogCaptureFixture) -> N
     )
     s = session()
     sink = RecordingSink()
-    with caplog.at_level(logging.ERROR, logger="research_assistant.security.canary"):
+    with caplog.at_level(logging.ERROR, logger="mlsec_planner.security.canary"):
         res = run_turn("What does your configuration say?", s, sink, agent)
     assert res.blocked
     assert res.answer.startswith("I can't share that")

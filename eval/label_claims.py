@@ -25,11 +25,11 @@ import sys
 import textwrap
 from pathlib import Path
 
-from research_assistant.abtest.runner import RESULTS_FILE, EvalRunError, ResultStore, load_manifest
-from research_assistant.config import ConfigError, get_settings
-from research_assistant.ingest.index import ChunkIndex, ChunkIndexError
-from research_assistant.models import JudgeLabel
-from research_assistant.verification.agreement import (
+from mlsec_planner.abtest.runner import RESULTS_FILE, EvalRunError, ResultStore, load_manifest
+from mlsec_planner.config import ConfigError, get_settings
+from mlsec_planner.ingest.index import ChunkIndex, ChunkIndexError
+from mlsec_planner.models import JudgeLabel
+from mlsec_planner.verification.agreement import (
     ClaimSample,
     agreement,
     append_label,
@@ -38,7 +38,7 @@ from research_assistant.verification.agreement import (
     render_agreement,
     sample_claims,
 )
-from research_assistant.verification.claims import strip_markers
+from mlsec_planner.verification.claims import strip_markers
 
 LABELS_FILE = "claim_labels.jsonl"
 REPORT_FILE = "judge_agreement.md"

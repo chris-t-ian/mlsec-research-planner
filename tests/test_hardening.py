@@ -21,12 +21,12 @@ from langchain_openai import ChatOpenAI
 from pydantic import SecretStr, ValidationError
 from tenacity import wait_none
 
-from research_assistant import config as config_mod
-from research_assistant import llm as llm_mod
-from research_assistant import startup
-from research_assistant.agent.graph import AgentDeps, ResearchAgent, run_turn
-from research_assistant.agent.state import SessionState
-from research_assistant.config import (
+from mlsec_planner import config as config_mod
+from mlsec_planner import llm as llm_mod
+from mlsec_planner import startup
+from mlsec_planner.agent.graph import AgentDeps, ResearchAgent, run_turn
+from mlsec_planner.agent.state import SessionState
+from mlsec_planner.config import (
     ArxivConfig,
     ConfigError,
     GenerationConfig,
@@ -36,22 +36,22 @@ from research_assistant.config import (
     describe_validation_error,
     get_settings,
 )
-from research_assistant.generation.answer import AnswerDeps
-from research_assistant.ingest.arxiv_fetch import ArxivClient, RateLimiter
-from research_assistant.ingest.index import BM25_FILE, CHROMA_DIR, BM25Store
-from research_assistant.llm import (
+from mlsec_planner.generation.answer import AnswerDeps
+from mlsec_planner.ingest.arxiv_fetch import ArxivClient, RateLimiter
+from mlsec_planner.ingest.index import BM25_FILE, CHROMA_DIR, BM25Store
+from mlsec_planner.llm import (
     LLMCallError,
     StreamResult,
     get_streaming_llm,
     get_tool_calling_llm,
 )
-from research_assistant.models import Chunk
-from research_assistant.retrieval.strategies import RetrievalDeps
-from research_assistant.security.rate_limit import SessionRateLimiter
-from research_assistant.security.tool_policy import AuditLog, ToolPolicy
-from research_assistant.tools import StaticKnowledgeBase, ToolDeps, arxiv_search
-from research_assistant.tools.citations import citation_graph
-from research_assistant.tools.semantic_scholar import SemanticScholarClient
+from mlsec_planner.models import Chunk
+from mlsec_planner.retrieval.strategies import RetrievalDeps
+from mlsec_planner.security.rate_limit import SessionRateLimiter
+from mlsec_planner.security.tool_policy import AuditLog, ToolPolicy
+from mlsec_planner.tools import StaticKnowledgeBase, ToolDeps, arxiv_search
+from mlsec_planner.tools.citations import citation_graph
+from mlsec_planner.tools.semantic_scholar import SemanticScholarClient
 
 # --------------------------------------------------------------------------- OpenRouter
 

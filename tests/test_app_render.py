@@ -8,9 +8,9 @@ import pytest
 import render
 from chainlit.context import init_http_context
 
-from research_assistant.agent.state import TurnResult
-from research_assistant.app_guide import GuideAnswer, HelpSection
-from research_assistant.models import (
+from mlsec_planner.agent.state import TurnResult
+from mlsec_planner.app_guide import GuideAnswer, HelpSection
+from mlsec_planner.models import (
     Answer,
     Citation,
     ClaimCheck,
@@ -18,7 +18,7 @@ from research_assistant.models import (
     ToolResult,
     VerificationInfo,
 )
-from research_assistant.rag_trace import (
+from mlsec_planner.rag_trace import (
     CandidateRow,
     RagTrace,
     SearchView,

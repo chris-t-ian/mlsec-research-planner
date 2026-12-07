@@ -16,8 +16,8 @@ import argparse
 import sys
 from pathlib import Path
 
-from research_assistant.abtest.gold import GoldFileError, write_splits
-from research_assistant.config import PROJECT_ROOT, ConfigError, get_settings
+from mlsec_planner.abtest.gold import GoldFileError, write_splits
+from mlsec_planner.config import PROJECT_ROOT, ConfigError, get_settings
 
 DEFAULT_GOLD = PROJECT_ROOT / "eval" / "gold_questions.yaml"
 N_DEV = 20

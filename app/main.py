@@ -7,7 +7,7 @@ Startup fails fast: the module runs the core startup checks (configuration, secr
 strategies, search index) when Chainlit loads it and exits with a readable message if any
 fails. Every incoming message passes the per-session rate limit first.
 
-Chat history is stored in SQLite (schema: ``research_assistant.persistence``); it needs a
+Chat history is stored in SQLite (schema: ``mlsec_planner.persistence``); it needs a
 login, so a password callback checks the demo user from .env. Each answer message stores its
 ``TurnResult`` as JSON in its metadata, from which the export actions rebuild the conversation.
 """
@@ -43,12 +43,12 @@ from render import (
     run_summary,
 )
 
-from research_assistant.agent import SessionState, TurnResult
-from research_assistant.agent.graph import confirm_pending_ingest, default_agent, run_turn
-from research_assistant.app_guide import default_app_guide, quick_reference
-from research_assistant.auth import check_demo_credentials
-from research_assistant.config import ConfigError, Settings, get_settings
-from research_assistant.export import (
+from mlsec_planner.agent import SessionState, TurnResult
+from mlsec_planner.agent.graph import confirm_pending_ingest, default_agent, run_turn
+from mlsec_planner.app_guide import default_app_guide, quick_reference
+from mlsec_planner.auth import check_demo_credentials
+from mlsec_planner.config import ConfigError, Settings, get_settings
+from mlsec_planner.export import (
     Conversation,
     conversation_from_thread,
     export_citations_csv,
@@ -57,16 +57,16 @@ from research_assistant.export import (
     export_pdf,
     turn_metadata,
 )
-from research_assistant.models import IngestRequest
-from research_assistant.persistence import init_db, sqlalchemy_url
-from research_assistant.rag_trace import build_rag_trace
-from research_assistant.retrieval.strategies import (
+from mlsec_planner.models import IngestRequest
+from mlsec_planner.persistence import init_db, sqlalchemy_url
+from mlsec_planner.rag_trace import build_rag_trace
+from mlsec_planner.retrieval.strategies import (
     StrategyConfigError,
     get_strategy,
     strategy_names,
 )
-from research_assistant.security.rate_limit import default_rate_limiter
-from research_assistant.startup import format_problems, run_checks
+from mlsec_planner.security.rate_limit import default_rate_limiter
+from mlsec_planner.startup import format_problems, run_checks
 
 logger = logging.getLogger("app")
 

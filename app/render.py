@@ -24,12 +24,12 @@ from chainlit.config import FILES_DIRECTORY
 from chainlit.utils import utc_now
 from plotly.subplots import make_subplots
 
-from research_assistant.agent import TurnResult
-from research_assistant.app_guide import GuideAnswer, HelpSection, help_ref_name
-from research_assistant.generation.answer import citation_ref_name, render_with_references
-from research_assistant.models import Answer, Citation, ClaimCheck, SecurityEvent, ToolResult
-from research_assistant.rag_trace import CandidateRow, RagTrace, SearchView
-from research_assistant.verification.claims import (
+from mlsec_planner.agent import TurnResult
+from mlsec_planner.app_guide import GuideAnswer, HelpSection, help_ref_name
+from mlsec_planner.generation.answer import citation_ref_name, render_with_references
+from mlsec_planner.models import Answer, Citation, ClaimCheck, SecurityEvent, ToolResult
+from mlsec_planner.rag_trace import CandidateRow, RagTrace, SearchView
+from mlsec_planner.verification.claims import (
     badge_positions,
     borrows_citation,
     strip_markers,

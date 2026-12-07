@@ -14,9 +14,9 @@ import re
 import sys
 from typing import Any
 
-from research_assistant.config import ConfigError, get_settings
-from research_assistant.generation.answer import AnswerDeps, GenerationError, answer
-from research_assistant.retrieval.strategies import RetrievalError, StrategyConfigError
+from mlsec_planner.config import ConfigError, get_settings
+from mlsec_planner.generation.answer import AnswerDeps, GenerationError, answer
+from mlsec_planner.retrieval.strategies import RetrievalError, StrategyConfigError
 
 DEFAULT_QUESTION = (
     "How does the likelihood ratio attack improve on earlier membership inference attacks?"

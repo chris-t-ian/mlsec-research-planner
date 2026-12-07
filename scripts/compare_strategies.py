@@ -15,10 +15,10 @@ import argparse
 import logging
 import sys
 
-from research_assistant.config import ConfigError, get_settings
-from research_assistant.ingest.index import ChunkIndexError
-from research_assistant.retrieval.rerank import CrossEncoderReranker, RerankError
-from research_assistant.retrieval.strategies import (
+from mlsec_planner.config import ConfigError, get_settings
+from mlsec_planner.ingest.index import ChunkIndexError
+from mlsec_planner.retrieval.rerank import CrossEncoderReranker, RerankError
+from mlsec_planner.retrieval.strategies import (
     RetrievalDeps,
     RetrievalError,
     StrategyConfigError,

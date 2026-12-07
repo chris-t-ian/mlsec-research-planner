@@ -10,16 +10,16 @@ from pathlib import Path
 import pytest
 from pdf_builder import Rect, Text, build_pdf
 
-from research_assistant.config import ChunkingConfig
-from research_assistant.ingest.chunking import (
+from mlsec_planner.config import ChunkingConfig
+from mlsec_planner.ingest.chunking import (
     QUARANTINED,
     chunk_document,
     split_text,
     tiktoken_counter,
 )
-from research_assistant.ingest.pdf_parse import PdfParseError, normalize, parse_pdf
-from research_assistant.ingest.process import process_corpus, process_paper
-from research_assistant.models import Chunk, Finding, Paper, ParsedDocument, ParsedSection
+from mlsec_planner.ingest.pdf_parse import PdfParseError, normalize, parse_pdf
+from mlsec_planner.ingest.process import process_corpus, process_paper
+from mlsec_planner.models import Chunk, Finding, Paper, ParsedDocument, ParsedSection
 
 FIXTURES = Path(__file__).parent / "fixtures" / "latex"
 

@@ -12,9 +12,9 @@ import pytest
 from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
 from langchain_core.messages import AIMessage, AIMessageChunk, BaseMessage
 
-from research_assistant.config import GenerationConfig
-from research_assistant.events import RecordingSink
-from research_assistant.generation.answer import (
+from mlsec_planner.config import GenerationConfig
+from mlsec_planner.events import RecordingSink
+from mlsec_planner.generation.answer import (
     NO_SOURCES_MESSAGE,
     AnswerDeps,
     GenerationError,
@@ -24,20 +24,20 @@ from research_assistant.generation.answer import (
     parse_citations,
     surname,
 )
-from research_assistant.generation.answer import (
+from mlsec_planner.generation.answer import (
     answer as generate_answer,
 )
-from research_assistant.generation.prompts import (
+from mlsec_planner.generation.prompts import (
     DEFAULT_DATAMARK,
     build_messages,
     datamark,
     new_boundary,
     sanitize_source_text,
 )
-from research_assistant.ingest.index import ChunkMeta
-from research_assistant.llm import ChatStreamingLLM, LLMCallError, StreamResult
-from research_assistant.models import Chunk, ScoredChunk, TokenUsage
-from research_assistant.retrieval.strategies import RetrievalDeps, StrategyConfig
+from mlsec_planner.ingest.index import ChunkMeta
+from mlsec_planner.llm import ChatStreamingLLM, LLMCallError, StreamResult
+from mlsec_planner.models import Chunk, ScoredChunk, TokenUsage
+from mlsec_planner.retrieval.strategies import RetrievalDeps, StrategyConfig
 
 # --------------------------------------------------------------------------- helpers
 
@@ -169,7 +169,7 @@ def test_parse_ignores_non_citation_brackets() -> None:
 
 def test_invalid_markers_are_removed_and_logged(caplog: pytest.LogCaptureFixture) -> None:
     raw = "Valid claim [1][7]. Invented claim [9]. Duplicate [2][2]."
-    with caplog.at_level(logging.WARNING, logger="research_assistant.generation.answer"):
+    with caplog.at_level(logging.WARNING, logger="mlsec_planner.generation.answer"):
         p = parse_citations(raw, _sources())
     assert [e.number for e in p.errors] == [7, 9]
     assert all("3 sources" in e.reason for e in p.errors)
@@ -395,7 +395,7 @@ def test_answer_llm_failure_is_friendly() -> None:
 
 
 def test_tool_markers_validated_and_grouped() -> None:
-    from research_assistant.models import ToolEvidence, ToolResult
+    from mlsec_planner.models import ToolEvidence, ToolResult
 
     tools = [
         ToolEvidence(
@@ -418,8 +418,8 @@ def test_tool_markers_validated_and_grouped() -> None:
 
 
 def test_render_with_references_uses_element_names() -> None:
-    from research_assistant.generation.answer import citation_ref_name, render_with_references
-    from research_assistant.models import Citation, ToolCitation
+    from mlsec_planner.generation.answer import citation_ref_name, render_with_references
+    from mlsec_planner.models import Citation, ToolCitation
 
     c1 = Citation(
         number=1,

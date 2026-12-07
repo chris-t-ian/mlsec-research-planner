@@ -6,15 +6,15 @@ from typing import Any
 
 import pytest
 
-from research_assistant.agent.state import SourceRef, TraceStep, TurnResult
-from research_assistant.models import (
+from mlsec_planner.agent.state import SourceRef, TraceStep, TurnResult
+from mlsec_planner.models import (
     CandidateScore,
     Citation,
     QueryFilters,
     RetrievalTrace,
     StageTrace,
 )
-from research_assistant.rag_trace import build_rag_trace, stage_latencies
+from mlsec_planner.rag_trace import build_rag_trace, stage_latencies
 
 
 def cand(chunk_id: str, rank: int, score: float, list_name: str) -> CandidateScore:

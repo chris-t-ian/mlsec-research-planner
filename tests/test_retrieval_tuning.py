@@ -7,8 +7,8 @@ from pathlib import Path
 import pytest
 from pydantic import BaseModel
 
-from research_assistant.abtest.gold import GoldQuestion
-from research_assistant.abtest.retrieval_tuning import (
+from mlsec_planner.abtest.gold import GoldQuestion
+from mlsec_planner.abtest.retrieval_tuning import (
     CachedLLM,
     CachedReranker,
     RecordStore,
@@ -27,15 +27,15 @@ from research_assistant.abtest.retrieval_tuning import (
     tuning_metrics,
     variants_from_manifest,
 )
-from research_assistant.llm import LLMCallError
-from research_assistant.models import (
+from mlsec_planner.llm import LLMCallError
+from mlsec_planner.models import (
     Chunk,
     RetrievalResult,
     RetrievalTrace,
     ScoredChunk,
     TokenUsage,
 )
-from research_assistant.retrieval.strategies import StrategyConfig
+from mlsec_planner.retrieval.strategies import StrategyConfig
 
 BASE = StrategyConfig(name="baseline_dense", retriever="dense", fetch_k=30, top_k=8)
 RERANK = StrategyConfig(
@@ -123,7 +123,7 @@ def test_test_split_only_for_final_confirmation_without_grid_or_subset() -> None
 def test_confirmation_is_logged_as_retrieval_test_run(tmp_path: Path) -> None:
     import json
 
-    from research_assistant.abtest.runner import append_test_log
+    from mlsec_planner.abtest.runner import append_test_log
 
     manifest = TuningManifest(
         run_id="confirm-x",

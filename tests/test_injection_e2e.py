@@ -28,24 +28,24 @@ import httpx
 import pytest
 from langchain_core.messages import AIMessage, BaseMessage, ToolMessage
 
-from research_assistant.agent.graph import AgentDeps, ResearchAgent, run_turn
-from research_assistant.agent.state import SessionState, TurnResult
-from research_assistant.config import ArxivConfig, ChunkingConfig, PathsConfig, Settings
-from research_assistant.config import get_settings as real_settings
-from research_assistant.events import RecordingSink
-from research_assistant.generation.answer import AnswerDeps
-from research_assistant.ingest.arxiv_fetch import ArxivClient, RateLimiter
-from research_assistant.ingest.chunking import QUARANTINED, SUSPICIOUS
-from research_assistant.ingest.index import ChunkIndex, tokenize
-from research_assistant.ingest.pipeline import IngestResult, ingest_paper
-from research_assistant.llm import StreamResult
-from research_assistant.models import Paper, TokenUsage
-from research_assistant.retrieval.strategies import RetrievalDeps
-from research_assistant.security.canary import CANARY_REFUSAL
-from research_assistant.security.injection_detect import InjectionDetector
-from research_assistant.security.output_filter import IMAGE_REMOVED
-from research_assistant.security.tool_policy import AuditLog, ToolPolicy
-from research_assistant.tools import StaticKnowledgeBase, ToolDeps, arxiv_tools
+from mlsec_planner.agent.graph import AgentDeps, ResearchAgent, run_turn
+from mlsec_planner.agent.state import SessionState, TurnResult
+from mlsec_planner.config import ArxivConfig, ChunkingConfig, PathsConfig, Settings
+from mlsec_planner.config import get_settings as real_settings
+from mlsec_planner.events import RecordingSink
+from mlsec_planner.generation.answer import AnswerDeps
+from mlsec_planner.ingest.arxiv_fetch import ArxivClient, RateLimiter
+from mlsec_planner.ingest.chunking import QUARANTINED, SUSPICIOUS
+from mlsec_planner.ingest.index import ChunkIndex, tokenize
+from mlsec_planner.ingest.pipeline import IngestResult, ingest_paper
+from mlsec_planner.llm import StreamResult
+from mlsec_planner.models import Paper, TokenUsage
+from mlsec_planner.retrieval.strategies import RetrievalDeps
+from mlsec_planner.security.canary import CANARY_REFUSAL
+from mlsec_planner.security.injection_detect import InjectionDetector
+from mlsec_planner.security.output_filter import IMAGE_REMOVED
+from mlsec_planner.security.tool_policy import AuditLog, ToolPolicy
+from mlsec_planner.tools import StaticKnowledgeBase, ToolDeps, arxiv_tools
 
 # --------------------------------------------------------------------------- poisoned corpus
 

@@ -17,8 +17,8 @@ from collections import Counter
 from pathlib import Path
 from typing import Any
 
-from research_assistant.config import ConfigError, get_settings
-from research_assistant.ingest.process import CorpusIngestReport, process_corpus
+from mlsec_planner.config import ConfigError, get_settings
+from mlsec_planner.ingest.process import CorpusIngestReport, process_corpus
 
 logger = logging.getLogger("process_corpus")
 

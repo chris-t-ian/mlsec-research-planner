@@ -27,8 +27,8 @@ import logging
 import sys
 from pathlib import Path
 
-from research_assistant.abtest.gold import GoldFileError, file_sha256, load_gold
-from research_assistant.abtest.retrieval_tuning import (
+from mlsec_planner.abtest.gold import GoldFileError, file_sha256, load_gold
+from mlsec_planner.abtest.retrieval_tuning import (
     LLM_CACHE_FILE,
     RESULTS_FILE,
     CachedLLM,
@@ -48,13 +48,13 @@ from research_assistant.abtest.retrieval_tuning import (
     variants_from_manifest,
     write_summary_csv,
 )
-from research_assistant.abtest.runner import append_test_log, git_info, run_timestamp, utc_now
-from research_assistant.abtest.stats import DEFAULT_RESAMPLES, DEFAULT_SEED
-from research_assistant.config import PROJECT_ROOT, ConfigError, Settings, get_settings
-from research_assistant.ingest.chunking import tiktoken_counter
-from research_assistant.llm import ChatStructuredLLM, LLMConfigError, get_chat_model
-from research_assistant.models import RetrievalResult
-from research_assistant.retrieval.strategies import (
+from mlsec_planner.abtest.runner import append_test_log, git_info, run_timestamp, utc_now
+from mlsec_planner.abtest.stats import DEFAULT_RESAMPLES, DEFAULT_SEED
+from mlsec_planner.config import PROJECT_ROOT, ConfigError, Settings, get_settings
+from mlsec_planner.ingest.chunking import tiktoken_counter
+from mlsec_planner.llm import ChatStructuredLLM, LLMConfigError, get_chat_model
+from mlsec_planner.models import RetrievalResult
+from mlsec_planner.retrieval.strategies import (
     RetrievalDeps,
     StrategyConfig,
     StrategyConfigError,

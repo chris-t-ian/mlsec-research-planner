@@ -1,4 +1,4 @@
-# Retrieval strategies, loaded by research_assistant.retrieval.strategies.load_strategies.
+# Retrieval strategies, loaded by mlsec_planner.retrieval.strategies.load_strategies.
 # Fields: name, query_translation (none | multi_query | hyde | decompose), use_filters,
 # retriever (dense | bm25 | hybrid), rerank, fetch_k (candidates per ranked list),
 # top_k (chunks returned), rerank_k (fused candidates per group scored by the reranker;

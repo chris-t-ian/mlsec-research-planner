@@ -9,14 +9,14 @@ from typing import Any
 
 import pytest
 
-from research_assistant.abtest.records import EvalRecord
-from research_assistant.abtest.runner import ResultStore, RunManifest, save_manifest
-from research_assistant.config import VerificationConfig
-from research_assistant.events import RecordingSink
-from research_assistant.generation.answer import GenerationError, make_sources, parse_citations
-from research_assistant.llm import LLMCallError
-from research_assistant.models import Answer, Chunk, ClaimCheck, Source, TokenUsage
-from research_assistant.verification.agreement import (
+from mlsec_planner.abtest.records import EvalRecord
+from mlsec_planner.abtest.runner import ResultStore, RunManifest, save_manifest
+from mlsec_planner.config import VerificationConfig
+from mlsec_planner.events import RecordingSink
+from mlsec_planner.generation.answer import GenerationError, make_sources, parse_citations
+from mlsec_planner.llm import LLMCallError
+from mlsec_planner.models import Answer, Chunk, ClaimCheck, Source, TokenUsage
+from mlsec_planner.verification.agreement import (
     HumanLabel,
     agreement,
     candidates,
@@ -24,7 +24,7 @@ from research_assistant.verification.agreement import (
     render_agreement,
     sample_claims,
 )
-from research_assistant.verification.claims import (
+from mlsec_planner.verification.claims import (
     Claim,
     badge_positions,
     borrows_citation,
@@ -33,7 +33,7 @@ from research_assistant.verification.claims import (
     summary_line,
     supported_rate,
 )
-from research_assistant.verification.verifier import (
+from mlsec_planner.verification.verifier import (
     FABRICATED,
     JudgeVerdict,
     JudgeVerdicts,
