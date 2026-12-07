@@ -48,8 +48,10 @@ retrieval:
   reranker_model: BAAI/bge-reranker-base
   # Reranker input length in reranker tokens (query + chunk + 4 special tokens).
   reranker_max_length: 512
-  # Queries are cut to this many reranker tokens before scoring, so truncation never hits the
-  # chunk. Startup check: chunking.max_tokens <= reranker_max_length - 4 - this (444).
+  # Queries are cut to this many reranker tokens before scoring. Startup check:
+  # chunking.max_tokens <= reranker_max_length - 4 - this (444). The reranker's tokenizer
+  # counts ~1.1x the embedding tokens, so with a full-length query some long chunks still lose
+  # their tail in the reranker (accepted; tests/test_rerank.py integration test).
   reranker_query_max_tokens: 64
   reranker_batch_size: 16
   rrf_k: 60

@@ -133,7 +133,8 @@ class RetrievalConfig(BaseModel):
     reranker_model: str = "BAAI/bge-reranker-base"
     # Input length in reranker tokens: query + chunk + special tokens.
     reranker_max_length: int = Field(default=512, gt=0)
-    # Queries are cut to this many reranker tokens before scoring (never the chunk).
+    # Queries are cut to this many reranker tokens before scoring, leaving the rest for the
+    # chunk; chunks counted larger by the reranker's tokenizer can still lose their tail.
     reranker_query_max_tokens: int = Field(default=64, gt=0)
     reranker_batch_size: int = Field(default=16, gt=0)
     # Reciprocal Rank Fusion constant: score = sum 1 / (rrf_k + rank).

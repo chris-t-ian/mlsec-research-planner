@@ -1,9 +1,10 @@
 """Cross-encoder reranking (default model: BAAI/bge-reranker-base, from settings).
 
 The reranker reads ``query + chunk`` within ``retrieval.reranker_max_length`` reranker tokens.
-The query is cut to ``retrieval.reranker_query_max_tokens`` first, so a long query never makes
-the model truncate the chunk; the startup check keeps chunks within the rest
-(:func:`reranker_chunk_budget`).
+The query is cut to ``retrieval.reranker_query_max_tokens`` first, so a long query cannot crowd
+out the chunk; the startup check keeps ``chunking.max_tokens`` within the rest
+(:func:`reranker_chunk_budget`). That limit counts embedding-model tokens; the reranker's
+tokenizer counts more on some text, so a few chunks still lose their tail (accepted).
 """
 
 from __future__ import annotations
