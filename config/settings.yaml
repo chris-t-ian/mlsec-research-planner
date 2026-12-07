@@ -48,8 +48,9 @@ retrieval:
   collection_name: chunks
   # Cross-encoder for strategies with rerank: true (see config/strategies.yaml).
   reranker_model: BAAI/bge-reranker-base
-  # Reranker input length in tokens (query + chunk); 256 keeps CPU reranking affordable.
-  reranker_max_length: 256
+  # Reranker input length in tokens (query + chunk). Must fit chunking.max_tokens + 2 special
+  # + 32 query tokens (startup check); 256 would cut 450-token chunks off.
+  reranker_max_length: 512
   reranker_batch_size: 16
   rrf_k: 60
 

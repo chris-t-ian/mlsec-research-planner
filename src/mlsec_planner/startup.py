@@ -10,7 +10,10 @@ Checks, in order:
 2. Secrets the app needs are set: ``OPENROUTER_API_KEY`` and, for the web UI login,
    ``CHAINLIT_AUTH_SECRET``, ``DEMO_USERNAME`` and ``DEMO_PASSWORD`` (presence only).
 3. ``config/strategies.yaml`` loads and contains ``agent.default_strategy``.
-4. The search index exists and is not empty; otherwise the message names the ingest script.
+4. The reranker input fits a chunk plus a query: ``chunking.max_tokens`` + 2 special tokens
+   + :data:`RERANK_QUERY_TOKENS` must not exceed ``retrieval.reranker_max_length``, or the
+   reranker would score truncated chunks.
+5. The search index exists and is not empty; otherwise the message names the ingest script.
 """
 
 from __future__ import annotations
@@ -34,9 +37,13 @@ INGEST_HINT = (
     "`uv run python scripts/ingest.py`)."
 )
 
+# Reranker budget per (query, chunk) pair: the chunk, its 2 special tokens and a short query.
+RERANK_SPECIAL_TOKENS = 2
+RERANK_QUERY_TOKENS = 32
+
 
 class StartupProblem(BaseModel):
-    check: Literal["config", "secrets", "strategies", "index"]
+    check: Literal["config", "secrets", "strategies", "reranker", "index"]
     message: str
 
 
@@ -127,6 +134,22 @@ def check_strategies(settings: Settings) -> StartupProblem | None:
     return None
 
 
+def check_reranker_length(settings: Settings) -> StartupProblem | None:
+    """None if a full chunk plus a short query fits ``retrieval.reranker_max_length``."""
+    chunk = settings.chunking.max_tokens
+    needed = chunk + RERANK_SPECIAL_TOKENS + RERANK_QUERY_TOKENS
+    limit = settings.retrieval.reranker_max_length
+    if needed <= limit:
+        return None
+    return StartupProblem(
+        check="reranker",
+        message=f"retrieval.reranker_max_length={limit} is too short for "
+        f"chunking.max_tokens={chunk} ({chunk} + {RERANK_SPECIAL_TOKENS} special + "
+        f"{RERANK_QUERY_TOKENS} query tokens = {needed}); the reranker would cut chunks off. "
+        "Raise reranker_max_length or lower chunking.max_tokens in config/settings.yaml.",
+    )
+
+
 def run_checks(target: Target = "app", settings: Settings | None = None) -> list[StartupProblem]:
     """All startup problems (empty list: ready). Never raises for configuration errors."""
     if settings is None:
@@ -136,6 +159,8 @@ def run_checks(target: Target = "app", settings: Settings | None = None) -> list
             return [StartupProblem(check="config", message=str(exc))]
     problems = check_secrets(settings, target)
     if (p := check_strategies(settings)) is not None:
+        problems.append(p)
+    if (p := check_reranker_length(settings)) is not None:
         problems.append(p)
     if (p := check_index(settings)) is not None:
         problems.append(p)
@@ -152,9 +177,12 @@ def ensure_ready(target: Target = "app", settings: Settings | None = None) -> Se
 
 __all__ = [
     "INGEST_HINT",
+    "RERANK_QUERY_TOKENS",
+    "RERANK_SPECIAL_TOKENS",
     "StartupError",
     "StartupProblem",
     "check_index",
+    "check_reranker_length",
     "check_secrets",
     "check_strategies",
     "ensure_ready",
