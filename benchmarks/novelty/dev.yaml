@@ -66,8 +66,8 @@
     - arxiv:2611.27543   # SAE-expanded representations + MIA for unlearning coverage (synthetic benchmark)
     - arxiv:2603.19183   # SAEs on VLA models, episode-specific vs transferable features (no MIA)
     - arxiv:2512.13442   # XNNTab: SAE on tabular DNN latents (interpretability, no privacy)
-    # Dark Subspace of Fine-Tuning Memorisation (ICML 2026, OpenReview 5wI8OkQJxi):
-    # SAE reconstruction vs residual for MIA on LLMs; no arXiv id, kept as comment
+    - doi:10.1007/s10207-026-01289-z  # PEDS (IJIS 2026): SAE + RBM as DP synthesizer vs MIA on IoT IDS data (defense, SAE as generator)
+
   expected_topic: membership_inference
   why: >
     No work found combining SAEs or dictionary learning with tabular
