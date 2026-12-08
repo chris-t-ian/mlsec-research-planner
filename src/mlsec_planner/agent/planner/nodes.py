@@ -127,9 +127,16 @@ def writer_node(state: PlannerState, deps: WriterDeps) -> StateUpdate:
 
 
 def budget_guard(state: PlannerState, deps: BudgetGuardDeps) -> StateUpdate:
-    """Compare contracts.spent_usd(state) with state["budget_usd"]. When exhausted, sets
-    status BUDGET_EXHAUSTED so the graph routes to the writer.
+    """Graceful routing checkpoint, run before each phase (planning, a literature round, the
+    judge, design, critic). It is NOT the hard stop: that is llm_client.guarded_call /
+    guarded_messages_call, which refuses any single LLM attempt that could overshoot.
 
-    Returns {} while within budget.
+    remaining = state["budget_usd"] - contracts.spent_usd(state). When the next phase's
+    estimated worst-case cost (llm_client.worst_case_cost over the calls that phase can
+    make) does not fit `remaining`, the phase is not started: sets status
+    BUDGET_EXHAUSTED so the graph routes to the writer for a partial report with what the
+    earlier phases produced.
+
+    Returns {} while the next phase fits.
     """
     raise NotImplementedError

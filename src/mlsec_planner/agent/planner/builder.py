@@ -1,7 +1,9 @@
 """Graph assembly (skeleton).
 
 Planner -> Gate 1 -> literature workers (Send fan-out, max 3) -> merge -> judge context ->
-judge -> designer -> critic -> Gate 2 -> writer, with the budget guard before every LLM node.
+judge -> designer -> critic -> Gate 2 -> writer. The budget_guard node runs before each
+phase and routes to the writer when the phase would not fit (graceful); every LLM attempt
+inside a node is additionally checked by llm_client (hard stop).
 """
 
 from __future__ import annotations

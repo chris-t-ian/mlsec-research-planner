@@ -4,8 +4,15 @@ Every planner LLM call goes through this module: structured calls through `guard
 (ChatStructuredLLM.invoke_structured), the literature worker's tool-calling steps through
 `guarded_messages_call` (ChatToolCallingLLM.invoke_messages). Both hook into the wrapper's
 retry loop with llm.AttemptHooks: the budget is checked before EACH attempt, retries
-included, and every attempt becomes one LLMCall record. Nodes catch BudgetExceeded and set
-status BUDGET_EXHAUSTED.
+included, and every attempt becomes one LLMCall record.
+
+Split of responsibilities:
+- This module is the HARD STOP. No single attempt is sent if it could push spending over
+  the limit. A node that catches BudgetExceeded keeps the LLMCalls it carries, sets status
+  BUDGET_EXHAUSTED and returns; the graph then routes to the writer.
+- nodes.budget_guard is the GRACEFUL checkpoint before each phase: it skips a phase that
+  would not fit the remaining budget, so a run usually ends with a partial report before
+  the hard stop is ever hit.
 """
 
 from __future__ import annotations
