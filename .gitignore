@@ -29,3 +29,6 @@ data/cache/
 
 # Logs (tool-call audit log)
 data/logs/
+
+# Experiment runs (python run.py --config ...)
+runs/
