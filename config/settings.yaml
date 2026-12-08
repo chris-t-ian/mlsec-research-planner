@@ -121,3 +121,13 @@ security:
 
 logging:
   level: INFO
+
+# Research-planner graph. Loaded into config.PlannerConfig (required section, no defaults).
+planner:
+  run_budget_usd: 0.15  # PLACEHOLDER, Chris sets on Day 3+
+  max_lit_rounds: 3  # PLACEHOLDER, Chris sets on Day 3+
+  saturation_min_new_papers: 2  # PLACEHOLDER, Chris sets on Day 3+
+  worker_max_tool_calls: 6  # PLACEHOLDER, Chris sets on Day 3+
+  judge_max_papers: 25  # PLACEHOLDER, Chris sets on Day 3+
+  judge_max_passages_per_paper: 3  # PLACEHOLDER, Chris sets on Day 3+
+  lit_top_k: 10  # PLACEHOLDER, Chris sets on Day 3+

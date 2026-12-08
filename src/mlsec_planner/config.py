@@ -221,6 +221,20 @@ class LoggingConfig(BaseModel):
     level: str = "INFO"
 
 
+class PlannerConfig(BaseModel):
+    """Tunables of the research-planner graph. No code defaults: every value comes from the
+    `planner:` section of settings.yaml. Bounds follow the contracts where one exists
+    (WorkerTask.max_tool_calls <= 12, SearchRequest.max_results <= 25)."""
+
+    run_budget_usd: float = Field(gt=0, le=5.0)  # whole-project credit is about $5
+    max_lit_rounds: int = Field(ge=1, le=5)
+    saturation_min_new_papers: int = Field(ge=0, le=25)
+    worker_max_tool_calls: int = Field(ge=1, le=12)
+    judge_max_papers: int = Field(ge=1, le=50)
+    judge_max_passages_per_paper: int = Field(ge=1, le=10)
+    lit_top_k: int = Field(ge=1, le=25)
+
+
 class Settings(BaseSettings):
     """Merged settings. Priority: init kwargs > environment > .env > settings.yaml."""
 
@@ -255,6 +269,7 @@ class Settings(BaseSettings):
     verification: VerificationConfig = VerificationConfig()
     security: SecurityConfig = SecurityConfig()
     logging: LoggingConfig = LoggingConfig()
+    planner: PlannerConfig
 
     @classmethod
     def settings_customise_sources(
