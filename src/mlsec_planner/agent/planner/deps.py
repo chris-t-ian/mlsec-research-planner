@@ -1,0 +1,106 @@
+"""Injected dependencies of the planner graph: one dataclass per node, bundled in GraphDeps.
+
+Nodes receive everything they talk to (LLMs, source clients, settings, the event sink)
+through these objects. No module-level clients.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass
+
+from langgraph.checkpoint.base import BaseCheckpointSaver
+
+from mlsec_planner.config import Settings
+from mlsec_planner.contracts import Source
+from mlsec_planner.events import EventSink
+from mlsec_planner.llm import StructuredLLM, ToolCallingLLM
+from mlsec_planner.tools.sources.base import SourceClient
+
+
+@dataclass
+class PlannerDeps:
+    settings: Settings
+    llm: StructuredLLM  # returns PlanOut
+    sink: EventSink
+
+
+@dataclass
+class Gate1Deps:
+    sink: EventSink
+
+
+@dataclass
+class LiteratureWorkerDeps:
+    settings: Settings
+    llm: ToolCallingLLM  # chooses search calls; arguments validated as SearchRequest
+    sources: Mapping[Source, SourceClient]
+    sink: EventSink
+
+
+@dataclass
+class MergeDeps:
+    settings: Settings  # saturation threshold
+    sink: EventSink
+
+
+@dataclass
+class JudgeContextDeps:
+    settings: Settings  # per-paper caps and context budget
+    sink: EventSink
+
+
+@dataclass
+class JudgeDeps:
+    settings: Settings
+    llm: StructuredLLM  # returns NoveltyOut
+    sink: EventSink
+
+
+@dataclass
+class DesignerDeps:
+    settings: Settings
+    llm: StructuredLLM  # returns DesignOut, then the template's config
+    sink: EventSink
+
+
+@dataclass
+class CriticDeps:
+    settings: Settings
+    llm: StructuredLLM  # overclaiming check only; a different model family than the workers
+    sink: EventSink
+
+
+@dataclass
+class Gate2Deps:
+    sink: EventSink
+
+
+@dataclass
+class WriterDeps:
+    settings: Settings
+    sink: EventSink
+
+
+@dataclass
+class BudgetGuardDeps:
+    settings: Settings
+    sink: EventSink
+
+
+@dataclass
+class GraphDeps:
+    """Everything `build_graph` wires into the nodes."""
+
+    planner: PlannerDeps
+    gate1: Gate1Deps
+    literature_worker: LiteratureWorkerDeps
+    merge: MergeDeps
+    judge_context: JudgeContextDeps
+    judge: JudgeDeps
+    designer: DesignerDeps
+    critic: CriticDeps
+    gate2: Gate2Deps
+    writer: WriterDeps
+    budget_guard: BudgetGuardDeps
+    checkpointer: BaseCheckpointSaver[str] | None  # from checkpoint.make_checkpointer

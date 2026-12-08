@@ -420,3 +420,30 @@ def one_of_each() -> dict[type[BaseModel], BaseModel]:
         research_report(),
     ]
     return {type(i): i for i in instances}
+
+
+def planner_state(**over: Any) -> dict[str, Any]:
+    """A PlannerState after one full pass, with every key filled."""
+    data: dict[str, Any] = {
+        "run_id": "run-1",
+        "idea": "Does Gen-LRA work against TVAE trained on Adult?",
+        "demo_mode": True,
+        "budget_usd": 1.0,
+        "plans": [research_plan()],
+        "pivots": 0,
+        "gate1": Gate1Decision(action="continue"),
+        "lit_round": 1,
+        "findings": [findings()],
+        "literature": merged(),
+        "judge_context": judge_context(),
+        "assessment": assessment(),
+        "design": design(),
+        "critic": critic_report(),
+        "revisions": 0,
+        "gate2": Gate2Decision(action="approve"),
+        "llm_calls": [llm_call()],
+        "errors": [],
+        "status": RunStatus.RUNNING,
+        "report": None,
+    }
+    return data | over

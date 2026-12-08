@@ -1,0 +1,21 @@
+# CPU regime (Ward et al. 2025 ablations train generators on N = 1000 records).
+# n_reference, generator_epochs and the target counts are placeholders for Chris to confirm.
+template: mia_gen_lra
+experiment_id: mia-tvae-cpu
+hypothesis: >-
+  Gen-LRA reaches a higher TPR at FPR 0.01 than the DCR, DCR-diff and DOMIAS baselines
+  against TVAE trained on 1000 Adult records.
+seeds: [0, 1, 2, 3, 4]
+dataset: adult
+attack: gen_lra
+generator: tvae
+generator_epochs: 300
+n_members: 1000
+n_synthetic: 1000
+n_reference: 1000
+n_target_members: 1000
+n_target_nonmembers: 1000
+k: 10
+baselines: [dcr, dcr_diff, domias]
+metrics: [auc, tpr_at_fpr_1e-1, tpr_at_fpr_1e-2]
+secondary_metrics: [tpr_at_fpr_0]
