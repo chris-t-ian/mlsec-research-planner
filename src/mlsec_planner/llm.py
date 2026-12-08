@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import logging
+import time
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from typing import Any, Literal, Protocol, TypeVar
 
 import openai
@@ -35,6 +37,26 @@ class LLMConfigError(RuntimeError):
 
 class LLMCallError(RuntimeError):
     """An LLM call failed after retries. The message never contains secrets or prompts."""
+
+
+class AttemptRefused(Exception):
+    """Raised by `AttemptHooks.before` to stop before an attempt is sent.
+
+    Never retried and never wrapped in LLMCallError: it reaches the caller unchanged.
+    """
+
+
+@dataclass(frozen=True)
+class AttemptHooks:
+    """Callbacks around every single attempt inside a wrapper's retry loop.
+
+    `before(attempt)` runs before each request (attempt counts from 1) and may raise
+    AttemptRefused to stop. `after(attempt, usage, latency_s)` runs after each request,
+    successful or not, with the tokens reported for that attempt alone (zeros if none).
+    """
+
+    before: Callable[[int], None]
+    after: Callable[[int, TokenUsage, float], None]
 
 
 # Request-level ``cache_control`` turns on Anthropic's automatic prompt caching: the
@@ -141,17 +163,31 @@ class ChatStructuredLLM:
         self._max_attempts = max(1, max_attempts)
         self._backoff_s = backoff_s
 
-    def invoke_structured(self, schema: type[T], system: str, user: str) -> tuple[T, TokenUsage]:
+    def invoke_structured(
+        self, schema: type[T], system: str, user: str, *, hooks: AttemptHooks | None = None
+    ) -> tuple[T, TokenUsage]:
+        """`hooks` (optional) wraps every attempt; see AttemptHooks."""
         runnable = self._model.with_structured_output(  # type: ignore[attr-defined]
             schema, method="function_calling", include_raw=True
         )
         messages = [SystemMessage(content=system), HumanMessage(content=user)]
         usage = TokenUsage()
+        attempt = 0
 
         def _once() -> T:
-            nonlocal usage
-            out = runnable.invoke(messages)
-            usage = usage + usage_from_message(out.get("raw"))
+            nonlocal usage, attempt
+            attempt += 1
+            if hooks is not None:
+                hooks.before(attempt)
+            attempt_usage = TokenUsage()
+            start = time.monotonic()
+            try:
+                out = runnable.invoke(messages)
+                attempt_usage = usage_from_message(out.get("raw"))
+                usage = usage + attempt_usage
+            finally:
+                if hooks is not None:
+                    hooks.after(attempt, attempt_usage, time.monotonic() - start)
             parsed = out.get("parsed")
             if out.get("parsing_error") is not None or not isinstance(parsed, schema):
                 raise _ParseFailure(schema.__name__)
@@ -165,6 +201,8 @@ class ChatStructuredLLM:
         )
         try:
             result = retrying(_once)
+        except AttemptRefused:
+            raise
         except RetryError as exc:
             cause = exc.last_attempt.exception()
             name = type(cause).__name__ if cause else "unknown"
