@@ -257,7 +257,7 @@ class PlannerConfig(BaseModel):
     `planner:` section of settings.yaml. Bounds follow the contracts where one exists
     (WorkerTask.max_tool_calls <= 12, SearchRequest.max_results <= 25)."""
 
-    run_budget_usd: float = Field(gt=0, le=5.0)  # whole-project credit is about $5
+    run_budget_usd: float = Field(gt=0, le=1.0)  # one run; whole-project credit is about $5
     max_lit_rounds: int = Field(ge=1, le=5)
     saturation_min_new_papers: int = Field(ge=0, le=25)
     worker_max_tool_calls: int = Field(ge=1, le=12)

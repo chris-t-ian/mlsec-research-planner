@@ -35,7 +35,7 @@ def test_planner_section_is_required() -> None:
     ("key", "bad"),
     [
         ("run_budget_usd", 0),
-        ("run_budget_usd", 6.0),
+        ("run_budget_usd", 1.01),
         ("max_lit_rounds", 0),
         ("saturation_min_new_papers", -1),
         ("worker_max_tool_calls", 13),
