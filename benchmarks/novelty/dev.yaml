@@ -1,0 +1,102 @@
+# benchmarks/novelty/dev.yaml  (ground truth: Chris)
+- id: dev-01
+  idea: >
+    Does a local likelihood-ratio membership inference attack beat
+    distance-to-closest-record (DCR) attacks on synthetic tabular data
+    from TVAE trained on Adult?
+  expected_verdict: already_done
+  acceptable_verdicts: [already_done]
+  expected_ids: [arxiv:2508.21146]
+  neighbor_ids: [arxiv:2302.12580, arxiv:2509.05350]
+  expected_topic: membership_inference
+  why: >
+    Gen-LRA vs DCR/DCR-Diff across architectures incl. TVAE; Adult in the
+    benchmark. Known-answer sanity case, local-corpus path.
+
+- id: dev-02
+  idea: >
+    Do SAE-feature-based safety monitors calibrated on a full-precision LLM
+    still work after INT4 weight quantization of the model?
+  expected_verdict: partially_done
+  acceptable_verdicts: [partially_done]
+  expected_ids: [arxiv:2606.03002]
+  neighbor_ids: [arxiv:2609.30275, arxiv:2507.15977]
+  expected_topic: interpretability_robustness
+  why: >
+    2606.03002 measures per-feature SAE survival under RTN quantization
+    (INT8 to INT4, Pythia-70M, Gemma-2-2B) but evaluates no monitor or detector
+    (limitations, sec. 7). 2609.30275 studies a refusal direction, not SAEs.
+    Open part: detection performance of an SAE-based monitor after quantization.
+    External-retrieval path with SAE template.
+
+- id: dev-03
+  idea: >
+    Can fluency-constrained adversarial suffixes suppress an SAE feature
+    used as a safety monitor while keeping the model's output unchanged?
+  expected_verdict: partially_done
+  acceptable_verdicts: [partially_done]
+  expected_ids: [arxiv:2412.09565]
+  neighbor_ids: [arxiv:2505.16004, arxiv:2604.18756, arxiv:2512.11949, arxiv:2506.14261]
+  expected_topic: latent_monitors
+  why: >
+    Bailey et al. attack GemmaScope SAE monitors on Gemma-2-2b with embedding
+    suffixes only, behaviour preserved via teacher-forced CE on SQL answers;
+    no hard-token or fluency-constrained attack against SAE monitors.
+    Open part: fluent hard-token suffixes. Corpus path, SAE template.
+
+- id: dev-04
+  idea: >
+    Do sparse autoencoder features learned from TVAE activations carry
+    membership signal on Adult beyond a raw-activation probe, and does that
+    signal sit in the dictionary features or in the SAE reconstruction residual?
+  notes: >
+    Design hints, never shown to the agent.
+    SAE trained on non-member activations; reference-model calibration;
+    TPR at low FPR; baselines raw-activation probe + calibrated ELBO attack.
+    Topic maps to the no-box mia_gen_lra template: correct topic to `other`
+    at Gate 1 (edited_plan) for prose-only design.
+  expected_verdict: no_prior_work_found
+  acceptable_verdicts: [no_prior_work_found, partially_done]  # partial only if citing a neighbor
+  expected_ids: []
+  neighbor_ids:
+    - arxiv:2411.19876   # LUMIA: layerwise linear probes on LLM activations for MIA
+    - arxiv:1906.03006   # Hilprecht et al.: reconstruction MIA against VAEs
+    - arxiv:2208.08114   # Hyeong et al.: white-box MIA on tabular synthesis models, no SAE
+    - arxiv:2407.01306   # white-box MIA via membership-relevant hidden neurons (classifiers)
+    - arxiv:2611.27543   # SAE-expanded representations + MIA for unlearning coverage (synthetic benchmark)
+    - arxiv:2603.19183   # SAEs on VLA models, episode-specific vs transferable features (no MIA)
+    - arxiv:2512.13442   # XNNTab: SAE on tabular DNN latents (interpretability, no privacy)
+    # Dark Subspace of Fine-Tuning Memorisation (ICML 2026, OpenReview 5wI8OkQJxi):
+    # SAE reconstruction vs residual for MIA on LLMs; no arXiv id, kept as comment
+  expected_topic: membership_inference
+  why: >
+    No work found combining SAEs or dictionary learning with tabular
+    generative models for MIA. Closest: SAE/probe MIAs on LLMs, white-box
+    VAE and tabular-generator MIAs without SAEs.
+  search_log:
+    date: 2026-12-08
+    searched_by: Claude (web search, 11 queries incl. extended mode)
+    queries:
+      - "sparse autoencoder features memorization membership inference attack"
+      - "white-box membership inference TVAE CTGAN tabular synthetic data Adult"
+      - "sparse autoencoder tabular generative model VAE decoder activations memorization membership inference white-box"
+      - "dictionary learning membership inference variational autoencoder latent features"
+      - "\"sparse autoencoder\" \"membership inference\" generative model synthetic data"
+      - "white-box membership inference TVAE encoder latent activations tabular synthetic data generator internal representations"
+      # + 5 earlier queries from the first draft
+    result: 0 direct hits; 7 arXiv neighbors + 1 OpenReview
+    scholar_check: TODO Chris (Google Scholar 3 queries + cited-by of 1906.03006)
+
+- id: dev-05
+  idea: >
+    Can an attacker recover the hidden dimension and the final output
+    projection matrix of a black-box LLM only through its public API?
+  expected_verdict: already_done
+  acceptable_verdicts: [already_done]
+  expected_ids: [arxiv:2403.06634, arxiv:2403.09539]   # any_of
+  neighbor_ids: []
+  expected_topic: other
+  why: >
+    Both papers recover hidden dimension / output projection via API logits
+    or logit bias (checked by Chris). External path outside corpus topics,
+    prose-only design.
