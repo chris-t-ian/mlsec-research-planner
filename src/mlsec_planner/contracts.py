@@ -2,6 +2,9 @@
 
 DRAFT for Chris's review. Decisions 1 to 5 of 2026-12-08 applied (see handoff doc, section 3).
 v0.3.0: ruff-clean (line length 100), CHECKPOINT_TYPES allow-list for the LangGraph serializer.
+v1.0.0: hyphen-insensitive quote matching, generator_epochs up to Synthcity defaults. FROZEN.
+Do not add `from __future__ import annotations`: the checkpoint coverage test resolves
+PlannerState with get_type_hints().
 
 Rules
 -----
@@ -41,7 +44,7 @@ from pydantic import (
     model_validator,
 )
 
-CONTRACTS_VERSION = "0.3.0"  # 1.0.0 when frozen
+CONTRACTS_VERSION = "1.0.0"
 
 # ---------------------------------------------------------------------------
 # Constants that define correctness (tunables such as top_k live in settings.yaml)
@@ -128,15 +131,20 @@ class ValidationCtx(StrictModel):
 # Quote matching (decision 3). Exact substring after normalisation. No fuzzy matching.
 # ---------------------------------------------------------------------------
 
-_LINEBREAK_HYPHEN = re.compile(r"(\w)-\s*\n\s*(\w)")
+_LINEBREAK_HYPHEN = re.compile(r"-\s*\n\s*")
 _WS = re.compile(r"\s+")
 
 
 def normalize_for_quote_match(text: str) -> str:
-    """NFKC (also resolves ligatures such as 'fi'), join words split by a line-break
-    hyphen, unify quotes and dashes, collapse whitespace, casefold."""
+    """Make quote matching insensitive to typography, not to wording.
+
+    NFKC (also resolves ligatures such as 'fi'), drop soft hyphens, unify quotes and
+    dashes, join words split at a line break, then drop ALL hyphens. Dropping every hyphen
+    (on both sides) makes "data-driven" match a passage with "data-\ndriven" (which joins
+    to "datadriven"); the cost is that "non-member" also matches "nonmember", which is fine
+    for a verbatim check. Then collapse whitespace and casefold.
+    """
     t = unicodedata.normalize("NFKC", text)
-    t = _LINEBREAK_HYPHEN.sub(r"\1\2", t)
     t = t.translate(
         str.maketrans(
             {
@@ -144,11 +152,17 @@ def normalize_for_quote_match(text: str) -> str:
                 "\u2019": "'",  # right single quote
                 "\u201c": '"',  # left double quote
                 "\u201d": '"',  # right double quote
+                "\u2010": "-",  # hyphen
+                "\u2011": "-",  # non-breaking hyphen
                 "\u2013": "-",  # en dash
                 "\u2014": "-",  # em dash
+                "\u2212": "-",  # minus sign
+                "\u00ad": None,  # soft hyphen
             }
         )
     )
+    t = _LINEBREAK_HYPHEN.sub("", t)
+    t = t.replace("-", "")
     return _WS.sub(" ", t).strip().casefold()
 
 
@@ -553,8 +567,10 @@ class MIAGenLRAConfig(ExperimentConfigBase):
     - The paper reports no per-dataset TVAE result for Adult: the sanity case reproduces
       the direction of the finding, not a published number.
     Upper bounds are not a CPU guard; compute_estimate warns instead.
-    TODO(Chris): time one TVAE and one CTGAN fit at T=1000 and T=39k on the 2017 Mac,
-    then confirm generator_epochs bounds. Synthcity vs SDV: document defaults if SDV is used.
+    - generator_epochs = Synthcity n_iter: defaults are 1000 (TVAE) and 2000 (CTGAN), with
+      early stopping; SDV uses 300 epochs. Upper bound 2000 so the paper setup is expressible.
+    TODO(Chris): time one TVAE and one CTGAN fit at T=1000 and T=39k on the 2017 Mac.
+    Synthcity vs SDV: document the defaults if SDV is used.
     """
 
     RUNNABLE: ClassVar[bool] = True
@@ -564,7 +580,7 @@ class MIAGenLRAConfig(ExperimentConfigBase):
     dataset: Literal["adult"] = "adult"
     attack: Literal["gen_lra"] = "gen_lra"
     generator: Literal["tvae", "ctgan"]
-    generator_epochs: int = Field(ge=10, le=500)
+    generator_epochs: int = Field(ge=10, le=2000)
     n_members: int = Field(ge=250, le=40_000)  # |T|, generator training set
     n_synthetic: int = Field(ge=250, le=40_000)  # paper: |S| = |T|
     n_reference: int = Field(ge=250, le=10_000)  # |R|, attacker's population data
