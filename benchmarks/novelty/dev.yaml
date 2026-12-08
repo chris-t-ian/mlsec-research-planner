@@ -85,7 +85,12 @@
       - "white-box membership inference TVAE encoder latent activations tabular synthetic data generator internal representations"
       # + 5 earlier queries from the first draft
     result: 0 direct hits; 7 arXiv neighbors + 1 OpenReview
-    scholar_check: TODO Chris (Google Scholar 3 queries + cited-by of 1906.03006)
+    scholar_check: >
+      Chris, Google Scholar, 2026-12-08 15:40-15:50:
+      "sparse autoencoder membership inference" -> 1 neighbor (PEDS, doi:10.1007/s10207-026-01289-z), not covering;
+      "SAE, tabular data, membership inference" -> nothing relevant;
+      "SAE trained on member activations" -> nothing relevant.
+      Cited-by of 1906.03006 not checked.
 
 - id: dev-05
   idea: >
