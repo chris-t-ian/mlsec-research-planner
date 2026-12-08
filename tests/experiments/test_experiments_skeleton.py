@@ -36,6 +36,7 @@ def test_cpu_example_validates() -> None:
     assert type(cfg) is MIAGenLRAConfig
     assert cfg.experiment_id == CPU.stem.replace("_", "-")
     assert cfg.n_members == 1000
+    assert cfg.generator_epochs == 300
     assert len(cfg.seeds) == 5
 
 
@@ -44,6 +45,7 @@ def test_paper_example_validates() -> None:
     assert type(cfg) is MIAGenLRAConfig
     assert cfg.experiment_id == PAPER.stem.replace("_", "-")
     assert (cfg.n_members, cfg.n_synthetic) == (39_000, 39_000)
+    assert cfg.generator_epochs == 1000
     assert (cfg.n_target_members, cfg.n_target_nonmembers) == (1000, 1000)
     assert len(cfg.seeds) == 5
 

@@ -1,5 +1,4 @@
 # CPU regime (Ward et al. 2025 ablations train generators on N = 1000 records).
-# n_reference, generator_epochs and the target counts are placeholders for Chris to confirm.
 template: mia_gen_lra
 experiment_id: mia-tvae-cpu
 hypothesis: >-
@@ -9,7 +8,7 @@ seeds: [0, 1, 2, 3, 4]
 dataset: adult
 attack: gen_lra
 generator: tvae
-generator_epochs: 300
+generator_epochs: 300  # placeholder until timed on the Mac
 n_members: 1000
 n_synthetic: 1000
 n_reference: 1000
