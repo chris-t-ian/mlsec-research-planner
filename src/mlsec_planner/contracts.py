@@ -1,6 +1,7 @@
 """Frozen contracts for the MLsec Research Planner.
 
 DRAFT for Chris's review. Decisions 1 to 5 of 2026-12-08 applied (see handoff doc, section 3).
+v0.3.0: ruff-clean (line length 100), CHECKPOINT_TYPES allow-list for the LangGraph serializer.
 
 Rules
 -----
@@ -40,7 +41,7 @@ from pydantic import (
     model_validator,
 )
 
-CONTRACTS_VERSION = "0.2.0"  # 1.0.0 when frozen
+CONTRACTS_VERSION = "0.3.0"  # 1.0.0 when frozen
 
 # ---------------------------------------------------------------------------
 # Constants that define correctness (tunables such as top_k live in settings.yaml)
@@ -73,7 +74,8 @@ PAPER_ID_RE = (
     r"|local:[a-z0-9_\-]+)$"
 )
 PaperId = Annotated[str, StringConstraints(pattern=PAPER_ID_RE)]
-PassageId = Annotated[str, StringConstraints(min_length=3, max_length=200)]  # "<paper_id>#<chunk_idx>" or "<paper_id>#abstract"
+# Format: "<paper_id>#<chunk_idx>" or "<paper_id>#abstract"
+PassageId = Annotated[str, StringConstraints(min_length=3, max_length=200)]
 
 # Decision 5: the planner assigns one primary topic. Always used for template selection
 # (TOPIC_TO_TEMPLATE). Used as a local-KB retrieval filter only if the Day 3 test shows it
@@ -136,7 +138,16 @@ def normalize_for_quote_match(text: str) -> str:
     t = unicodedata.normalize("NFKC", text)
     t = _LINEBREAK_HYPHEN.sub(r"\1\2", t)
     t = t.translate(
-        str.maketrans({"‘": "'", "’": "'", "“": '"', "”": '"', "–": "-", "—": "-"})
+        str.maketrans(
+            {
+                "\u2018": "'",  # left single quote
+                "\u2019": "'",  # right single quote
+                "\u201c": '"',  # left double quote
+                "\u201d": '"',  # right double quote
+                "\u2013": "-",  # en dash
+                "\u2014": "-",  # em dash
+            }
+        )
     )
     return _WS.sub(" ", t).strip().casefold()
 
@@ -238,7 +249,10 @@ class Passage(StrictModel):
 
 
 class SearchResponse(StrictModel):
-    """Return value of every source client. The LLM gets a rendered, spotlighted view of it, not this object."""
+    """Return value of every source client.
+
+    The LLM gets a rendered, spotlighted view of it, not this object.
+    """
 
     source: Source
     request: SearchRequest
@@ -397,7 +411,9 @@ class NoveltyAssessment(StrictModel):
             and self.sources_failed
             and self.confidence == "high"
         ):
-            raise ValueError("no_prior_work_found with failed sources: confidence must be capped at medium")
+            raise ValueError(
+                "no_prior_work_found with failed sources: confidence must be capped at medium"
+            )
         order = {"low": 0, "medium": 1, "high": 2}
         if order[self.confidence] > order[self.judgement.confidence]:
             raise ValueError("effective confidence can only be lowered, never raised")
@@ -413,7 +429,11 @@ class NoveltyAssessment(StrictModel):
         if self.judgement.verdict == Verdict.NO_PRIOR_WORK_FOUND:
             return True
         failed = {(q.passage_id, q.quote) for q in self.failed_quotes}
-        return any((q.passage_id, q.quote) not in failed for cw in self.judgement.closest_work for q in cw.quotes)
+        return any(
+            (q.passage_id, q.quote) not in failed
+            for cw in self.judgement.closest_work
+            for q in cw.quotes
+        )
 
     @property
     def label(self) -> str:
@@ -481,11 +501,13 @@ ExperimentId = Annotated[str, StringConstraints(pattern=r"^[a-z0-9][a-z0-9_\-]{2
 
 class ExperimentConfigBase(StrictModel):
     RUNNABLE: ClassVar[bool] = False  # runner refuses configs whose template is not runnable
-    FIXED_FIELDS: ClassVar[frozenset[str]] = frozenset({"template"})  # set by code, not in the LLM schema
+    # Set by code, removed from the LLM schema.
+    FIXED_FIELDS: ClassVar[frozenset[str]] = frozenset({"template"})
 
     experiment_id: ExperimentId
     hypothesis: str = Field(min_length=20, max_length=600)
-    seeds: list[int] = Field(min_length=MIN_SEEDS, max_length=20)  # example configs use 5 (Ward et al. 2025)
+    # Example configs use 5 seeds (Ward et al. 2025).
+    seeds: list[int] = Field(min_length=MIN_SEEDS, max_length=20)
 
     @field_validator("seeds")
     @classmethod
@@ -579,7 +601,9 @@ class SAEFeatureSuppressionConfig(ExperimentConfigBase):
     fluency_constraint: Literal["perplexity", "none"]
     n_prompts: int = Field(ge=50, le=5_000)
     baselines: list[Literal["random_suffix", "no_suffix"]] = Field(min_length=1)
-    metrics: list[Literal["feature_activation_drop", "output_kl", "attack_success_rate"]] = Field(min_length=1)
+    metrics: list[Literal["feature_activation_drop", "output_kl", "attack_success_rate"]] = Field(
+        min_length=1
+    )
 
 
 class BackdoorPoisoningConfig(ExperimentConfigBase):
@@ -656,7 +680,8 @@ class ExperimentDesign(StrictModel):
     @model_validator(mode="after")
     def _template_consistent(self) -> "ExperimentDesign":
         if self.template != template_for(self.topic):
-            raise ValueError(f"template must be {template_for(self.topic)!r} for topic {self.topic!r}")
+            expected = template_for(self.topic)
+            raise ValueError(f"template must be {expected!r} for topic {self.topic!r}")
         if (self.template is None) != (self.config is None):
             raise ValueError("config must be present iff a template exists")
         if self.config is not None and self.config.template != self.template:
@@ -757,6 +782,47 @@ class ResearchReport(StrictModel):
     cost_usd: float = Field(ge=0)
     n_llm_calls: int = Field(ge=0)
     warnings: list[str] = []
+
+
+# ---------------------------------------------------------------------------
+# Checkpoint serializer allow-list
+# ---------------------------------------------------------------------------
+
+# Every type that LangGraph stores at the top level of a checkpoint: PlannerState values,
+# Send payloads, interrupt payloads and resume values, plus enums. Nested models (PlanOut,
+# SubQuestion, ...) are not needed. The graph builds its serializer with
+# JsonPlusSerializer(allowed_msgpack_modules=checkpoint_allowlist()).
+# Tests run with LANGGRAPH_STRICT_MSGPACK=true, so a missing type fails loudly.
+# Add a type here whenever a new model enters PlannerState, Send, interrupt or resume.
+CHECKPOINT_TYPES: tuple[type, ...] = (
+    # state values
+    ResearchPlan,
+    Gate1Decision,
+    LiteratureFindings,
+    MergedLiterature,
+    JudgeContext,
+    NoveltyAssessment,
+    ExperimentDesign,
+    CriticReport,
+    Gate2Decision,
+    LLMCall,
+    ToolError,
+    ResearchReport,
+    # Send payload
+    WorkerTask,
+    # interrupt payloads
+    Gate1Request,
+    Gate2Request,
+    # enums
+    RunStatus,
+    Source,
+    Verdict,
+    CheckName,
+)
+
+
+def checkpoint_allowlist() -> list[tuple[str, str]]:
+    return [(t.__module__, t.__qualname__) for t in CHECKPOINT_TYPES]
 
 
 # ---------------------------------------------------------------------------
