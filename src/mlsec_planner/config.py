@@ -7,7 +7,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, Field, SecretStr, ValidationError, model_validator
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError, model_validator
 from pydantic_settings import (
     BaseSettings,
     PydanticBaseSettingsSource,
@@ -22,6 +22,15 @@ ENV_FILE = PROJECT_ROOT / ".env"
 _LOG_FORMAT = "%(asctime)s %(levelname)s %(name)s: %(message)s"
 
 
+class ModelPrice(BaseModel):
+    """List price of one model in USD per 1M tokens."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    usd_per_1m_in: float = Field(ge=0)
+    usd_per_1m_out: float = Field(ge=0)
+
+
 class ModelsConfig(BaseModel):
     main: str
     judge: str
@@ -33,6 +42,28 @@ class ModelsConfig(BaseModel):
     # Independent claim judge for eval/run_eval.py: re-checks the final answers of every arm
     # with a model other than the verifier (judge). Unset: the verifier's own checks are used.
     eval_judge: str | None = None
+    # Price per model ID (budget guard). Every configured model ID needs an entry.
+    prices: dict[str, ModelPrice] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def _every_model_has_a_price(self) -> ModelsConfig:
+        missing = [m for m in self.configured_ids() if m not in self.prices]
+        if missing:
+            raise ValueError(f"models.prices has no entry for: {', '.join(missing)}")
+        return self
+
+    def configured_ids(self) -> list[str]:
+        """Every model ID this section names, each once."""
+        ids = [self.main, self.judge, self.fallback, *self.selectable]
+        ids += [m for m in (self.retrieval_tuning, self.eval_judge) if m is not None]
+        return list(dict.fromkeys(ids))
+
+    def price_for(self, model: str) -> ModelPrice:
+        """Price of `model`; KeyError if it has no entry in models.prices."""
+        try:
+            return self.prices[model]
+        except KeyError:
+            raise KeyError(f"models.prices has no entry for {model}") from None
 
     def choices(self) -> list[str]:
         """Models a session may answer with: main first, then fallback and ``selectable``."""

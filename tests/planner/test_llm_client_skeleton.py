@@ -14,17 +14,18 @@ from mlsec_planner.agent.planner.llm_client import (
     BudgetExceeded,
     GuardedLLMCallError,
     LLMClientDeps,
-    ModelPrice,
     ToolLLMClientDeps,
     guarded_call,
     guarded_messages_call,
     worst_case_cost,
 )
+from mlsec_planner.config import ModelPrice, Settings
 from mlsec_planner.contracts import PlanOut
 from mlsec_planner.llm import AttemptHooks, AttemptRefused, LLMCallError
 
 NOT_IMPLEMENTED = pytest.mark.xfail(strict=True, raises=NotImplementedError)
-PRICE = ModelPrice(usd_per_input_token=1e-6, usd_per_output_token=4e-6)
+SETTINGS = Settings(_env_file=None)  # type: ignore[call-arg]
+PRICE = ModelPrice(usd_per_1m_in=1.0, usd_per_1m_out=4.0)
 
 
 class NoLLM:
@@ -71,7 +72,26 @@ def test_guarded_llm_call_error_is_an_llm_call_error() -> None:
 
 def test_model_price_rejects_negative() -> None:
     with pytest.raises(ValidationError):
-        ModelPrice(usd_per_input_token=-1.0, usd_per_output_token=0.0)
+        ModelPrice(usd_per_1m_in=-1.0, usd_per_1m_out=0.0)
+
+
+def test_deps_read_price_and_cap_from_settings() -> None:
+    model = SETTINGS.models.judge
+    deps = LLMClientDeps.from_settings(SETTINGS, NoLLM(), model)
+    assert deps.price == SETTINGS.models.prices[model]
+    assert deps.max_tokens == SETTINGS.llm.max_tokens
+    tool = ToolLLMClientDeps.from_settings(SETTINGS, NoLLM(), SETTINGS.models.main)
+    assert tool.price == SETTINGS.models.prices[SETTINGS.models.main]
+
+
+def test_deps_refuse_unpriced_model_and_missing_cap() -> None:
+    with pytest.raises(KeyError, match="no entry"):
+        LLMClientDeps.from_settings(SETTINGS, NoLLM(), "unknown/model-20260101")
+    no_cap = SETTINGS.model_copy(
+        update={"llm": SETTINGS.llm.model_copy(update={"max_tokens": None})}
+    )
+    with pytest.raises(ValueError, match="max_tokens"):
+        LLMClientDeps.from_settings(no_cap, NoLLM(), SETTINGS.models.main)
 
 
 @NOT_IMPLEMENTED

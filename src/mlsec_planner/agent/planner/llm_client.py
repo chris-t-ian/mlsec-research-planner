@@ -22,20 +22,12 @@ from dataclasses import dataclass
 from typing import Protocol
 
 from langchain_core.messages import AIMessage, BaseMessage
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel
 
+from mlsec_planner.config import ModelPrice, Settings
 from mlsec_planner.contracts import LLMCall, PlannerState, WorkerTask
 from mlsec_planner.llm import AttemptHooks, AttemptRefused, LLMCallError
 from mlsec_planner.models import TokenUsage
-
-
-class ModelPrice(BaseModel):
-    """Price of one model in USD per token."""
-
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-    usd_per_input_token: float = Field(ge=0)
-    usd_per_output_token: float = Field(ge=0)
 
 
 class BudgetExceeded(AttemptRefused):
@@ -80,12 +72,27 @@ class HookableToolCallingLLM(Protocol):
     ) -> AIMessage: ...
 
 
+def _price_and_cap(settings: Settings, model: str) -> tuple[ModelPrice, int]:
+    max_tokens = settings.llm.max_tokens
+    if max_tokens is None:
+        raise ValueError("llm.max_tokens must be set: the budget guard needs an output cap")
+    return settings.models.price_for(model), max_tokens
+
+
 @dataclass
 class LLMClientDeps:
     llm: HookableStructuredLLM
     model: str  # dated model id from config/settings.yaml
-    price: ModelPrice
+    price: ModelPrice  # settings.models.prices[model]
     max_tokens: int  # output cap sent with the request (llm.max_tokens)
+
+    @classmethod
+    def from_settings(
+        cls, settings: Settings, llm: HookableStructuredLLM, model: str
+    ) -> LLMClientDeps:
+        """Price from models.prices, output cap from llm.max_tokens."""
+        price, max_tokens = _price_and_cap(settings, model)
+        return cls(llm=llm, model=model, price=price, max_tokens=max_tokens)
 
 
 @dataclass
@@ -97,11 +104,18 @@ class ToolLLMClientDeps:
     price: ModelPrice
     max_tokens: int
 
+    @classmethod
+    def from_settings(
+        cls, settings: Settings, llm: HookableToolCallingLLM, model: str
+    ) -> ToolLLMClientDeps:
+        price, max_tokens = _price_and_cap(settings, model)
+        return cls(llm=llm, model=model, price=price, max_tokens=max_tokens)
+
 
 def worst_case_cost(prompt_tokens: int, max_tokens: int, price: ModelPrice) -> float:
-    """Upper bound in USD for ONE attempt: every prompt token at the input price plus
-    max_tokens at the output price. Retries are not multiplied in: each attempt is checked
-    on its own, right before it is sent.
+    """Upper bound in USD for ONE attempt: every prompt token at price.usd_per_1m_in plus
+    max_tokens at price.usd_per_1m_out (both per 1M tokens). Retries are not multiplied in:
+    each attempt is checked on its own, right before it is sent.
     """
     raise NotImplementedError
 
