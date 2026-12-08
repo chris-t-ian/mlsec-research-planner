@@ -28,7 +28,10 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command, Send, interrupt
 from pydantic import BaseModel
 
-from mlsec_planner.agent.planner.checkpoint import make_checkpointer
+from mlsec_planner.agent.planner.checkpoint import (
+    make_async_checkpointer,
+    make_checkpointer,
+)
 from mlsec_planner.contracts import (
     CHECKPOINT_TYPES,
     Gate1Decision,
@@ -162,7 +165,7 @@ def node_b(state: PlannerState) -> dict[str, Any]:
     }
 
 
-def _graph(checkpointer: SqliteSaver) -> Any:
+def _graph(checkpointer: Any) -> Any:
     g = StateGraph(PlannerState)
     g.add_node("a", node_a)
     g.add_node("worker", worker)
@@ -181,6 +184,27 @@ def _phase(path: Path, fn: Any) -> Any:
         return fn(_graph(s))
     finally:
         s.conn.close()
+
+
+def _assert_final_values(values: dict[str, Any]) -> None:
+    assert values["plans"] == [PLAN_0, PLAN_1]
+    assert all(type(p) is ResearchPlan for p in values["plans"])
+    assert all(type(x) is LiteratureFindings for x in values["findings"])
+    assert [x.sub_question_id for x in values["findings"]] == ["q0", "q1", "q2", "q9"]
+    assert [c.node for c in values["llm_calls"]] == ["a", "worker-q1", "worker-q2", "b"]
+    assert type(values["gate1"]) is Gate1Decision
+    assert values["gate1"] == GATE1_DECISION
+    assert values["assessment"] == ASSESSMENT
+    assert type(values["assessment"]) is type(ASSESSMENT)
+    assert values["design"] == DESIGN
+    assert type(values["design"].config) is MIAGenLRAConfig
+    assert type(values["status"]) is RunStatus
+    assert values["status"] is RunStatus.COMPLETED
+
+
+def _assert_no_serde_logs(caplog: pytest.LogCaptureFixture) -> None:
+    serde_logs = [r.getMessage() for r in caplog.records if "serde" in r.name]
+    assert not serde_logs, serde_logs
 
 
 def test_state_round_trip(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
@@ -206,22 +230,38 @@ def test_state_round_trip(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> N
     # 4. reload the final state.
     values = _phase(db, lambda app: app.get_state(THREAD)).values
 
-    assert values["plans"] == [PLAN_0, PLAN_1]
-    assert all(type(p) is ResearchPlan for p in values["plans"])
-    assert all(type(x) is LiteratureFindings for x in values["findings"])
-    assert [x.sub_question_id for x in values["findings"]] == ["q0", "q1", "q2", "q9"]
-    assert [c.node for c in values["llm_calls"]] == ["a", "worker-q1", "worker-q2", "b"]
-    assert type(values["gate1"]) is Gate1Decision
-    assert values["gate1"] == GATE1_DECISION
-    assert values["assessment"] == ASSESSMENT
-    assert type(values["assessment"]) is type(ASSESSMENT)
-    assert values["design"] == DESIGN
-    assert type(values["design"].config) is MIAGenLRAConfig
-    assert type(values["status"]) is RunStatus
-    assert values["status"] is RunStatus.COMPLETED
+    _assert_final_values(values)
+    _assert_no_serde_logs(caplog)
 
-    serde_logs = [r.getMessage() for r in caplog.records if "serde" in r.name]
-    assert not serde_logs, serde_logs
+
+async def _aphase(path: Path, fn: Any) -> Any:
+    s = await make_async_checkpointer(path)
+    try:
+        return await fn(_graph(s))
+    finally:
+        await s.conn.close()
+
+
+async def test_async_state_round_trip(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.WARNING, logger="langgraph")
+    db = tmp_path / "checkpoints" / "cp_async.sqlite"
+
+    await _aphase(db, lambda app: app.ainvoke({"run_id": "run-1", "idea": PLAN_0.idea}, THREAD))
+    pending = await _aphase(db, lambda app: app.aget_state(THREAD))
+    assert pending.next == ("worker", "worker")
+
+    out = await _aphase(db, lambda app: app.ainvoke(None, THREAD))
+    assert out["__interrupt__"][0].value == GATE1_REQUEST
+    waiting = await _aphase(db, lambda app: app.aget_state(THREAD))
+    payload = waiting.tasks[0].interrupts[0].value
+    assert type(payload) is Gate1Request
+    assert payload == GATE1_REQUEST
+
+    await _aphase(db, lambda app: app.ainvoke(Command(resume=GATE1_DECISION), THREAD))
+
+    values = (await _aphase(db, lambda app: app.aget_state(THREAD))).values
+    _assert_final_values(values)
+    _assert_no_serde_logs(caplog)
 
 
 def test_without_allowlist_interrupt_payload_degrades(tmp_path: Path) -> None:
