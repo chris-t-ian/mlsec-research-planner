@@ -50,8 +50,10 @@ def literature_worker_node(task: WorkerTask, deps: LiteratureWorkerDeps) -> Stat
 
     Tool-calling loop over deps.sources with at most task.max_tool_calls calls. Arguments are
     validated as SearchRequest and never taken from retrieved text. Source text reaches the
-    LLM only spotlighted. Returns {"findings": [LiteratureFindings], "llm_calls": [...],
-    "errors": [...]}.
+    LLM only spotlighted. Every step goes through llm_client.guarded_messages_call against
+    task.budget_usd_remaining; on BudgetExceeded the worker stops searching and returns what
+    it has (plus the LLMCalls carried by the exception). Returns {"findings":
+    [LiteratureFindings], "llm_calls": [...], "errors": [...]}.
     """
     raise NotImplementedError
 

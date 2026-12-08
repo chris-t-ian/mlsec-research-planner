@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import Any
 
 import contract_factories as f
 import pytest
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
 from pydantic import BaseModel, ValidationError
 
 from mlsec_planner.agent.planner.llm_client import (
@@ -13,7 +15,9 @@ from mlsec_planner.agent.planner.llm_client import (
     GuardedLLMCallError,
     LLMClientDeps,
     ModelPrice,
+    ToolLLMClientDeps,
     guarded_call,
+    guarded_messages_call,
     worst_case_cost,
 )
 from mlsec_planner.contracts import PlanOut
@@ -29,8 +33,17 @@ class NoLLM:
     ) -> Any:
         raise AssertionError("skeleton tests must not call an LLM")
 
+    def invoke_messages(
+        self, messages: Sequence[BaseMessage], *, hooks: AttemptHooks | None = None
+    ) -> AIMessage:
+        raise AssertionError("skeleton tests must not call an LLM")
+
 
 DEPS = LLMClientDeps(llm=NoLLM(), model="test/model-20260101", price=PRICE, max_tokens=1000)
+TOOL_DEPS = ToolLLMClientDeps(
+    llm=NoLLM(), model="test/model-20260101", price=PRICE, max_tokens=1000
+)
+MESSAGES = [HumanMessage(content="find prior work")]
 
 
 def test_budget_exceeded_carries_spent_and_limit() -> None:
@@ -88,3 +101,16 @@ def test_guarded_call_checks_budget_before_each_retry() -> None:
 @NOT_IMPLEMENTED
 def test_guarded_call_returns_one_llm_call_per_attempt() -> None:
     guarded_call(f.planner_state(budget_usd=1.0), DEPS, "planner", PlanOut, "sys", "user")
+
+
+@NOT_IMPLEMENTED
+def test_guarded_messages_call_within_worker_share() -> None:
+    task = f.worker_task(budget_usd_remaining=0.05)
+    guarded_messages_call(task, 0.0, TOOL_DEPS, "literature_worker", MESSAGES)
+
+
+@NOT_IMPLEMENTED
+def test_guarded_messages_call_over_worker_share() -> None:
+    """The worker's own spend counts against its share, not the whole run budget."""
+    task = f.worker_task(budget_usd_remaining=0.001)
+    guarded_messages_call(task, 0.001, TOOL_DEPS, "literature_worker", MESSAGES)

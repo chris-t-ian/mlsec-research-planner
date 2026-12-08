@@ -245,9 +245,25 @@ class ChatToolCallingLLM:
         self._backoff_s = backoff_s
         self.model_name = model_name
 
-    def invoke_messages(self, messages: Sequence[BaseMessage]) -> AIMessage:
+    def invoke_messages(
+        self, messages: Sequence[BaseMessage], *, hooks: AttemptHooks | None = None
+    ) -> AIMessage:
+        """`hooks` (optional) wraps every attempt; see AttemptHooks."""
+        attempt = 0
+
         def _once() -> AIMessage:
-            out = self._model.invoke(list(messages))
+            nonlocal attempt
+            attempt += 1
+            if hooks is not None:
+                hooks.before(attempt)
+            attempt_usage = TokenUsage()
+            start = time.monotonic()
+            try:
+                out = self._model.invoke(list(messages))
+                attempt_usage = usage_from_message(out)
+            finally:
+                if hooks is not None:
+                    hooks.after(attempt, attempt_usage, time.monotonic() - start)
             if not isinstance(out, AIMessage):
                 raise _ParseFailure("AIMessage")
             return out
@@ -260,6 +276,8 @@ class ChatToolCallingLLM:
         )
         try:
             return retrying(_once)
+        except AttemptRefused:
+            raise
         except RetryError as exc:
             cause = exc.last_attempt.exception()
             name = type(cause).__name__ if cause else "unknown"

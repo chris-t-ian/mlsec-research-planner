@@ -47,5 +47,9 @@ def after_gate2(state: PlannerState) -> Literal["designer", "writer"]:
 def worker_sends(state: PlannerState) -> list[Send]:
     """One Send("literature_worker", WorkerTask) per sub-question of the current plan
     (max MAX_WORKERS), excluding the plan's avoid_paper_ids.
+
+    Budget split: remaining = state["budget_usd"] - contracts.spent_usd(state); every task
+    gets budget_usd_remaining = remaining / number_of_workers, so the workers running in
+    parallel cannot overshoot the run budget together.
     """
     raise NotImplementedError

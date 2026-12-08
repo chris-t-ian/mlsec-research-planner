@@ -1,9 +1,11 @@
 """Budget-guarded LLM calls for the planner nodes (skeleton).
 
-Every planner LLM call goes through `guarded_call`, which wraps the llm.py call path
-(ChatStructuredLLM.invoke_structured) and hooks into its retry loop with llm.AttemptHooks.
-The budget is checked before EACH attempt, retries included, and every attempt becomes one
-LLMCall record. Nodes catch BudgetExceeded and set status BUDGET_EXHAUSTED.
+Every planner LLM call goes through this module: structured calls through `guarded_call`
+(ChatStructuredLLM.invoke_structured), the literature worker's tool-calling steps through
+`guarded_messages_call` (ChatToolCallingLLM.invoke_messages). Both hook into the wrapper's
+retry loop with llm.AttemptHooks: the budget is checked before EACH attempt, retries
+included, and every attempt becomes one LLMCall record. Nodes catch BudgetExceeded and set
+status BUDGET_EXHAUSTED.
 """
 
 from __future__ import annotations
@@ -12,9 +14,10 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Protocol
 
+from langchain_core.messages import AIMessage, BaseMessage
 from pydantic import BaseModel, ConfigDict, Field
 
-from mlsec_planner.contracts import LLMCall, PlannerState
+from mlsec_planner.contracts import LLMCall, PlannerState, WorkerTask
 from mlsec_planner.llm import AttemptHooks, AttemptRefused, LLMCallError
 from mlsec_planner.models import TokenUsage
 
@@ -62,12 +65,30 @@ class HookableStructuredLLM(Protocol):
     ) -> tuple[T, TokenUsage]: ...
 
 
+class HookableToolCallingLLM(Protocol):
+    """ToolCallingLLM whose retry loop accepts AttemptHooks (llm.ChatToolCallingLLM)."""
+
+    def invoke_messages(
+        self, messages: Sequence[BaseMessage], *, hooks: AttemptHooks | None = None
+    ) -> AIMessage: ...
+
+
 @dataclass
 class LLMClientDeps:
     llm: HookableStructuredLLM
     model: str  # dated model id from config/settings.yaml
     price: ModelPrice
     max_tokens: int  # output cap sent with the request (llm.max_tokens)
+
+
+@dataclass
+class ToolLLMClientDeps:
+    """LLMClientDeps for the literature worker's tool-bound model."""
+
+    llm: HookableToolCallingLLM
+    model: str
+    price: ModelPrice
+    max_tokens: int
 
 
 def worst_case_cost(prompt_tokens: int, max_tokens: int, price: ModelPrice) -> float:
@@ -98,5 +119,26 @@ def guarded_call[T: BaseModel](
       its reported usage, latency).
     Returns the parsed output and one LLMCall per attempt. An LLMCallError from the wrapper
     is re-raised as GuardedLLMCallError carrying the LLMCalls of all attempts made.
+    """
+    raise NotImplementedError
+
+
+def guarded_messages_call(
+    task: WorkerTask,
+    spent_usd: float,
+    deps: ToolLLMClientDeps,
+    node: str,
+    messages: Sequence[BaseMessage],
+) -> tuple[AIMessage, list[LLMCall]]:
+    """Hard stop for one tool-calling step of a literature worker.
+
+    The worker calls this once per step of its loop and passes `spent_usd`, the usd of all
+    LLMCalls it made so far for `task`. The limit is task.budget_usd_remaining, the worker's
+    share of the run budget (see routing.worker_sends), so parallel workers cannot overshoot
+    together. Same per-attempt check and records as `guarded_call`: before each attempt,
+    raise BudgetExceeded(spent, limit, llm_calls so far) when
+    spent + worst_case_cost(prompt_tokens of `messages` incl. tool schemas, deps.max_tokens,
+    deps.price) > limit. Returns the AIMessage and one LLMCall per attempt; LLMCallError is
+    re-raised as GuardedLLMCallError.
     """
     raise NotImplementedError

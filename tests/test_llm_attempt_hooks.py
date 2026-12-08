@@ -1,16 +1,27 @@
-"""ChatStructuredLLM runs AttemptHooks around every attempt of its retry loop (no network)."""
+"""ChatStructuredLLM and ChatToolCallingLLM run AttemptHooks around every attempt of their
+retry loops (no network)."""
 
 from __future__ import annotations
 
 from typing import Any
 
+import httpx
+import openai
 import pytest
-from langchain_core.messages import AIMessage
+from langchain_core.messages import AIMessage, HumanMessage
 from langchain_core.runnables import RunnableLambda
 from pydantic import BaseModel
 
-from mlsec_planner.llm import AttemptHooks, AttemptRefused, ChatStructuredLLM, LLMCallError
+from mlsec_planner.llm import (
+    AttemptHooks,
+    AttemptRefused,
+    ChatStructuredLLM,
+    ChatToolCallingLLM,
+    LLMCallError,
+)
 from mlsec_planner.models import TokenUsage
+
+REQUEST = httpx.Request("POST", "https://example.invalid/v1/chat/completions")
 
 
 class Answer(BaseModel):
@@ -115,3 +126,52 @@ def test_without_hooks_behaviour_is_unchanged() -> None:
     parsed, usage = llm.invoke_structured(Answer, "sys", "user")
     assert parsed == Answer(text="ok")
     assert usage.input_tokens == 30
+
+
+# --------------------------------------------------------------------------- tool calling
+
+
+class FakeToolModel:
+    """Stands in for a tool-bound chat model: returns canned messages, one per attempt."""
+
+    def __init__(self, outputs: list[Any]) -> None:
+        self.outputs = outputs
+        self.invocations = 0
+
+    def invoke(self, messages: Any) -> Any:
+        self.invocations += 1
+        out = self.outputs.pop(0)
+        if isinstance(out, Exception):
+            raise out
+        return out
+
+
+def _tool_llm(outputs: list[Any]) -> tuple[ChatToolCallingLLM, FakeToolModel]:
+    model = FakeToolModel(outputs)
+    return ChatToolCallingLLM(model, max_attempts=3, backoff_s=0), model  # type: ignore[arg-type]
+
+
+def test_tool_calling_hooks_wrap_every_attempt() -> None:
+    rec = Recorder()
+    llm, _ = _tool_llm([openai.APIConnectionError(request=REQUEST), _raw(30, 3)])
+    out = llm.invoke_messages([HumanMessage(content="hi")], hooks=rec.hooks())
+    assert isinstance(out, AIMessage)
+    assert rec.events == [
+        ("before", 1),
+        ("after", 1, 0, 0),
+        ("before", 2),
+        ("after", 2, 30, 3),
+    ]
+
+
+def test_tool_calling_refusal_before_a_retry_stops_unchanged() -> None:
+    rec = Recorder(refuse_at=2)
+    llm, model = _tool_llm([openai.APIConnectionError(request=REQUEST), _raw(30, 3)])
+    with pytest.raises(AttemptRefused):
+        llm.invoke_messages([HumanMessage(content="hi")], hooks=rec.hooks())
+    assert model.invocations == 1
+
+
+def test_tool_calling_without_hooks_is_unchanged() -> None:
+    llm, _ = _tool_llm([_raw(1, 1)])
+    assert isinstance(llm.invoke_messages([HumanMessage(content="hi")]), AIMessage)
