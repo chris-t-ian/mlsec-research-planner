@@ -78,6 +78,8 @@ class Gate2Deps:
 
 @dataclass
 class WriterDeps:
+    """No LLM: the writer renders the report from a fixed template."""
+
     settings: Settings
     sink: EventSink
 

@@ -112,8 +112,14 @@ def gate2_node(state: PlannerState, deps: Gate2Deps) -> StateUpdate:
 
 
 def writer_node(state: PlannerState, deps: WriterDeps) -> StateUpdate:
-    """Assemble the ResearchReport from state (plans, assessment, design, critic, cost from
-    llm_calls). Returns {"report": ResearchReport, "status": final status}.
+    """Deterministic writer, no LLM and no WriterOut model.
+
+    Assembles the ResearchReport from state (plans, assessment, design, critic, cost and
+    call count from llm_calls, warnings) and renders it to Markdown with a fixed template.
+    The verdict text is NoveltyAssessment.label, never reworded. The Markdown is not stored
+    in PlannerState: it is a pure function of `report` and can be re-rendered at any time.
+
+    Returns {"report": ResearchReport, "status": final status}.
     """
     raise NotImplementedError
 
