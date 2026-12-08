@@ -18,6 +18,7 @@ import sys
 import mlsec_planner.agent.planner, mlsec_planner.tools.sources
 import mlsec_planner.agent.planner.builder, mlsec_planner.agent.planner.checkpoint
 import mlsec_planner.agent.planner.critic_checks, mlsec_planner.agent.planner.nodes
+import mlsec_planner.agent.planner.llm_client
 import mlsec_planner.agent.planner.routing, mlsec_planner.tools.sources.clients
 import mlsec_planner.tools.sources.dedupe, mlsec_planner.experiments.cli
 import mlsec_planner.experiments.mia_gen_lra, mlsec_planner.experiments.estimate
