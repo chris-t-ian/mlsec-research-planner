@@ -65,3 +65,48 @@ def test_normalisation_is_idempotent() -> None:
     text = "Classi\ufb01er \u201cX\u201d \u2013 infer-\nence   Y"
     once = normalize_for_quote_match(text)
     assert normalize_for_quote_match(once) == once
+
+
+# ------------------------------------------------------------- v1.0.0: hyphen-insensitive
+
+
+@pytest.mark.parametrize(
+    ("quote", "passage"),
+    [
+        ("data-driven", "a data-\ndriven attack"),
+        ("data-driven", "a data-driven attack"),
+        ("consistently", "the attack consis-\n  tently wins"),
+        ("Gen-LRA", "we run Gen\u2010LRA on Adult"),
+        ("Gen-LRA", "we run Gen\u2011LRA on Adult"),
+        ("non-member", "each non\u00admember record"),
+        ("-1.5 dB", "a drop of \u22121.5 dB"),
+        ("efficient", "an e\ufb03cient attack"),
+    ],
+    ids=[
+        "compound-split-at-line-break",
+        "compound-intact",
+        "word-split-with-indent",
+        "unicode-hyphen",
+        "non-breaking-hyphen",
+        "soft-hyphen",
+        "minus-sign",
+        "ffi-ligature",
+    ],
+)
+def test_hyphen_variants_match(quote: str, passage: str) -> None:
+    assert quote_matches(quote, passage)
+
+
+@pytest.mark.parametrize(
+    ("quote", "passage"),
+    [
+        ("data driven", "a data-driven attack"),
+        (
+            "data-driven attacks on tabular models",
+            "data-\ndriven attacks on image models",
+        ),
+    ],
+    ids=["space-is-not-a-hyphen", "one-changed-word-with-split-hyphen"],
+)
+def test_hyphen_rules_do_not_loosen_wording(quote: str, passage: str) -> None:
+    assert not quote_matches(quote, passage)
