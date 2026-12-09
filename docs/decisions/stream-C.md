@@ -35,3 +35,15 @@ pass today. `tests/contracts/test_experiment_configs.py` covers the schemas; unt
   number only Chris can set). SAE/backdoor return 0 hours with needs_gpu (SAE) and an explicit
   "not estimated" warning. gpu_usd_per_hour is accepted but unused until a GPU template runs.
 - Reason: spec says no invented numbers; a fabricated SAE cost model would be one.
+
+### C2: Run directory format
+- Date: 2026-12-09
+- Question: shape of seed, git_hash, metrics.json; failure handling.
+- Choice: `seed` = JSON list; `git_hash` = `<hash> clean|dirty`, `<hash> unknown`, or `unknown`;
+  `metrics.json` = {status: complete|failed, metrics: {"<seed>": {...}}, error?}. A failing seed
+  writes status "failed" plus completed seeds, then raises SeedFailedError (which wraps any
+  Exception). Metric values must be finite numbers, else the seed fails (allow_nan=False).
+  Files are written atomically (tmp + replace). CLI returns 1 with a message on stderr; main()
+  takes `deps` and `runs_dir` for tests. An existing empty out_dir is accepted.
+- Reason: spec asks for no half-written files and no aggregation; no new thresholds.
+- Also: the run_mia_gen_lra stub message now reads "Chris-owned: ..." as the spec requires.
