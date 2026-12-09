@@ -162,3 +162,7 @@
   quotes not rendered verbatim. Lows: nodes.py:400 new-paper count by len diff (fails safe);
   FailureCollector keeps all llm_client warnings (300 chars, redacted).
 - Delegated stream-a: quote escaping + saturation count + parse-retry policy (specs/2026-12-09-stream-a-quote-escaping-parse-retry.md).
+- stream-a returned e6a0d91 (escaping * _ ~ &, canonical new-paper count), 5bfe751 (parse retry once with feedback, D30); 1248 passed. 3 tests changed 3->2 LLMCalls per policy. Re-review started.
+- Re-review stream-a 5aad85c..5bfe751: MERGE (1248 passed). Max 3 attempts per call; feedback
+  only loc+msg; 3->2 test changes are the policy change. Minor follow-up: no test for parse
+  failure + 429 combined.
