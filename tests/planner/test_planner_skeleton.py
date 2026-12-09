@@ -12,7 +12,7 @@ import planner_fakes as pf
 import pytest
 from pydantic import BaseModel, SecretStr
 
-from mlsec_planner.agent.planner import critic_checks, nodes, routing
+from mlsec_planner.agent.planner import critic_checks, nodes
 from mlsec_planner.agent.planner.deps import (
     BudgetGuardDeps,
     CriticDeps,
@@ -70,10 +70,7 @@ D = GRAPH_DEPS
 CALLS: dict[str, Callable[[], object]] = {
     # nodes
     "critic_node": lambda: nodes.critic_node(STATE, D.critic),
-    "gate2_node": lambda: nodes.gate2_node(STATE, D.gate2),
     # routing
-    "after_critic": lambda: routing.after_critic(STATE),
-    "after_gate2": lambda: routing.after_gate2(STATE),
     # critic checks
     "check_quote_match": lambda: critic_checks.check_quote_match(f.assessment(), f.judge_context()),
     "check_baseline": lambda: critic_checks.check_baseline(f.design()),

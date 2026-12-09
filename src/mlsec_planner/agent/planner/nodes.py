@@ -61,13 +61,17 @@ from mlsec_planner.agent.planner.worker_tools import (
 from mlsec_planner.contracts import (
     MAX_JUDGE_RETRIES,
     MAX_PIVOTS,
+    MAX_REVISIONS,
     MAX_WORKERS,
     Confidence,
+    CriticReport,
     DesignOut,
     ExperimentConfig,
     ExperimentDesign,
     Gate1Decision,
     Gate1Request,
+    Gate2Decision,
+    Gate2Request,
     JudgeContext,
     LiteratureFindings,
     LLMCall,
@@ -241,13 +245,13 @@ def _parse_gate1(raw: Any, request: Gate1Request) -> tuple[Gate1Decision | None,
     return decision, None
 
 
-def _validation_message(exc: ValidationError) -> str:
+def _validation_message(exc: ValidationError, gate: str = "Gate 1") -> str:
     """Field paths and messages only: never the submitted values."""
     parts = []
     for err in exc.errors()[:3]:
         loc = ".".join(str(x) for x in err["loc"]) or "decision"
         parts.append(f"{loc}: {err['msg']}")
-    msg = "Invalid Gate 1 decision: " + "; ".join(parts)
+    msg = f"Invalid {gate} decision: " + "; ".join(parts)
     return msg[: _MAX_ERROR_CHARS - 1] + "…" if len(msg) > _MAX_ERROR_CHARS else msg
 
 
@@ -712,13 +716,75 @@ def critic_node(state: PlannerState, deps: CriticDeps) -> StateUpdate:
     raise NotImplementedError
 
 
-def gate2_node(state: PlannerState, deps: Gate2Deps) -> StateUpdate:
-    """HITL Gate 2: interrupt() with a Gate2Request and resume with a Gate2Decision.
+CRITIC_IMPLEMENTED = False  # A2.4 flips this and deletes `critic_interim_node`
+CRITIC_PENDING_WARNING = "critic not implemented"
+NO_REVISIONS_LEFT = "No revisions left: revise is not available. Choose approve or stop."
 
-    Returns {"gate2": decision}; on "revise" increments `revisions` (max MAX_REVISIONS);
-    on "stop" sets status STOPPED_BY_USER.
+
+def critic_interim_node(state: PlannerState) -> StateUpdate:
+    """Interim stand-in until critic_node exists (decision D32): a CriticReport with zero
+    findings, built in code, no LLM call. Gate 2 and the report carry the warning
+    CRITIC_PENDING_WARNING so nobody reads the empty report as "checked and clean"."""
+    return {"critic": CriticReport(revision=state.get("revisions", 0), findings=[])}
+
+
+def gate2_node(state: PlannerState, deps: Gate2Deps) -> StateUpdate:
+    """HITL Gate 2: interrupt() with a Gate2Request (assessment, design, critic report,
+    revisions left) and resume with a Gate2Decision.
+
+    A rejected resume value (fails Gate2Decision validation, None included, or revise with
+    no revisions left) re-interrupts with the same request plus `error` (field names and
+    messages only); it never routes.
+    - approve: {"gate2"}.
+    - revise: {"gate2", "revisions" + 1 (never above MAX_REVISIONS)}; after_gate2 routes to
+      the designer, which reads the feedback as spotlighted data.
+    - stop: {"gate2", status STOPPED_BY_USER}.
     """
-    raise NotImplementedError
+    assessment = assessment_for(state, current_plan(state))
+    design = state.get("design")
+    if assessment is None or design is None:  # routing never sends a run without them here
+        raise RuntimeError("gate2_node needs an assessment and a design")
+    revisions = state.get("revisions", 0)
+    critic = state.get("critic") or CriticReport(revision=revisions, findings=[])
+    request = Gate2Request(
+        assessment=assessment,
+        design=design,
+        critic=critic,
+        revisions_left=max(0, MAX_REVISIONS - revisions),
+    )
+    shown = request.model_dump(mode="json")
+    if not CRITIC_IMPLEMENTED:
+        shown["warnings"] = [CRITIC_PENDING_WARNING]
+    deps.sink.step_started("gate2", "Gate 2", shown)
+
+    while True:
+        decision, error = _parse_gate2(interrupt(request), request)
+        if decision is not None:
+            break
+        logger.info("gate2: resume value rejected: %s", error)
+        request = request.model_copy(update={"error": error})
+
+    update: StateUpdate = {"gate2": decision}
+    if decision.action == "revise":
+        update["revisions"] = min(revisions + 1, MAX_REVISIONS)
+    elif decision.action == "stop":
+        update["status"] = RunStatus.STOPPED_BY_USER
+    deps.sink.step_finished("gate2", decision.model_dump(mode="json"))
+    return update
+
+
+def _parse_gate2(raw: Any, request: Gate2Request) -> tuple[Gate2Decision | None, str | None]:
+    """(decision, None) if `raw` is acceptable for `request`, else (None, error message)."""
+    if isinstance(raw, Gate2Decision):
+        decision = raw
+    else:
+        try:
+            decision = Gate2Decision.model_validate(raw)
+        except ValidationError as exc:
+            return None, _validation_message(exc, "Gate 2")
+    if decision.action == "revise" and request.revisions_left == 0:
+        return None, NO_REVISIONS_LEFT
+    return decision, None
 
 
 _STATUS_WARNINGS = {
@@ -741,6 +807,8 @@ def writer_node(state: PlannerState, deps: WriterDeps) -> StateUpdate:
     deps.sink.step_started("writer", "Writer", None)
     status = RunStatus.COMPLETED if is_running(state) else state["status"]
     warnings = [w for s, w in _STATUS_WARNINGS.items() if s == status]
+    if state.get("design") is not None and not CRITIC_IMPLEMENTED:
+        warnings.append(CRITIC_PENDING_WARNING)
     report = ResearchReport(
         run_id=state["run_id"],
         status=status,

@@ -12,6 +12,7 @@ from langgraph.types import Send
 
 from mlsec_planner.agent.planner.views import current_assessment, is_running
 from mlsec_planner.contracts import (
+    MAX_REVISIONS,
     MAX_WORKERS,
     PlannerState,
     Verdict,
@@ -93,14 +94,22 @@ def after_judge(state: PlannerState) -> Literal["gate1", "designer", "writer"]:
 
 def after_critic(state: PlannerState) -> Literal["designer", "gate2"]:
     """A design-targeted blocker with revisions left -> designer; else gate2. Assessment
-    blockers never route (shown at Gate 2).
-    """
-    raise NotImplementedError
+    blockers never route (shown at Gate 2). The critic node (A2.4) must increment
+    `revisions` when it routes back, otherwise this loop could not end."""
+    critic = state.get("critic")
+    revisions_left = MAX_REVISIONS - state.get("revisions", 0)
+    if critic is not None and critic.needs_redesign and revisions_left > 0:
+        return "designer"
+    return "gate2"
 
 
 def after_gate2(state: PlannerState) -> Literal["designer", "writer"]:
-    """revise -> designer; approve and stop -> writer."""
-    raise NotImplementedError
+    """revise -> designer; approve and stop -> writer. No decision or a final status
+    (stopped, budget) -> writer."""
+    decision = state.get("gate2")
+    if decision is None or not is_running(state):
+        return "writer"
+    return "designer" if decision.action == "revise" else "writer"
 
 
 def worker_sends(state: PlannerState, *, max_tool_calls: int) -> list[Send]:
