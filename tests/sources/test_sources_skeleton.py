@@ -24,7 +24,6 @@ from mlsec_planner.tools.sources.clients import (
     OpenAlexClient,
     SemanticScholarClient,
 )
-from mlsec_planner.tools.sources.dedupe import dedupe
 from mlsec_planner.tools.sources.rate_limit import RateLimiter
 
 NOT_IMPLEMENTED = pytest.mark.xfail(strict=True, raises=NotImplementedError)
@@ -68,7 +67,6 @@ CALLS: dict[str, Callable[[Path], object]] = {
     "rate_limiter_release": lambda p: RateLimiter(3.0, 1).release(),
     "cache_get": lambda p: ResponseCache(p).get(Source.ARXIV, f.search_request()),
     "cache_put": lambda p: ResponseCache(p).put(f.search_response()),
-    "dedupe": lambda p: dedupe([f.findings(), f.findings(sub_question_id="q2")]),
 }
 
 
