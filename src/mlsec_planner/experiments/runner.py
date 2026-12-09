@@ -25,6 +25,12 @@ from mlsec_planner.experiments.mia_gen_lra import run_mia_gen_lra
 from mlsec_planner.experiments.sae_feature_suppression import run_sae_feature_suppression
 
 logger = logging.getLogger(__name__)
+# Exception text and tracebacks go only here: propagate=False keeps them off the root
+# handlers (stderr); run() attaches the per-run file handler for the duration of a run.
+detail_logger = logging.getLogger("mlsec_planner.experiments.run_log")
+detail_logger.propagate = False
+_PKG_LOGGER = "mlsec_planner.experiments"
+RUN_LOG = "run.log"
 
 TemplateFn = Callable[[Any, int], dict[str, float]]
 
@@ -36,9 +42,11 @@ class RunnerError(RuntimeError):
 class SeedFailedError(RunnerError):
     """One seed raised. `seed` says which; outputs written so far are on disk."""
 
-    def __init__(self, seed: int, cause: str) -> None:
+    def __init__(self, seed: int, cause: str, log_path: Path | None = None) -> None:
         super().__init__(f"Seed {seed} failed: {cause}")
         self.seed = seed
+        self.cause = cause
+        self.log_path = log_path
 
 
 @dataclass(frozen=True)
@@ -113,7 +121,8 @@ def run(config: ExperimentConfig, out_dir: Path, deps: RunnerDeps | None = None)
     git_hash. Refuses an existing non-empty `out_dir`. Returns `out_dir`.
 
     Raises RunnerError (SeedFailedError if a seed raised; partial outputs stay on disk with
-    status "failed").
+    status "failed"; on KeyboardInterrupt/SystemExit status "interrupted" and the
+    exception propagates).
     """
     deps = deps or default_deps()
     if not type(config).RUNNABLE:
@@ -126,6 +135,20 @@ def run(config: ExperimentConfig, out_dir: Path, deps: RunnerDeps | None = None)
         raise RunnerError(f"Output directory exists and is not empty: {out_dir}")
     out_dir.mkdir(parents=True, exist_ok=True)
 
+    handler = logging.FileHandler(out_dir / RUN_LOG, encoding="utf-8")
+    handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
+    attached = (logging.getLogger(_PKG_LOGGER), detail_logger)
+    for lg in attached:
+        lg.addHandler(handler)
+    try:
+        return _run_seeds(config, out_dir, fn)
+    finally:
+        for lg in attached:
+            lg.removeHandler(handler)
+        handler.close()
+
+
+def _run_seeds(config: ExperimentConfig, out_dir: Path, fn: TemplateFn) -> Path:
     _write_atomic(
         out_dir / "config.yaml",
         yaml.safe_dump(config.model_dump(mode="json"), sort_keys=False),
@@ -139,10 +162,27 @@ def run(config: ExperimentConfig, out_dir: Path, deps: RunnerDeps | None = None)
         try:
             per_seed[seed] = _check_metrics(fn(config, seed))
         except Exception as exc:
-            cause = f"{type(exc).__name__}: {exc}"
+            # Template exception text may carry paths or data: it goes to runs/<id>/run.log
+            # only (detail_logger does not propagate); stderr and metrics.json get the type.
+            cause = type(exc).__name__
             logger.error("run %s: seed %d failed: %s", config.experiment_id, seed, cause)
+            detail_logger.error(
+                "run %s: seed %d failed: %s: %s",
+                config.experiment_id,
+                seed,
+                cause,
+                exc,
+                exc_info=True,
+            )
             _write_metrics(out_dir, "failed", per_seed, f"seed {seed}: {cause}")
-            raise SeedFailedError(seed, cause) from exc
+            raise SeedFailedError(seed, cause, out_dir / RUN_LOG) from exc
+        except BaseException as exc:
+            # KeyboardInterrupt, SystemExit, ...: leave a status behind, then propagate.
+            logger.warning(
+                "run %s: seed %d interrupted (%s)", config.experiment_id, seed, type(exc).__name__
+            )
+            _write_metrics(out_dir, "interrupted", per_seed, f"seed {seed}: {type(exc).__name__}")
+            raise
         logger.info("run %s: seed %d done", config.experiment_id, seed)
     _write_metrics(out_dir, "complete", per_seed, None)
     return out_dir

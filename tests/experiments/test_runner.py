@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 import json
-import subprocess
+import runpy
+import sys
 from pathlib import Path
 
 import contract_factories as f
 import pytest
 import yaml
 
+from mlsec_planner import config as config_mod
 from mlsec_planner.config import PROJECT_ROOT
 from mlsec_planner.experiments import runner as runner_mod
 from mlsec_planner.experiments.cli import main
@@ -32,7 +34,7 @@ def _fake(config: object, seed: int) -> dict[str, float]:
 DEPS = RunnerDeps(templates={"mia_gen_lra": _fake})
 
 
-def test_cli_writes_four_files(tmp_path: Path) -> None:
+def test_cli_writes_run_files(tmp_path: Path) -> None:
     code = main(["--config", str(CPU)], deps=DEPS, runs_dir=tmp_path)
     assert code == 0
     out = tmp_path / "mia-tvae-cpu"
@@ -40,6 +42,7 @@ def test_cli_writes_four_files(tmp_path: Path) -> None:
         "config.yaml",
         "git_hash",
         "metrics.json",
+        "run.log",
         "seed",
     ]
     metrics = json.loads((out / "metrics.json").read_text())
@@ -71,7 +74,9 @@ def test_cli_existing_dir_is_friendly(tmp_path: Path, capsys: pytest.CaptureFixt
     assert "not empty" in err and "Traceback" not in err
 
 
-def test_seed_failure_writes_partial_and_reraises(tmp_path: Path) -> None:
+def test_seed_failure_writes_partial_and_reraises(
+    tmp_path: Path,
+) -> None:
     def flaky(config: object, seed: int) -> dict[str, float]:
         if seed == 2:
             raise RuntimeError("boom")
@@ -83,8 +88,24 @@ def test_seed_failure_writes_partial_and_reraises(tmp_path: Path) -> None:
     metrics = json.loads((tmp_path / "r" / "metrics.json").read_text())
     assert metrics["status"] == "failed"
     assert list(metrics["metrics"]) == ["0", "1"]
-    assert "seed 2" in metrics["error"] and "boom" in metrics["error"]
+    assert metrics["error"] == "seed 2: RuntimeError"
+    assert "boom" not in json.dumps(metrics) and "boom" not in str(ei.value)
+    assert "boom" in (tmp_path / "r" / "run.log").read_text()  # details only in run.log
     assert not list((tmp_path / "r").glob("*.tmp"))
+
+
+def test_interrupt_writes_status_and_reraises(tmp_path: Path) -> None:
+    def interrupted(config: object, seed: int) -> dict[str, float]:
+        if seed == 1:
+            raise KeyboardInterrupt
+        return {"auc": 0.6}
+
+    with pytest.raises(KeyboardInterrupt):
+        run(f.mia_config(), tmp_path / "r", RunnerDeps(templates={"mia_gen_lra": interrupted}))
+    metrics = json.loads((tmp_path / "r" / "metrics.json").read_text())
+    assert metrics["status"] == "interrupted"
+    assert list(metrics["metrics"]) == ["0"]
+    assert "seed 1" in metrics["error"]
 
 
 @pytest.mark.parametrize("bad", [float("nan"), "x", None])
@@ -122,7 +143,8 @@ def test_default_cli_reports_chris_owned_stub(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     assert main(["--config", str(CPU)], runs_dir=tmp_path) == 1
-    assert "Chris-owned" in capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert "NotImplementedError" in err and "Seed 0" in err
 
 
 def test_cli_missing_and_stub_configs(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -133,12 +155,65 @@ def test_cli_missing_and_stub_configs(tmp_path: Path, capsys: pytest.CaptureFixt
     assert "not runnable" in capsys.readouterr().err
 
 
-def test_run_py_subprocess_missing_config(tmp_path: Path) -> None:
-    r = subprocess.run(
-        ["uv", "run", "python", "run.py", "--config", str(tmp_path / "no.yaml")],
-        cwd=PROJECT_ROOT,
-        capture_output=True,
-        text=True,
-        timeout=120,
-    )
-    assert r.returncode != 0 and "Traceback" not in r.stderr
+def test_run_py_entry_missing_config(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """Execute run.py's __main__ path in-process (no subprocess, no network)."""
+    argv = ["run.py", "--config", str(tmp_path / "no.yaml")]
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(sys, "argv", argv)
+        mp.setattr(config_mod, "configure_logging", lambda *a, **k: None)  # global state
+        with pytest.raises(SystemExit) as ei:
+            runpy.run_path(str(PROJECT_ROOT / "run.py"), run_name="__main__")
+    assert ei.value.code == 1
+    err = capsys.readouterr().err
+    assert "error:" in err and "Traceback" not in err
+
+
+@pytest.fixture
+def real_logging():
+    import logging
+
+    root = logging.getLogger()
+    level, handlers = root.level, list(root.handlers)
+    yield
+    root.setLevel(level)
+    root.handlers[:] = handlers
+
+
+def _failing(config: object, seed: int) -> dict[str, float]:
+    if seed == 2:
+        raise RuntimeError("secret-value-123")
+    return {"auc": 0.6}
+
+
+def test_seed_failure_stderr_friendly_details_in_run_log(
+    tmp_path: Path, capfd: pytest.CaptureFixture[str], real_logging: None
+) -> None:
+    import logging
+
+    config_mod.configure_logging("INFO")
+    root = logging.getLogger()
+    # pytest's capture handlers sit on root; add a stderr handler like basicConfig would.
+    stream = logging.StreamHandler(sys.stderr)
+    root.addHandler(stream)
+    try:
+        deps = RunnerDeps(templates={"mia_gen_lra": _failing})
+        assert main(["--config", str(CPU)], deps=deps, runs_dir=tmp_path) == 1
+    finally:
+        root.removeHandler(stream)
+    err = capfd.readouterr().err
+    log_path = tmp_path / load_config(CPU).experiment_id / "run.log"
+    assert "Seed 2" in err and "RuntimeError" in err and str(log_path) in err
+    assert "secret-value-123" not in err and "Traceback" not in err
+    text = log_path.read_text()
+    assert "secret-value-123" in text and "Traceback" in text
+
+
+def test_no_handler_left_after_run(tmp_path: Path) -> None:
+    import logging
+
+    names = ["mlsec_planner.experiments", runner_mod.detail_logger.name, ""]
+    before = [len(logging.getLogger(n).handlers) for n in names]
+    run(f.mia_config(), tmp_path / "ok", RunnerDeps(templates={"mia_gen_lra": _fake}))
+    with pytest.raises(SeedFailedError):
+        run(f.mia_config(), tmp_path / "bad", RunnerDeps(templates={"mia_gen_lra": _failing}))
+    assert [len(logging.getLogger(n).handlers) for n in names] == before

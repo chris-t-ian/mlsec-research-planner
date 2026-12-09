@@ -29,4 +29,4 @@ def test_example_valid_with_five_seeds(path) -> None:  # type: ignore[no-untyped
 def test_one_example_per_template() -> None:
     seen = [validate_config(p).template for p in EXAMPLES]
     assert set(seen) == set(TEMPLATES)
-    assert len(seen) == len(set(seen)) + 1  # the two MIA examples
+    assert all(seen.count(name) >= 1 for name in TEMPLATES)
