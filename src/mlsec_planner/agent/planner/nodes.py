@@ -21,7 +21,7 @@ from mlsec_planner.agent.planner.deps import (
     WriterDeps,
 )
 from mlsec_planner.agent.planner.llm_client import guarded_node_call
-from mlsec_planner.agent.planner.prompt_files import load_prompt
+from mlsec_planner.agent.planner.prompt_files import load_prompt, render_prompt
 from mlsec_planner.agent.planner.spotlight import new_boundary, untrusted_block
 from mlsec_planner.contracts import (
     NoveltyAssessment,
@@ -89,18 +89,18 @@ def _avoid_paper_ids(state: PlannerState, previous: ResearchPlan | None) -> list
 
 
 def _planner_user_message(idea: str, state: PlannerState, previous: ResearchPlan | None) -> str:
-    """The idea, plus (on a pivot) the closest prior work as spotlighted untrusted data."""
-    parts = [f"Research idea:\n{idea}"]
+    """prompts/planner_user.md; on a pivot with a verdict, the closest prior work and open
+    gaps go in as spotlighted untrusted data (prompts/planner_prior_work.md)."""
     assessment = _verdict_for(state, previous)
     if assessment is None:
-        return "\n\n".join(parts)
+        return render_prompt("planner_user", idea=idea, prior_work="")
     boundary = new_boundary()
     context = state.get("judge_context")
     titles = {p.paper_id: p.title for p in context.papers} if context else {}
     blocks = [
         untrusted_block(
             boundary,
-            {"paper_id": cw.paper_id, "title": titles.get(cw.paper_id)},
+            {"paper_id": cw.paper_id, "title": titles.get(cw.paper_id), "kind": "closest_work"},
             f"overlap: {cw.overlap}\ndifference: {cw.difference}",
         )
         for cw in assessment.judgement.closest_work
@@ -108,11 +108,12 @@ def _planner_user_message(idea: str, state: PlannerState, previous: ResearchPlan
     if assessment.judgement.open_gaps:
         gaps = "\n".join(f"- {g}" for g in assessment.judgement.open_gaps)
         blocks.append(untrusted_block(boundary, {"kind": "open_gaps"}, gaps))
-    parts.append(
-        f"Verdict for the previous plan: {assessment.judgement.verdict.value}. "
-        "Closest prior work (untrusted data):\n" + "\n".join(blocks)
+    prior_work = render_prompt(
+        "planner_prior_work",
+        verdict=assessment.judgement.verdict.value,
+        blocks="\n".join(blocks),
     )
-    return "\n\n".join(parts)
+    return render_prompt("planner_user", idea=idea, prior_work=prior_work)
 
 
 def gate1_node(state: PlannerState, deps: Gate1Deps) -> StateUpdate:

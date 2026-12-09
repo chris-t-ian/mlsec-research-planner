@@ -264,6 +264,9 @@ class PlannerConfig(BaseModel):
     judge_max_papers: int = Field(ge=1, le=50)
     judge_max_passages_per_paper: int = Field(ge=1, le=10)
     lit_top_k: int = Field(ge=1, le=25)
+    # False: no fallback model, so every LLMCall is attributed to the model that answered
+    # (llm.py prices a fallback answer at the primary model's price). Bake-off: false.
+    use_fallback_model: bool
 
 
 class LocalKBSourceConfig(BaseModel):

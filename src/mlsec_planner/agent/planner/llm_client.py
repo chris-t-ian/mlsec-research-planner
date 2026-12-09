@@ -32,7 +32,15 @@ from pydantic import BaseModel
 
 from mlsec_planner.config import ModelPrice, Settings
 from mlsec_planner.contracts import LLMCall, PlannerState, RunStatus, WorkerTask, spent_usd
-from mlsec_planner.llm import AttemptHooks, AttemptRefused, LLMCallError, content_text
+from mlsec_planner.llm import (
+    AttemptHooks,
+    AttemptRefused,
+    LLMCallError,
+    Role,
+    content_text,
+    get_structured_llm,
+    get_tool_calling_llm,
+)
 from mlsec_planner.models import TokenUsage
 
 logger = logging.getLogger(__name__)
@@ -161,6 +169,35 @@ class ToolLLMClientDeps:
             count_tokens=token_estimator(settings.budget.token_estimate_factor),
             tool_schemas_json=tool_schemas_json(tools),
         )
+
+
+# --------------------------------------------------------------------------- factories
+# The only place in the planner that builds chat models. Nodes receive the result via deps.
+
+
+def _fallback_settings(settings: Settings, model: str) -> Settings:
+    """`settings`, or a copy without a fallback model if planner.use_fallback_model is off.
+
+    llm.py adds no fallback when the fallback model equals the primary one.
+    """
+    if settings.planner.use_fallback_model:
+        return settings
+    models = settings.models.model_copy(update={"fallback": model})
+    return settings.model_copy(update={"models": models})
+
+
+def structured_client(settings: Settings, role: Role) -> LLMClientDeps:
+    """Guarded structured-output client for the `role` model (planner: main, judge: judge)."""
+    model: str = getattr(settings.models, role)
+    llm = get_structured_llm(role, _fallback_settings(settings, model))
+    return LLMClientDeps.from_settings(settings, llm, model)
+
+
+def tool_client(settings: Settings, role: Role, tools: Sequence[Any]) -> ToolLLMClientDeps:
+    """Guarded tool-calling client for the `role` model, bound to `tools`."""
+    model: str = getattr(settings.models, role)
+    llm = get_tool_calling_llm(role, tools, _fallback_settings(settings, model))
+    return ToolLLMClientDeps.from_settings(settings, llm, model, tools)
 
 
 def tool_schemas_json(tools: Sequence[Any]) -> str:
