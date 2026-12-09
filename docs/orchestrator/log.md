@@ -123,3 +123,21 @@
 - MERGED stream-a passage ranking: 5176ae9. Main: 1207 passed, 3 skipped, 6 deselected, 13 xfailed.
 - Delegated stream-b review fixes round 2 (specs/2026-12-09-stream-b-review-fixes-2.md).
   Decision (orchestrator, plumbing): restore S2 max_retry_after_s 60 per Chris's "more patient".
+- Started paid e2e dev-01 rerun #3 (passage ranking on main 5176ae9; sources local_kb, arxiv,
+  semantic_scholar; budget 0.10).
+- stream-b round 2 returned: 7af8247 (S2 retry_after cap back to 60), f67ddce (defer limiter on
+  fail-fast), e8b5b34 (relaxed error -> strict result; generic-word drop). 1153 passed.
+  Re-review started.
+- A2 split: A2.1 (Gate 2, routers, Markdown writer, passage-ranking lows) delegated to stream-a
+  (specs/2026-12-09-stream-a-A2-1-gate2-writer.md). A2.2 saturation loop, A2.3 designer,
+  A2.4 critic checks wait for Chris-owned inputs (asked).
+- Chris: saturation = <3 new unique papers per round, max 3 rounds (plus budget guard);
+  designer prompts: stream-a adds DRAFT stubs; critic check table: Chris writes it (A2.4 waits).
+- e2e dev-01 rerun #3 (runs/e2e/20261209-144901.json): status FAILED, judge 3 calls with
+  identical 19250 in / 682 out ($0.0064 each), no assessment. Passage ranking worked:
+  arxiv:2508.21146#34:0 (DCR) now in the judge context. S2: 4/4 queries 429 (main still had the
+  old S2 config). Cost script $0.02332; key usage 15.151312802 -> 15.156157738. Paid runs 3 of 5.
+  Root cause of the judge failure not captured (log line filtered); investigation task for A.
+- Review stream-b round 2 (7af8247, f67ddce, e8b5b34): MERGE, 1153 passed, no conflicts.
+- stream-a A2.1 returned: 3e40d7f (Markdown writer, D26), 42e69d0 (passage lows, D27); Part 1
+  (Gate 2) STOPPED: Gate2Request has no `error` field -> contract change for Chris.
