@@ -1,10 +1,40 @@
 {
   "permissions": {
+    "defaultMode": "acceptEdits",
+    "additionalDirectories": [
+      "/Users/chris/Desktop/Weiterbildung/mlsec-planner-A",
+      "/Users/chris/Desktop/Weiterbildung/mlsec-planner-B",
+      "/Users/chris/Desktop/Weiterbildung/mlsec-planner-C"
+    ],
+    "allow": [
+      "Bash(uv run *)",
+      "Bash(uv sync *)",
+      "Bash(git status *)",
+      "Bash(git diff *)",
+      "Bash(git log *)",
+      "Bash(git show *)",
+      "Bash(git rev-parse *)",
+      "Bash(git worktree list *)",
+      "Bash(git add *)",
+      "Bash(git commit *)",
+      "Bash(git merge *)",
+      "Bash(git rebase *)",
+      "Bash(git revert *)",
+      "Bash(git stash *)",
+      "Bash(mkdir *)"
+    ],
+    "ask": [
+      "Bash(uv add *)",
+      "Bash(uv remove *)",
+      "Bash(uv run python scripts/run_planner_e2e.py *)"
+    ],
     "deny": [
       "Read(./.env)",
       "Read(**/.env)",
+      "Read(//Users/chris/Desktop/Weiterbildung/**/.env)",
       "Edit(./.env)",
       "Edit(**/.env)",
+      "Edit(//Users/chris/Desktop/Weiterbildung/**/.env)",
       "Bash(cat .env)",
       "Bash(cat ./.env)",
       "Bash(less .env)",
@@ -24,7 +54,42 @@
       "Bash(xxd .env)",
       "Bash(base64 .env)",
       "Bash(git add .env)",
-      "Bash(git add -f .env)"
+      "Bash(git add -f .env)",
+      "Bash(git push *)",
+      "Bash(git reset --hard *)",
+      "Bash(git clean *)",
+      "Bash(git branch -D *)",
+      "Bash(git branch -d *)",
+      "Bash(git worktree remove *)",
+      "Bash(git filter-branch *)",
+      "Bash(rm -rf *)",
+      "Bash(rm -r *)",
+      "Bash(curl *)",
+      "Bash(wget *)",
+      "Bash(just ingest *)",
+      "Bash(uv run just ingest *)",
+      "Bash(uv run python scripts/record_source_fixtures.py *)",
+      "Edit(//Users/chris/Desktop/Weiterbildung/**/src/mlsec_planner/contracts.py)",
+      "Edit(//Users/chris/Desktop/Weiterbildung/**/src/mlsec_planner/agent/planner/prompts/**)",
+      "Edit(//Users/chris/Desktop/Weiterbildung/**/benchmarks/**)",
+      "Edit(//Users/chris/Desktop/Weiterbildung/**/CLAUDE.md)",
+      "Edit(//Users/chris/Desktop/Weiterbildung/**/docs/handoff.md)"
+    ]
+  },
+  "env": {
+    "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS": "0"
+  },
+  "hooks": {
+    "Notification": [
+      {
+        "matcher": "",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "osascript -e 'display notification \"Orchestrator needs your input\" with title \"Claude Code\"'"
+          }
+        ]
+      }
     ]
   }
 }
