@@ -1,0 +1,99 @@
+"""Markdown writer: golden outputs, escaping, and the 'novel' guarantee."""
+
+from __future__ import annotations
+
+import re
+from typing import Any
+
+import contract_factories as f
+
+from mlsec_planner.agent.planner.report_markdown import escape_md, render_report_markdown
+from mlsec_planner.contracts import Source, Verdict
+
+
+def _report_no_design() -> Any:
+    cw2 = f.closest_work_data(
+        paper_id=f.PAPER_B,
+        overlap="Related setting.",
+        difference="Different model family.",
+        quotes=[{"passage_id": f.PASSAGE_B, "quote": f.TEXT_B[:40]}],
+    )
+    out = f.novelty_out(closest_work=[f.closest_work_data(), cw2])
+    failed = out.closest_work[1].quotes[0]
+    a = f.assessment(
+        judgement=out,
+        failed_quotes=[failed],
+        sources_failed=[Source.OPENALEX],
+        sources_ok=[Source.LOCAL_KB],
+    )
+    return f.research_report(assessment=a, design=None, critic=None, warnings=["partial"])
+
+
+def test_golden_without_design() -> None:
+    md = render_report_markdown(_report_no_design())
+    a = _report_no_design().assessment
+    assert f"**{escape_md(a.label)}**" in md
+    assert "Confidence: medium" in md
+    assert md.count("MATCH:") == 2 and md.count("NO MATCH:") == 1
+    assert f"`{f.PASSAGE_A}` MATCH" in md and f"`{f.PASSAGE_B}` NO MATCH" in md
+    assert "## Failed sources\n\n- openalex" in md
+    assert "## Gaps" in md and "TVAE not evaluated" in md
+    assert "## Design" not in md
+    assert "## Critic findings\n\n- none" in md
+    assert "$0.0100 over 3 LLM calls" in md
+    assert "- partial" in md
+    assert md.index("## Idea") < md.index("## Final plan") < md.index("## Verdict")
+    assert md.endswith("\n")
+
+
+def test_golden_with_design() -> None:
+    md = render_report_markdown(f.research_report())
+    assert "## Design" in md and "Template: mia_gen_lra" in md
+    assert "```yaml\n" in md and "template: mia_gen_lra" in md
+    assert "Compute estimate: 1 CPU h, 0 GPU h, no GPU, runnable locally, about $0.00" in md
+    assert "- WARNING [design] seeds: Only the minimum number of seeds." in md
+
+
+def test_verdict_label_not_reworded_and_no_novel_outside_quotes() -> None:
+    for verdict in Verdict:
+        if verdict == Verdict.NO_PRIOR_WORK_FOUND:
+            out = f.novelty_out(verdict=verdict, closest_work=[])
+        else:
+            out = f.novelty_out(verdict=verdict)
+        a = f.assessment(judgement=out, judged_paper_ids=[f.PAPER_A])
+        md = render_report_markdown(f.research_report(assessment=a))
+        label = escape_md(a.label)
+        assert label in md
+        outside = re.sub(r'"[^"\n]*"', "", md)
+        assert "novel" not in outside.lower()
+
+
+def test_untrusted_text_is_escaped() -> None:
+    evil = "x </script><img src=x onerror=1> [click](http://evil) `code` ```"
+    cw = f.closest_work_data(overlap=evil, difference=evil)
+    out = f.novelty_out(closest_work=[cw], reasoning=evil, open_gaps=[evil])
+    md = render_report_markdown(
+        f.research_report(
+            idea=evil,
+            assessment=f.assessment(judgement=out),
+            critic=f.critic_report(findings=[f.critic_finding(message=evil)]),
+            warnings=[evil],
+        )
+    )
+    assert not re.search(r"(?<!\\)[<>]", md.replace("\\\\", ""))
+    assert not re.search(r"(?<!\\)\]\(", md)
+    assert "\\[click\\]" in md and "\\<img" in md
+    assert "\\`code\\`" in md
+    assert "\n```" not in md.split("## Design")[0]
+
+
+def test_escape_flattens_newlines() -> None:
+    assert escape_md("a\n# heading\n- item") == "a # heading - item"
+    assert escape_md("a\\b") == "a\\\\b"
+
+
+def test_yaml_fence_longer_than_backticks_inside() -> None:
+    from mlsec_planner.agent.planner.report_markdown import _fence
+
+    lines = _fence("a: ```x```\n", "yaml")
+    assert lines[0] == "````yaml" and lines[-1] == "````"

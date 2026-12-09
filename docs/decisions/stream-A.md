@@ -186,3 +186,10 @@ session prompts, not here.
 - Choice: (2), Chris's decision. Relevance = max over [idea] + sub-question texts of the reranker score on the sanitized Passage.text; top N per paper, ties in original order, output best first. Only papers with more than N passages are scored (others unchanged). Scorer failure or wrong score count -> old selection plus a logger.warning (exception class only). The scorer is optional in `JudgeContextDeps` (None = old behaviour, existing tests unchanged). `wiring.passage_scorer` builds it once per run: `retrieval.reranker` if present, else `CrossEncoderReranker.from_config(settings.retrieval)`; the model loads lazily on the first call. step_finished metadata carries `passages_reranked` and `passage_scorer`.
 - Paper ranking NOT changed: it still uses max(Passage.score) per paper, the same non-comparable score. Assessment: a paper whose best passage came from a low-scale query/source can rank below a worse paper, so papers cut by judge_max_papers may be the wrong ones. Recommendation: rank papers by the max relevance of their passages (same scorer, all passages), as a separate tuning decision for Chris.
 - Bake-off review lows (same commit): cumulative stop compares in micro-USD; wiring closed if instrument_worker raises; summary.md notes list-price cost.
+
+### D26: Markdown report writer
+- Date: 2026-12-09
+- Question: where does the Markdown live, and how is untrusted text escaped?
+- Options: (1) pure `agent/planner/report_markdown.render_report_markdown(report)`; the e2e script writes `runs/e2e/<ts>.md`; writer_node still returns only the ResearchReport (neither ResearchReport nor PlannerState has a field for it); (2) a new contract field.
+- Choice: (1). Escaping: backslash, backtick, `[`, `]`, `<`, `>` are backslash-escaped and whitespace/newlines flattened, so untrusted text cannot open a heading, list, fence, tag or link. The label is escaped but otherwise verbatim. The report carries paper ids only (no titles), so closest work shows `paper_id`. Quote status is MATCH unless the (passage_id, quote) is in `assessment.failed_quotes`.
+- Reason: no contract change; deterministic and testable offline.

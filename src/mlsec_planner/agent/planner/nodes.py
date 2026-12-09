@@ -650,7 +650,8 @@ def writer_node(state: PlannerState, deps: WriterDeps) -> StateUpdate:
     Assembles the ResearchReport from state (plans, assessment, design, critic, cost and
     call count from llm_calls, warnings). A run that reaches the writer still RUNNING is
     COMPLETED; any other status is kept. The verdict text is NoveltyAssessment.label, never
-    reworded. Markdown rendering is not implemented yet (next session).
+    reworded. Markdown is not stored in state (no contract field): callers render it from the
+    report with report_markdown.render_report_markdown.
 
     Returns {"report": ResearchReport, "status": final status}.
     """
