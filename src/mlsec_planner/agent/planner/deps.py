@@ -10,14 +10,13 @@ budget guard (tests/planner/test_budget_guard_nodes.py enforces this).
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 from langgraph.checkpoint.base import BaseCheckpointSaver
 
 from mlsec_planner.agent.planner.llm_client import LLMClientDeps, ToolLLMClientDeps
 from mlsec_planner.config import Settings
-from mlsec_planner.contracts import Source
 from mlsec_planner.events import EventSink
 from mlsec_planner.tools.sources.base import SourceClient
 
@@ -38,7 +37,7 @@ class Gate1Deps:
 class LiteratureWorkerDeps:
     settings: Settings
     llm: ToolLLMClientDeps  # chooses search calls; arguments validated as SearchRequest
-    sources: Mapping[Source, SourceClient]
+    sources: Sequence[SourceClient]  # Stream B clients; one search tool each (worker_tools)
     sink: EventSink
 
 

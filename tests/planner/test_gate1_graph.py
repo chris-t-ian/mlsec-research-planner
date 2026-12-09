@@ -64,7 +64,7 @@ def graph_deps(planner_steps: list[Any], checkpointer: SqliteSaver | None) -> Gr
     return GraphDeps(
         planner=PlannerDeps(SETTINGS, planner, SINK),
         gate1=Gate1Deps(SINK),
-        literature_worker=LiteratureWorkerDeps(SETTINGS, unused_tools, {}, SINK),
+        literature_worker=LiteratureWorkerDeps(SETTINGS, unused_tools, [], SINK),
         merge=MergeDeps(SETTINGS, SINK),
         judge_context=JudgeContextDeps(SETTINGS, SINK),
         judge=JudgeDeps(SETTINGS, unused, SINK),

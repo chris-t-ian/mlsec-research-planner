@@ -9,7 +9,13 @@ import logging
 from dataclasses import dataclass
 from typing import Any, Literal
 
-from langchain_core.messages import HumanMessage, SystemMessage
+from langchain_core.messages import (
+    BaseMessage,
+    HumanMessage,
+    SystemMessage,
+    ToolCall,
+    ToolMessage,
+)
 from langgraph.types import interrupt
 from pydantic import ValidationError
 
@@ -27,6 +33,9 @@ from mlsec_planner.agent.planner.deps import (
     WriterDeps,
 )
 from mlsec_planner.agent.planner.llm_client import (
+    BudgetExceeded,
+    GuardedLLMCallError,
+    guarded_messages_call,
     guarded_node_call,
     messages_prompt_tokens,
     structured_prompt_tokens,
@@ -40,6 +49,12 @@ from mlsec_planner.agent.planner.messages import (
 from mlsec_planner.agent.planner.prompt_files import load_prompt, render_prompt
 from mlsec_planner.agent.planner.spotlight import new_boundary, untrusted_block
 from mlsec_planner.agent.planner.views import assessment_for, is_running
+from mlsec_planner.agent.planner.worker_tools import (
+    parse_request,
+    render_response,
+    status_line,
+    tool_name,
+)
 from mlsec_planner.contracts import (
     MAX_JUDGE_RETRIES,
     MAX_PIVOTS,
@@ -48,22 +63,31 @@ from mlsec_planner.contracts import (
     Gate1Decision,
     Gate1Request,
     JudgeContext,
+    LiteratureFindings,
     LLMCall,
+    MergedLiterature,
     NoveltyAssessment,
     NoveltyOut,
+    PaperRef,
+    Passage,
     PlannerState,
     PlanOut,
     QuoteOut,
     ResearchPlan,
     ResearchReport,
     RunStatus,
+    SearchResponse,
     Source,
+    ToolError,
     Verdict,
     WorkerTask,
     current_plan,
     quote_matches,
     spent_usd,
 )
+from mlsec_planner.tools.sources.base import SourceClient
+from mlsec_planner.tools.sources.dedupe import dedupe
+from mlsec_planner.tools.sources.ids import normalize_paper_id
 
 logger = logging.getLogger(__name__)
 
@@ -220,32 +244,214 @@ def _validation_message(exc: ValidationError) -> str:
 def literature_worker_node(task: WorkerTask, deps: LiteratureWorkerDeps) -> StateUpdate:
     """One literature worker for one sub-question and round (payload of Send).
 
-    Tool-calling loop over deps.sources with at most task.max_tool_calls calls. Arguments are
-    validated as SearchRequest and never taken from retrieved text. Source text reaches the
-    LLM only spotlighted. Every step goes through llm_client.guarded_messages_call against
-    task.budget_usd_remaining; on BudgetExceeded the worker stops searching and returns what
-    it has (plus the LLMCalls carried by the exception). Returns {"findings":
-    [LiteratureFindings], "llm_calls": [...], "errors": [...]}.
+    Tool-calling loop over deps.sources with at most task.max_tool_calls tool calls; the
+    worker stops without a further LLM call once the limit is reached. Arguments are
+    validated as SearchRequest (worker_tools.parse_request), never taken from retrieved
+    text. Source text reaches the LLM only spotlighted. Every step goes through
+    llm_client.guarded_messages_call against task.budget_usd_remaining; on BudgetExceeded
+    or an LLM failure the worker stops and returns what it has (plus the LLMCalls).
+    Never writes `status`: workers run in parallel, the judge's budget guard decides.
+    Returns {"findings": [LiteratureFindings], "llm_calls": [...], "errors": [...]}.
     """
-    raise NotImplementedError
+    q = task.sub_question
+    step_id = f"literature_worker:{q.id}"
+    deps.sink.step_started(step_id, "Literature worker", {"sub_question": q.question})
+    sources = {tool_name(s): s for s in deps.sources}
+    exclude = {normalize_paper_id(i) for i in task.exclude_paper_ids}
+    cap = deps.settings.planner.lit_top_k
+    system, user = worker_prompt(q)
+    messages: list[BaseMessage] = [SystemMessage(content=system), HumanMessage(content=user)]
+    calls: list[LLMCall] = []
+    papers: list[PaperRef] = []
+    passages: list[Passage] = []
+    queries: list[tuple[Source, str]] = []
+    sources_ok: list[Source] = []
+    errors: list[ToolError] = []
+    n_tool_calls = 0
+    spent = 0.0
+
+    while n_tool_calls < task.max_tool_calls:
+        try:
+            ai, step_calls = guarded_messages_call(
+                task, spent, deps.llm, "literature_worker", messages
+            )
+        except (BudgetExceeded, GuardedLLMCallError) as exc:
+            logger.info("%s: stopped early (%s)", step_id, type(exc).__name__)
+            calls += exc.llm_calls
+            break
+        calls += step_calls
+        spent += sum(c.usd for c in step_calls)
+        messages.append(ai)
+        if not ai.tool_calls:
+            break
+        for tc in ai.tool_calls[: task.max_tool_calls - n_tool_calls]:
+            n_tool_calls += 1
+            content = _run_tool(
+                tc, sources, cap, exclude, deps, queries, sources_ok, errors, papers, passages
+            )
+            messages.append(ToolMessage(content=content, tool_call_id=tc.get("id") or ""))
+
+    findings = LiteratureFindings(
+        pivot=task.pivot,
+        round=task.round,
+        sub_question_id=q.id,
+        papers=papers,
+        passages=passages,
+        queries_run=queries,
+        sources_ok=sources_ok,
+        errors=errors,
+    )
+    deps.sink.step_finished(
+        step_id,
+        {"papers": len(papers), "passages": len(passages)},
+        {"tool_calls": n_tool_calls, "llm_calls": len(calls), "errors": len(errors)},
+    )
+    return {"findings": [findings], "llm_calls": calls, "errors": errors}
+
+
+def _run_tool(
+    tc: ToolCall,
+    sources: dict[str, SourceClient],
+    cap: int,
+    exclude: set[str],
+    deps: LiteratureWorkerDeps,
+    queries: list[tuple[Source, str]],
+    sources_ok: list[Source],
+    errors: list[ToolError],
+    papers: list[PaperRef],
+    passages: list[Passage],
+) -> str:
+    """Execute one tool call; collect its results; return the tool message for the LLM."""
+    source = sources.get(tc["name"])
+    if source is None:
+        return status_line(status="unknown_tool", tools=sorted(sources))
+    req = parse_request(tc["args"], max_results_cap=cap)
+    if isinstance(req, list):
+        return status_line(status="invalid_arguments", problems=req)
+    try:
+        resp = source.search(req)
+    except Exception as exc:  # the protocol says never raise; the node boundary must hold
+        logger.exception("%s.search raised", source.name.value)
+        resp = SearchResponse(
+            source=source.name,
+            request=req,
+            error=ToolError(
+                source=source.name,
+                kind="http",
+                retryable=False,
+                message=f"search raised {type(exc).__name__}",
+                query=req.query,
+            ),
+        )
+    queries.append((source.name, req.query))
+    deps.sink.tool_result(
+        tc["name"],
+        req.model_dump(mode="json"),
+        {"papers": len(resp.papers), "passages": len(resp.passages), "error": resp.error},
+    )
+    if resp.error is not None:
+        errors.append(resp.error)
+        return render_response(resp)
+    if source.name not in sources_ok:
+        sources_ok.append(source.name)
+    resp = _without_excluded(resp, exclude)
+    papers.extend(resp.papers)
+    passages.extend(resp.passages)
+    return render_response(resp)
+
+
+def _without_excluded(resp: SearchResponse, exclude: set[str]) -> SearchResponse:
+    """Drop papers on the plan's avoid list (any of their ids) and their passages."""
+    if not exclude:
+        return resp
+    dropped = {
+        p.paper_id
+        for p in resp.papers
+        if {normalize_paper_id(i) for i in [p.paper_id, *p.alt_ids]} & exclude
+    }
+    dropped |= {p.paper_id for p in resp.passages if normalize_paper_id(p.paper_id) in exclude}
+    return resp.model_copy(
+        update={
+            "papers": [p for p in resp.papers if p.paper_id not in dropped],
+            "passages": [p for p in resp.passages if p.paper_id not in dropped],
+        }
+    )
 
 
 def merge_node(state: PlannerState, deps: MergeDeps) -> StateUpdate:
     """Merge the findings of the current pivot (all rounds) with tools.sources.dedupe.
 
-    Returns {"literature": MergedLiterature, "lit_round": round + 1}; `saturated` uses the
-    threshold from settings.
+    Everything retrieved, before any cut for the judge. Sources: ok = any successful
+    search; failed = any error (both may hold; decision log D12). Returns
+    {"literature": MergedLiterature, "lit_round": rounds completed for this pivot};
+    `saturated` uses planner.saturation_min_new_papers.
     """
-    raise NotImplementedError
+    plan = current_plan(state)
+    pivot = plan.pivot if plan is not None else 0
+    current = [f for f in state.get("findings", []) if f.pivot == pivot]
+    rounds = sorted({f.round for f in current})
+    last = rounds[-1] if rounds else 0
+    papers, passages = dedupe(current)
+    before, _ = dedupe([f for f in current if f.round < last])
+    new_last = len(papers) - len(before)
+    order = {s: i for i, s in enumerate(Source)}
+    sources_ok = sorted({s for f in current for s in f.sources_ok}, key=order.__getitem__)
+    failed = sorted({e.source for f in current for e in f.errors}, key=order.__getitem__)
+    literature = MergedLiterature(
+        pivot=pivot,
+        rounds=len(rounds),
+        papers=papers,
+        passages=passages,
+        sources_ok=sources_ok,
+        sources_failed=failed,
+        new_papers_last_round=new_last,
+        saturated=new_last < deps.settings.planner.saturation_min_new_papers,
+    )
+    deps.sink.step_finished(
+        "merge", {"papers": len(papers), "passages": len(passages)}, {"rounds": len(rounds)}
+    )
+    return {"literature": literature, "lit_round": len(rounds)}
 
 
 def build_judge_context(state: PlannerState, deps: JudgeContextDeps) -> StateUpdate:
-    """Cut MergedLiterature down to what fits the judge prompt (per-paper caps, context
-    budget). Decision 1: only these papers count as judged.
+    """Cut MergedLiterature down to what goes into the judge prompt. Decision 1: only these
+    papers count as judged.
 
-    Returns {"judge_context": JudgeContext}.
+    Papers without a passage are left out (nothing to quote). Papers are ranked by their
+    best passage score (unscored last), ties by retrieval order; at most
+    planner.judge_max_papers papers with at most planner.judge_max_passages_per_paper
+    passages each (best score first). Returns {"judge_context": JudgeContext}.
     """
-    raise NotImplementedError
+    literature = state.get("literature")
+    if literature is None:
+        return {"judge_context": JudgeContext(papers=[], passages=[])}
+    cfg = deps.settings.planner
+    by_paper: dict[str, list[Passage]] = {}
+    for p in literature.passages:
+        by_paper.setdefault(p.paper_id, []).append(p)
+
+    def score(p: Passage) -> float:
+        return p.score if p.score is not None else float("-inf")
+
+    position = {p.paper_id: i for i, p in enumerate(literature.papers)}
+    ranked = sorted(
+        (p for p in literature.papers if p.paper_id in by_paper),
+        key=lambda p: (-max(score(x) for x in by_paper[p.paper_id]), position[p.paper_id]),
+    )[: cfg.judge_max_papers]
+    passages = [
+        x
+        for p in ranked
+        for x in sorted(by_paper[p.paper_id], key=lambda x: -score(x))[
+            : cfg.judge_max_passages_per_paper
+        ]
+    ]
+    context = JudgeContext(papers=ranked, passages=passages)
+    deps.sink.step_finished(
+        "build_judge_context",
+        {"papers": len(ranked), "passages": len(passages)},
+        {"retrieved_papers": len(literature.papers)},
+    )
+    return {"judge_context": context}
 
 
 def judge_node(state: PlannerState, deps: JudgeDeps) -> StateUpdate:

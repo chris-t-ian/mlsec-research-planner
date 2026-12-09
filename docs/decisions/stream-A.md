@@ -74,3 +74,52 @@ session prompts, not here.
 - Options: (1) create `prompts/worker.md` and `worker_user.md` DRAFT stubs and `messages.worker_prompt` now; (2) estimate without the prompt.
 - Choice: (1); the sub-question is not spotlighted (it is the plan approved at Gate 1, not retrieved text).
 - Reason: decision 8 approved worker.md as a DRAFT stub; Task 4 reuses the same builder.
+
+### D10: Search arguments the worker overrides
+- Date: 2026-12-09
+- Question: The LLM may set `topic` and `max_results` (up to 25) in SearchRequest.
+- Options: (1) drop topic and cap max_results at planner.lit_top_k in code; (2) pass them through.
+- Choice: (1).
+- Reason: "no topic filter in retrieval yet" (Task 4) must not depend on Stream B's config default; lit_top_k is the configured per-search limit.
+
+### D11: Worker tool surface
+- Date: 2026-12-09
+- Question: How are sources exposed and how do results reach the LLM?
+- Options: (1) one function tool per source, `search_<source>`, SearchRequest as parameters, a one-line factual description; results as a JSON status line + spotlighted blocks; (2) one generic tool with a source argument (not in SearchRequest, would need a contract change).
+- Choice: (1). Source error messages are never shown to the LLM (only kind/retryable); invalid arguments are reported as field paths + messages only.
+- Reason: keeps SearchRequest as the exact argument schema; no prose labels in code; error bodies may carry untrusted response text.
+
+### D12: ok vs failed sources
+- Date: 2026-12-09
+- Question: A source that failed on one search and succeeded on another: ok, failed, or both?
+- Options: (1) both lists (failed = any error); (2) failed only if it never succeeded.
+- Choice: (1).
+- Reason: any failed search means the source was searched incompletely; decision 1 caps confidence conservatively.
+
+### D13: Literature round number
+- Date: 2026-12-09
+- Question: `lit_round` is one counter, findings are tagged per pivot.
+- Options: (1) round = number of rounds already merged for the current pivot (derived from findings), merge sets lit_round to that; (2) global counter reset on pivot.
+- Choice: (1).
+- Reason: no reset logic in Gate 1; consistent with "findings are never reset, merge filters on the current pivot".
+
+### D14: Judge context selection
+- Date: 2026-12-09
+- Question: Order, caps and token budget of JudgeContext.
+- Options: (1) papers without passages left out; papers ranked by best passage score (unscored last), ties by retrieval order; judge_max_papers x judge_max_passages_per_paper; no token budget; (2) also a token budget for the judge prompt.
+- Choice: (1).
+- Reason: a paper without text cannot be quoted, so it is not "judged"; no token-budget setting exists and adding one is a threshold (Chris-owned). The judge budget guard prices the real prompt anyway.
+
+### D15: Worker loop limits
+- Date: 2026-12-09
+- Question: What happens at max_tool_calls, with parallel tool calls in one step, and on a stop?
+- Options: (1) stop right after the limit without another LLM call; tool calls beyond the limit in one message are not run; budget refusal / LLM failure ends the worker with its findings; never write `status`; (2) one last LLM call to summarise.
+- Choice: (1).
+- Reason: the worker's output is its findings, not LLM text; LLM steps <= max_tool_calls matches the decision-4 estimate; parallel workers writing `status` would conflict in LangGraph.
+
+### D16: Source that raises
+- Date: 2026-12-09
+- Question: SourceClient.search must never raise; what if it does?
+- Options: (1) catch, record ToolError(kind="http", retryable=False, message=exception type only); (2) let it propagate.
+- Choice: (1).
+- Reason: errors never cross a node boundary; the exception text may contain upstream data.

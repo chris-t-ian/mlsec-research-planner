@@ -53,7 +53,7 @@ STATE: Any = f.planner_state()
 GRAPH_DEPS = GraphDeps(
     planner=PlannerDeps(SETTINGS, LLM, SINK),
     gate1=Gate1Deps(SINK),
-    literature_worker=LiteratureWorkerDeps(SETTINGS, TOOL_LLM, {}, SINK),
+    literature_worker=LiteratureWorkerDeps(SETTINGS, TOOL_LLM, [], SINK),
     merge=MergeDeps(SETTINGS, SINK),
     judge_context=JudgeContextDeps(SETTINGS, SINK),
     judge=JudgeDeps(SETTINGS, LLM, SINK),
@@ -68,11 +68,6 @@ D = GRAPH_DEPS
 
 CALLS: dict[str, Callable[[], object]] = {
     # nodes
-    "literature_worker_node": lambda: nodes.literature_worker_node(
-        f.worker_task(), D.literature_worker
-    ),
-    "merge_node": lambda: nodes.merge_node(STATE, D.merge),
-    "build_judge_context": lambda: nodes.build_judge_context(STATE, D.judge_context),
     "designer_node": lambda: nodes.designer_node(STATE, D.designer),
     "critic_node": lambda: nodes.critic_node(STATE, D.critic),
     "gate2_node": lambda: nodes.gate2_node(STATE, D.gate2),
@@ -80,8 +75,6 @@ CALLS: dict[str, Callable[[], object]] = {
     "after_merge": lambda: routing.after_merge(STATE),
     "after_critic": lambda: routing.after_critic(STATE),
     "after_gate2": lambda: routing.after_gate2(STATE),
-    "worker_sends": lambda: routing.worker_sends(STATE),
-    # graph
     # critic checks
     "check_quote_match": lambda: critic_checks.check_quote_match(f.assessment(), f.judge_context()),
     "check_baseline": lambda: critic_checks.check_baseline(f.design()),

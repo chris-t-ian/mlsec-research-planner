@@ -13,7 +13,7 @@ from langchain_core.callbacks import CallbackManagerForLLMRun
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
-from pydantic import BaseModel, PrivateAttr
+from pydantic import BaseModel, Field, PrivateAttr
 
 from mlsec_planner.agent.planner.llm_client import LLMClientDeps, ToolLLMClientDeps
 from mlsec_planner.config import ModelPrice
@@ -118,3 +118,63 @@ def tool_llm_deps(
         tool_schemas_json=tool_schemas_json,
     )
     return deps, chat
+
+
+class RespondingChat(ScriptedChat):
+    """Answers with respond(messages): deterministic under parallel workers, which share one
+    model and would interleave a scripted list in any order."""
+
+    steps: list[Any] = Field(default_factory=list)
+    respond: Callable[[list[BaseMessage]], AIMessage]
+
+    def _generate(
+        self,
+        messages: list[BaseMessage],
+        stop: list[str] | None = None,
+        run_manager: CallbackManagerForLLMRun | None = None,
+        **kwargs: Any,
+    ) -> ChatResult:
+        self._calls.append(list(messages))
+        return ChatResult(generations=[ChatGeneration(message=self.respond(list(messages)))])
+
+
+def responding_tool_llm_deps(
+    respond: Callable[[list[BaseMessage]], AIMessage],
+    *,
+    tool_schemas_json: str = "[]",
+) -> tuple[ToolLLMClientDeps, RespondingChat]:
+    chat = RespondingChat(respond=respond)
+    deps = ToolLLMClientDeps(
+        llm=ChatToolCallingLLM(chat, max_attempts=3, backoff_s=0),
+        model=MODEL,
+        price=PRICE,
+        max_tokens=1000,
+        count_tokens=_counter,
+        tool_schemas_json=tool_schemas_json,
+    )
+    return deps, chat
+
+
+def tool_call(name: str, args: dict[str, Any], call_id: str, tokens: int = 10) -> AIMessage:
+    return AIMessage(
+        content="",
+        tool_calls=[{"name": name, "args": args, "id": call_id}],
+        usage_metadata=usage(tokens, tokens),  # type: ignore[arg-type]
+    )
+
+
+def final_answer(tokens: int = 10) -> AIMessage:
+    return AIMessage(content="done", usage_metadata=usage(tokens, tokens))  # type: ignore[arg-type]
+
+
+class FakeSource:
+    """SourceClient (Stream B protocol) answering with respond(req); records requests."""
+
+    def __init__(self, name: Any, respond: Callable[[Any], Any]) -> None:
+        self.name = name
+        self._respond = respond
+        self.requests: list[Any] = []
+
+    def search(self, req: Any) -> Any:
+        self.requests.append(req)
+        return self._respond(req)

@@ -134,7 +134,7 @@ def graph_deps(
     deps = GraphDeps(
         planner=PlannerDeps(SETTINGS, planner, SINK),
         gate1=Gate1Deps(SINK),
-        literature_worker=LiteratureWorkerDeps(SETTINGS, worker, {}, SINK),
+        literature_worker=LiteratureWorkerDeps(SETTINGS, worker, [], SINK),
         merge=MergeDeps(SETTINGS, SINK),
         judge_context=JudgeContextDeps(SETTINGS, SINK),
         judge=JudgeDeps(SETTINGS, judge, SINK),

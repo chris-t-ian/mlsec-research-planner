@@ -27,12 +27,6 @@ def _after_gate1(state: PlannerState) -> str:
     return "budget_literature" if target == "literature_worker" else target
 
 
-def _after_budget_literature(state: PlannerState) -> str | list[Send]:
-    if routing.after_budget_guard(state) == "writer":
-        return "writer"
-    return routing.worker_sends(state)
-
-
 def _after_budget_judge(state: PlannerState) -> str:
     return "judge" if routing.after_budget_guard(state) == "continue" else "writer"
 
@@ -67,8 +61,15 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph[PlannerState, Any, Any, A
     g.add_edge(START, "planner")
     g.add_conditional_edges("planner", routing.after_planner, ["gate1", "writer"])
     g.add_conditional_edges("gate1", _after_gate1, ["planner", "budget_literature", "writer"])
+    max_tool_calls = deps.literature_worker.settings.planner.worker_max_tool_calls
+
+    def after_budget_literature(state: PlannerState) -> str | list[Send]:
+        if routing.after_budget_guard(state) == "writer":
+            return "writer"
+        return routing.worker_sends(state, max_tool_calls=max_tool_calls) or "writer"
+
     g.add_conditional_edges(
-        "budget_literature", _after_budget_literature, ["literature_worker", "writer"]
+        "budget_literature", after_budget_literature, ["literature_worker", "writer"]
     )
     g.add_edge("literature_worker", "merge")
     g.add_edge("merge", "build_judge_context")
