@@ -141,3 +141,9 @@
 - Review stream-b round 2 (7af8247, f67ddce, e8b5b34): MERGE, 1153 passed, no conflicts.
 - stream-a A2.1 returned: 3e40d7f (Markdown writer, D26), 42e69d0 (passage lows, D27); Part 1
   (Gate 2) STOPPED: Gate2Request has no `error` field -> contract change for Chris.
+- Review stream-a A2.1 (3e40d7f, 42e69d0): FIX FIRST. report_markdown.py:47/:65 ids in code
+  spans unescaped (DOI with backtick -> HTML injection); leading block chars in reasoning/idea;
+  GFM autolinks. Folded as Part 0 into specs/2026-12-09-stream-a-judge-failure-and-saturation.md.
+- Delegated stream-a: Part 0 fixes, Part 1 judge-failure diagnosis + persist cause, Part 2 A2.2
+  saturation loop (Chris thresholds: >=3 new papers to continue, max 3 rounds).
+- MERGED stream-b round 2: 934220d. Main: 1224 passed, 3 skipped, 6 deselected, 13 xfailed.

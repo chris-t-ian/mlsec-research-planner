@@ -28,3 +28,23 @@ Test to add (tests/contracts/, Chris or a stream after the contract commit):
 
 Pending docstring nit from the handoff can go in the same commit (Gate1Request.error: "refine
 after a verdict with pivots_left == 0").
+
+## Second item for the same contract commit: Gate2Request.error (added 2026-12-09)
+
+Stream A stopped Gate 2 (A2.1 Part 1) under rule (a): `Gate2Request` has no `error` field, so an
+invalid resume value, or a "revise" with 0 revisions left, cannot be answered the way Gate 1 does
+(re-interrupt with `Gate1Request.error`). Proposed, mirroring Gate1Request exactly:
+
+```diff
+ class Gate2Request(StrictModel):
+     kind: Literal["gate2"] = "gate2"
+     assessment: NoveltyAssessment
+     design: ExperimentDesign
+     critic: CriticReport
+     revisions_left: int = Field(ge=0, le=MAX_REVISIONS)
++    # Set when the previous resume value was rejected (invalid value, or "revise" with
++    # revisions_left == 0). Field names and messages only, never submitted values.
++    error: str | None = Field(default=None, max_length=500)
+```
+
+With both items: CONTRACTS_VERSION 1.0.1 -> 1.0.2.
