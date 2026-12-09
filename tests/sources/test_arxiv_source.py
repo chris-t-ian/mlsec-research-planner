@@ -126,9 +126,9 @@ def two_stage(make_infra: Any, strict_body: str, relaxed_body: str, **kw: Any) -
 
 
 def test_relaxed_query_is_or_of_the_same_terms() -> None:
-    q = build_search_query("membership inference synthetic data", 2021, relaxed=True)
+    q = build_search_query("membership inference synthetic images", 2021, relaxed=True)
     assert q == (
-        "(all:membership OR all:inference OR all:synthetic OR all:data)"
+        "(all:membership OR all:inference OR all:synthetic OR all:images)"
         " AND submittedDate:[202101010000 TO 209912312359]"
     )
 
@@ -161,6 +161,46 @@ def test_single_term_and_failed_queries_are_not_relaxed(make_infra: Any) -> None
     c2, rec2 = client_for(make_infra, "busy", status=503)
     assert c2.search(req()).error is not None
     assert all(" OR " not in r.url.params["search_query"] for r in rec2.requests)
+
+
+def test_relaxed_query_omits_generic_words_but_strict_keeps_them() -> None:
+    query = "model extraction via side channels in transformer APIs"
+    relaxed = build_search_query(query, None, relaxed=True)
+    assert relaxed == ("all:extraction OR all:side OR all:channels OR all:transformer OR all:apis")
+    assert "all:model AND all:extraction AND all:via" in build_search_query(query, None)
+    for w in ("via", "model", "against", "using", "attack", "data", "approach", "study"):
+        assert build_search_query(f"{w} probing", None, relaxed=True) == "all:probing"
+
+
+def test_relaxed_request_failure_returns_the_strict_empty_result(make_infra: Any) -> None:
+    def respond(r: httpx.Request) -> httpx.Response:
+        if " OR " in r.url.params["search_query"]:
+            raise httpx.ReadTimeout("slow", request=r)
+        return httpx.Response(200, text=feed())
+
+    infra, rec = make_infra(respond)
+    c = ArxivClient(http_deps(infra, Source.ARXIV))
+    resp = c.search(req())
+    assert resp.error is None and resp.papers == []
+    assert any(" OR " in r.url.params["search_query"] for r in rec.requests)
+
+
+def test_demo_mode_with_only_the_strict_query_cached_is_empty_not_an_error(
+    make_infra: Any,
+) -> None:
+    def respond(r: httpx.Request) -> httpx.Response:
+        if " OR " in r.url.params["search_query"]:
+            return httpx.Response(503, text="busy")  # never cached
+        return httpx.Response(200, text=feed())
+
+    infra, rec = make_infra(respond)
+    c = ArxivClient(http_deps(infra, Source.ARXIV))
+    assert c.search(req()).error is None  # live: strict cached, relaxed failed
+    c.fetcher.demo_mode = True
+    n = len(rec.requests)
+    resp = c.search(req())
+    assert resp.error is None and resp.papers == []
+    assert len(rec.requests) == n  # demo mode: no request
 
 
 def test_relaxed_request_also_waits_three_seconds(make_infra: Any) -> None:
