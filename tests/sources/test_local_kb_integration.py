@@ -6,15 +6,17 @@ Integration test, deselected by default. Run it with:
 
 Needs the built index under paths.index_dir and the embedding model (downloaded on first use).
 Read-only: the index is opened with autosave=False. No LLM is constructed (patched to fail).
+Also runs 3 concurrent searches on one client (regression of the first e2e run).
 """
 
 from __future__ import annotations
 
 import re
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
-from mlsec_planner.contracts import SearchRequest
+from mlsec_planner.contracts import SearchRequest, SearchResponse
 from mlsec_planner.retrieval.strategies import RetrievalDeps
 
 EXPECTED = "arxiv:2508.21146"
@@ -44,8 +46,19 @@ def test_real_index_hybrid_search(monkeypatch: pytest.MonkeyPatch) -> None:
     client = LocalKBClient(LocalKBDeps(settings=settings, retrieval=RetrievalDeps(index=index)))
 
     resp = client.search(SearchRequest(query=QUERY, max_results=10))
+    _check(resp)
 
-    assert resp.error is None
+    # Regression (first e2e run): 3 workers share one client and search concurrently.
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        futures = [
+            pool.submit(client.search, SearchRequest(query=QUERY, max_results=10)) for _ in range(3)
+        ]
+        for fut in futures:
+            _check(fut.result(timeout=600))
+
+
+def _check(resp: SearchResponse) -> None:
+    assert resp.error is None, resp.error
     ids = [p.paper_id for p in resp.papers]
     assert EXPECTED in ids, ids
     assert all(re.fullmatch(r"arxiv:\d{4}\.\d{4,5}", i) for i in ids), ids

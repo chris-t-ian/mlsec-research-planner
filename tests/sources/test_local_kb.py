@@ -6,6 +6,8 @@ Ids are visibly fake (9999.xxxxx).
 from __future__ import annotations
 
 import logging
+import threading
+import time
 from collections.abc import Callable
 from typing import Any
 
@@ -293,3 +295,111 @@ def test_missing_retrieval_deps_is_a_tool_error() -> None:
 def test_shipped_settings_keep_topic_filter_off() -> None:
     assert BASE.sources.local_kb.topic_filter is False
     assert BASE.sources.local_kb.strategy == "hybrid"
+
+
+# --------------------------------------------------------------------------- concurrency
+
+
+class GuardedIndex(FakeIndex):
+    """Raises if two searches are inside the index at the same time (like the real index /
+    lazy model loading in the e2e failure)."""
+
+    def __init__(self, chunks: list[tuple[Chunk, str]]) -> None:
+        super().__init__(chunks)
+        self._guard = threading.Lock()
+        self.calls = 0
+
+    def _enter(self) -> None:
+        if not self._guard.acquire(blocking=False):
+            raise RuntimeError("index entered concurrently")
+        try:
+            self.calls += 1
+            time.sleep(0.03)  # widen the window
+        finally:
+            self._guard.release()
+
+    def dense_search(self, *args: Any, **kwargs: Any) -> list[ScoredChunk]:
+        self._enter()
+        return super().dense_search(*args, **kwargs)
+
+    def bm25_search(self, *args: Any, **kwargs: Any) -> list[ScoredChunk]:
+        self._enter()
+        return super().bm25_search(*args, **kwargs)
+
+
+def _run_threads(target: Callable[[], Any], n: int = 3) -> list[Any]:
+    barrier = threading.Barrier(n)
+    results: list[Any] = [None] * n
+
+    def worker(i: int) -> None:
+        barrier.wait()
+        try:
+            results[i] = target()
+        except Exception as exc:
+            results[i] = exc
+
+    threads = [threading.Thread(target=worker, args=(i,)) for i in range(n)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(timeout=10)
+    return results
+
+
+def test_guarded_index_detects_concurrent_use() -> None:
+    # Sanity check of the fake: without the client's lock, concurrent use is caught.
+    index = GuardedIndex(CORPUS)
+    results = _run_threads(lambda: index.dense_search("q", 5))
+    assert any(isinstance(r, RuntimeError) for r in results)
+
+
+def test_concurrent_searches_on_one_client_all_succeed() -> None:
+    c = client(GuardedIndex(CORPUS))
+    results = _run_threads(lambda: c.search(req()))
+    assert all(r.error is None and r.passages for r in results), results
+
+
+# --------------------------------------------------------------------------- warm-up, logging
+
+
+class CountingEmbedder:
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def embed_query(self, text: str) -> list[float]:
+        self.calls += 1
+        return [0.0]
+
+
+def test_models_and_index_load_in_the_constructor() -> None:
+    index = GuardedIndex(CORPUS)
+    index.embedder = CountingEmbedder()  # type: ignore[attr-defined]
+    c = client(index)
+    assert index.embedder.calls == 1  # type: ignore[attr-defined]
+    assert index.calls == 1  # BM25 store built by the warm-up search
+    assert index.dense_where == []  # warm-up never runs a dense search
+    c.search(req())
+    assert index.embedder.calls == 1  # type: ignore[attr-defined]
+
+
+def test_warm_up_failure_is_logged_and_reported_by_search(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    with caplog.at_level(logging.ERROR, logger=local_kb.__name__):
+        c = client(FakeIndex(CORPUS, fail=RuntimeError("model download failed")))
+    assert "warm-up failed" in caplog.text
+    resp = c.search(req())
+    assert resp.error is not None and resp.error.kind == "http"
+
+
+def test_search_failure_logs_traceback_but_message_stays_generic(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    c = client(FakeIndex(CORPUS))
+    c.deps.retrieval.index.fail = RuntimeError("internal detail /secret/path")  # type: ignore[union-attr]
+    with caplog.at_level(logging.ERROR, logger=local_kb.__name__):
+        resp = c.search(req())
+    assert resp.error is not None
+    assert resp.error.message == "local knowledge base search failed"
+    rec = next(r for r in caplog.records if "search failed" in r.getMessage())
+    assert rec.exc_info is not None and "internal detail" in str(rec.exc_info[1])
