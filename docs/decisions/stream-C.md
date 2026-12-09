@@ -55,3 +55,19 @@ pass today. `tests/contracts/test_experiment_configs.py` covers the schemas; unt
   feature_ids [1, 2] are marked as placeholders for Chris in the file header. Both are
   schema examples, not runnable.
 - Reason: spec requires one example per template with 5 seeds; no thresholds changed.
+
+### C4: Seed failure details go to runs/<id>/run.log only
+- Date: 2026-12-09
+- Question: where do exception text and traceback of a failed seed go (Chris decision)?
+- Options: (1) log everything via the module logger (reaches stderr through the root handler);
+  (2) filter on the root handler (config.py, not ours); (3) dedicated non-propagating logger.
+- Choice: (3). `runner.run` attaches one FileHandler for `runs/<id>/run.log` to
+  `mlsec_planner.experiments` (progress lines) and to `mlsec_planner.experiments.run_log`
+  (propagate=False; exception text and traceback). The handler is removed and closed in
+  `finally`. stderr shows `error: Seed N failed: <Type>. Details in <path>/run.log`; the
+  module logger record on stderr carries only seed and exception type. config.py untouched.
+- Trade-off (earlier fix d0df42e): exception text no longer appears on stderr or in
+  metrics.json; the "Chris-owned: <what>" message of the MIA stub is therefore only in run.log,
+  stderr shows `NotImplementedError`. One test assertion moved from caplog to run.log
+  (`"boom" in caplog.text` -> `"boom"` in run.log) because details no longer propagate.
+- Run dir now: config.yaml, metrics.json, seed, git_hash, run.log.

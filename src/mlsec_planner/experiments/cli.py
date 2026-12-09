@@ -9,7 +9,7 @@ from pathlib import Path
 
 from mlsec_planner.config import PROJECT_ROOT
 from mlsec_planner.experiments.loader import ExperimentConfigError, load_config
-from mlsec_planner.experiments.runner import RunnerDeps, RunnerError, run
+from mlsec_planner.experiments.runner import RunnerDeps, RunnerError, SeedFailedError, run
 
 RUNS_DIR = PROJECT_ROOT / "runs"
 logger = logging.getLogger(__name__)
@@ -32,6 +32,10 @@ def main(
     try:
         config = load_config(args.config)
         run(config, (runs_dir or RUNS_DIR) / config.experiment_id, deps)
+    except SeedFailedError as exc:
+        where = f" Details in {exc.log_path}" if exc.log_path else ""
+        sys.stderr.write(f"error: Seed {exc.seed} failed: {exc.cause}.{where}\n")
+        return 1
     except (ExperimentConfigError, RunnerError) as exc:
         sys.stderr.write(f"error: {exc}\n")
         return 1

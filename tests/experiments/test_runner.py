@@ -34,7 +34,7 @@ def _fake(config: object, seed: int) -> dict[str, float]:
 DEPS = RunnerDeps(templates={"mia_gen_lra": _fake})
 
 
-def test_cli_writes_four_files(tmp_path: Path) -> None:
+def test_cli_writes_run_files(tmp_path: Path) -> None:
     code = main(["--config", str(CPU)], deps=DEPS, runs_dir=tmp_path)
     assert code == 0
     out = tmp_path / "mia-tvae-cpu"
@@ -42,6 +42,7 @@ def test_cli_writes_four_files(tmp_path: Path) -> None:
         "config.yaml",
         "git_hash",
         "metrics.json",
+        "run.log",
         "seed",
     ]
     metrics = json.loads((out / "metrics.json").read_text())
@@ -74,7 +75,7 @@ def test_cli_existing_dir_is_friendly(tmp_path: Path, capsys: pytest.CaptureFixt
 
 
 def test_seed_failure_writes_partial_and_reraises(
-    tmp_path: Path, caplog: pytest.LogCaptureFixture
+    tmp_path: Path,
 ) -> None:
     def flaky(config: object, seed: int) -> dict[str, float]:
         if seed == 2:
@@ -89,7 +90,7 @@ def test_seed_failure_writes_partial_and_reraises(
     assert list(metrics["metrics"]) == ["0", "1"]
     assert metrics["error"] == "seed 2: RuntimeError"
     assert "boom" not in json.dumps(metrics) and "boom" not in str(ei.value)
-    assert "boom" in caplog.text  # details stay server side (logging)
+    assert "boom" in (tmp_path / "r" / "run.log").read_text()  # details only in run.log
     assert not list((tmp_path / "r").glob("*.tmp"))
 
 
@@ -165,3 +166,54 @@ def test_run_py_entry_missing_config(tmp_path: Path, capsys: pytest.CaptureFixtu
     assert ei.value.code == 1
     err = capsys.readouterr().err
     assert "error:" in err and "Traceback" not in err
+
+
+@pytest.fixture
+def real_logging():
+    import logging
+
+    root = logging.getLogger()
+    level, handlers = root.level, list(root.handlers)
+    yield
+    root.setLevel(level)
+    root.handlers[:] = handlers
+
+
+def _failing(config: object, seed: int) -> dict[str, float]:
+    if seed == 2:
+        raise RuntimeError("secret-value-123")
+    return {"auc": 0.6}
+
+
+def test_seed_failure_stderr_friendly_details_in_run_log(
+    tmp_path: Path, capfd: pytest.CaptureFixture[str], real_logging: None
+) -> None:
+    import logging
+
+    config_mod.configure_logging("INFO")
+    root = logging.getLogger()
+    # pytest's capture handlers sit on root; add a stderr handler like basicConfig would.
+    stream = logging.StreamHandler(sys.stderr)
+    root.addHandler(stream)
+    try:
+        deps = RunnerDeps(templates={"mia_gen_lra": _failing})
+        assert main(["--config", str(CPU)], deps=deps, runs_dir=tmp_path) == 1
+    finally:
+        root.removeHandler(stream)
+    err = capfd.readouterr().err
+    log_path = tmp_path / load_config(CPU).experiment_id / "run.log"
+    assert "Seed 2" in err and "RuntimeError" in err and str(log_path) in err
+    assert "secret-value-123" not in err and "Traceback" not in err
+    text = log_path.read_text()
+    assert "secret-value-123" in text and "Traceback" in text
+
+
+def test_no_handler_left_after_run(tmp_path: Path) -> None:
+    import logging
+
+    names = ["mlsec_planner.experiments", runner_mod.detail_logger.name, ""]
+    before = [len(logging.getLogger(n).handlers) for n in names]
+    run(f.mia_config(), tmp_path / "ok", RunnerDeps(templates={"mia_gen_lra": _fake}))
+    with pytest.raises(SeedFailedError):
+        run(f.mia_config(), tmp_path / "bad", RunnerDeps(templates={"mia_gen_lra": _failing}))
+    assert [len(logging.getLogger(n).handlers) for n in names] == before
