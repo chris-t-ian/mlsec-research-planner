@@ -161,3 +161,4 @@
 - Review stream-a 5176ae9..5aad85c: FIX FIRST. report_markdown.py:23 _SPECIAL lacks * _ ~ & ->
   quotes not rendered verbatim. Lows: nodes.py:400 new-paper count by len diff (fails safe);
   FailureCollector keeps all llm_client warnings (300 chars, redacted).
+- Delegated stream-a: quote escaping + saturation count + parse-retry policy (specs/2026-12-09-stream-a-quote-escaping-parse-retry.md).
