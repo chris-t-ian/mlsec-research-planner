@@ -384,8 +384,9 @@ def _without_excluded(resp: SearchResponse, exclude: set[str]) -> SearchResponse
 def merge_node(state: PlannerState, deps: MergeDeps) -> StateUpdate:
     """Merge the findings of the current pivot (all rounds) with tools.sources.dedupe.
 
-    Everything retrieved, before any cut for the judge. Sources: ok = any successful
-    search; failed = any error (both may hold; decision log D12). Returns
+    Everything retrieved, before any cut for the judge. Sources: failed = at least one
+    search of that source failed in this pivot; ok = searched successfully and never failed
+    (the two lists are disjoint; decision log D20, replaces D12). Returns
     {"literature": MergedLiterature, "lit_round": rounds completed for this pivot};
     `saturated` uses planner.saturation_min_new_papers.
     """
@@ -398,8 +399,10 @@ def merge_node(state: PlannerState, deps: MergeDeps) -> StateUpdate:
     before, _ = dedupe([f for f in current if f.round < last])
     new_last = len(papers) - len(before)
     order = {s: i for i, s in enumerate(Source)}
-    sources_ok = sorted({s for f in current for s in f.sources_ok}, key=order.__getitem__)
     failed = sorted({e.source for f in current for e in f.errors}, key=order.__getitem__)
+    sources_ok = sorted(
+        {s for f in current for s in f.sources_ok} - set(failed), key=order.__getitem__
+    )
     literature = MergedLiterature(
         pivot=pivot,
         rounds=len(rounds),
