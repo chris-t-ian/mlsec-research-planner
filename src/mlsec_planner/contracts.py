@@ -782,13 +782,13 @@ class Gate2Request(StrictModel):
     revisions_left == 0, or a resume value that fails Gate2Decision validation. Field names
     and messages only, never submitted values (same rule as Gate1Request.error).
     """
+
     kind: Literal["gate2"] = "gate2"
     assessment: NoveltyAssessment
     design: ExperimentDesign
     critic: CriticReport
     revisions_left: int = Field(ge=0, le=MAX_REVISIONS)
     error: str | None = Field(default=None, max_length=500)
-
 
 
 # ---------------------------------------------------------------------------
