@@ -56,7 +56,7 @@ with jitter) and a typed error.
 - arXiv: at most 1 request every 3 seconds.
 - Semantic Scholar: no API key (unauthenticated shared pool). One global rate limiter (about
   1 request/s), never more than 3 concurrent requests, backoff on 429, persistent response cache.
-  Optional `S2_API_KEY` env var is used if set.
+  Optional `SEMANTIC_SCHOLAR_API_KEY` env var is used if set.
 - OpenAlex: same wrapper pattern; access terms not yet verified.
 - Demo mode serves cached responses only and must work fully offline.
 
