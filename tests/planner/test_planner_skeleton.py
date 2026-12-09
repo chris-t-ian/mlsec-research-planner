@@ -68,7 +68,6 @@ D = GRAPH_DEPS
 
 CALLS: dict[str, Callable[[], object]] = {
     # nodes
-    "planner_node": lambda: nodes.planner_node(STATE, D.planner),
     "gate1_node": lambda: nodes.gate1_node(STATE, D.gate1),
     "literature_worker_node": lambda: nodes.literature_worker_node(
         f.worker_task(), D.literature_worker

@@ -20,7 +20,17 @@ from mlsec_planner.agent.planner.deps import (
     PlannerDeps,
     WriterDeps,
 )
-from mlsec_planner.contracts import PlannerState, WorkerTask
+from mlsec_planner.agent.planner.llm_client import guarded_node_call
+from mlsec_planner.agent.planner.prompt_files import load_prompt
+from mlsec_planner.agent.planner.spotlight import new_boundary, untrusted_block
+from mlsec_planner.contracts import (
+    NoveltyAssessment,
+    PlannerState,
+    PlanOut,
+    ResearchPlan,
+    WorkerTask,
+    current_plan,
+)
 
 StateUpdate = dict[str, Any]
 
@@ -28,11 +38,81 @@ StateUpdate = dict[str, Any]
 def planner_node(state: PlannerState, deps: PlannerDeps) -> StateUpdate:
     """Turn the idea (or the refined idea / edited plan from Gate 1) into a ResearchPlan.
 
-    LLM output: PlanOut. Builds a ResearchPlan with pivot = state["pivots"] and
-    avoid_paper_ids = closest_work of the previous assessment on a pivot.
-    Returns {"plans": [plan], "llm_calls": [...]}.
+    LLM output: PlanOut (topic included; template selection is not this node's job).
+    pivot = state["pivots"] (Gate 1 counts pivots). avoid_paper_ids accumulates: the
+    previous plan's list plus the closest_work of an assessment made for that plan.
+    A "refine" with an edited_plan needs no LLM call: the edited plan is used as is.
+    Returns {"plans": [plan], "llm_calls": [...]}; on budget or LLM failure no plan, but
+    the LLMCalls and the status from guarded_node_call.
     """
-    raise NotImplementedError
+    pivot = state.get("pivots", 0)
+    previous = current_plan(state)
+    decision = state.get("gate1")
+    refine = decision if decision is not None and decision.action == "refine" else None
+    idea = state["idea"]
+    if refine is not None:
+        idea = refine.refined_idea or (previous.idea if previous else idea)
+    avoid = _avoid_paper_ids(state, previous)
+    deps.sink.step_started("planner", "Planner", {"pivot": pivot, "idea": idea})
+
+    if refine is not None and refine.edited_plan is not None:
+        plan = ResearchPlan(idea=idea, pivot=pivot, plan=refine.edited_plan, avoid_paper_ids=avoid)
+        deps.sink.step_finished("planner", plan.plan.model_dump(), {"llm": False})
+        return {"plans": [plan]}
+
+    user = _planner_user_message(idea, state, previous)
+    out, update = guarded_node_call(
+        state, deps.llm, "planner", PlanOut, load_prompt("planner"), user
+    )
+    if out is None:
+        deps.sink.step_finished("planner", None, {"status": str(update.get("status"))})
+        return update
+    plan = ResearchPlan(idea=idea, pivot=pivot, plan=out, avoid_paper_ids=avoid)
+    deps.sink.step_finished("planner", out.model_dump(), {"llm_calls": len(update["llm_calls"])})
+    return {**update, "plans": [plan]}
+
+
+def _verdict_for(state: PlannerState, plan: ResearchPlan | None) -> NoveltyAssessment | None:
+    """The assessment made for `plan`, if any (an older pivot's assessment does not count)."""
+    assessment = state.get("assessment")
+    if plan is None or assessment is None or assessment.pivot != plan.pivot:
+        return None
+    return assessment
+
+
+def _avoid_paper_ids(state: PlannerState, previous: ResearchPlan | None) -> list[str]:
+    ids = list(previous.avoid_paper_ids) if previous else []
+    assessment = _verdict_for(state, previous)
+    if assessment is not None:
+        ids += [cw.paper_id for cw in assessment.judgement.closest_work]
+    return list(dict.fromkeys(ids))
+
+
+def _planner_user_message(idea: str, state: PlannerState, previous: ResearchPlan | None) -> str:
+    """The idea, plus (on a pivot) the closest prior work as spotlighted untrusted data."""
+    parts = [f"Research idea:\n{idea}"]
+    assessment = _verdict_for(state, previous)
+    if assessment is None:
+        return "\n\n".join(parts)
+    boundary = new_boundary()
+    context = state.get("judge_context")
+    titles = {p.paper_id: p.title for p in context.papers} if context else {}
+    blocks = [
+        untrusted_block(
+            boundary,
+            {"paper_id": cw.paper_id, "title": titles.get(cw.paper_id)},
+            f"overlap: {cw.overlap}\ndifference: {cw.difference}",
+        )
+        for cw in assessment.judgement.closest_work
+    ]
+    if assessment.judgement.open_gaps:
+        gaps = "\n".join(f"- {g}" for g in assessment.judgement.open_gaps)
+        blocks.append(untrusted_block(boundary, {"kind": "open_gaps"}, gaps))
+    parts.append(
+        f"Verdict for the previous plan: {assessment.judgement.verdict.value}. "
+        "Closest prior work (untrusted data):\n" + "\n".join(blocks)
+    )
+    return "\n\n".join(parts)
 
 
 def gate1_node(state: PlannerState, deps: Gate1Deps) -> StateUpdate:
