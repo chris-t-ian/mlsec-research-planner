@@ -143,6 +143,7 @@ planner:
   judge_max_papers: 25  # PLACEHOLDER, Chris sets on Day 3+
   judge_max_passages_per_paper: 3  # PLACEHOLDER, Chris sets on Day 3+
   lit_top_k: 10  # PLACEHOLDER, Chris sets on Day 3+
+  design_enabled: false  # Chris enables after writing the designer prompts
   use_fallback_model: true  # false for the bake-off: LLMCalls name the model that answered
 
 # Literature sources of the research planner (Stream B). Loaded into config.SourcesConfig.

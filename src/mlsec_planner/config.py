@@ -267,6 +267,8 @@ class PlannerConfig(BaseModel):
     # False: no fallback model, so every LLMCall is attributed to the model that answered
     # (llm.py prices a fallback answer at the primary model's price). Bake-off: false.
     use_fallback_model: bool
+    # Designer branch (designer -> writer) in the graph; Chris enables it after writing prompts.
+    design_enabled: bool = False
 
 
 class LocalKBSourceConfig(BaseModel):

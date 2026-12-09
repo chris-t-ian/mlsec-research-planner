@@ -32,6 +32,7 @@ from mlsec_planner.agent.planner.deps import (
     PlannerDeps,
     WriterDeps,
 )
+from mlsec_planner.agent.planner.designer_config import config_out_model, finalize_config
 from mlsec_planner.agent.planner.llm_client import (
     BudgetExceeded,
     GuardedLLMCallError,
@@ -43,6 +44,7 @@ from mlsec_planner.agent.planner.llm_client import (
     worst_case_cost,
 )
 from mlsec_planner.agent.planner.messages import (
+    designer_prompt,
     judge_prompt,
     judge_retry_message,
     worker_prompt,
@@ -61,6 +63,9 @@ from mlsec_planner.contracts import (
     MAX_PIVOTS,
     MAX_WORKERS,
     Confidence,
+    DesignOut,
+    ExperimentConfig,
+    ExperimentDesign,
     Gate1Decision,
     Gate1Request,
     JudgeContext,
@@ -85,7 +90,9 @@ from mlsec_planner.contracts import (
     current_plan,
     quote_matches,
     spent_usd,
+    template_for,
 )
+from mlsec_planner.experiments.estimate import compute_estimate
 from mlsec_planner.tools.sources.base import SourceClient
 from mlsec_planner.tools.sources.dedupe import dedupe
 from mlsec_planner.tools.sources.ids import normalize_paper_id
@@ -630,9 +637,72 @@ def designer_node(state: PlannerState, deps: DesignerDeps) -> StateUpdate:
     against TEMPLATES[template].llm_json_schema(). The estimate comes from
     experiments.compute_estimate. On revision, uses the critic report and Gate 2 feedback.
 
-    Returns {"design": ExperimentDesign, "llm_calls": [...]}.
+    Both calls are guarded. The config schema is designer_config.config_out_model: a
+    validation failure is a parse failure, retried once with the error named (llm.py) and
+    then status FAILED. FIXED_FIELDS are set by code. No template: prose-only, config None.
+    No estimate without deps.estimate_coefficients.
+
+    Returns {"design": ExperimentDesign, "llm_calls": [...]} (+ "status" on a stop, then no
+    "design").
     """
-    raise NotImplementedError
+    plan = current_plan(state)
+    assessment = assessment_for(state, plan)
+    if plan is None or assessment is None:  # routing never sends a run without them here
+        raise RuntimeError("designer_node needs a plan and an assessment")
+    revision = state.get("revisions", 0)
+    template = template_for(plan.plan.topic)
+    deps.sink.step_started("designer", "Experiment designer", {"template": template})
+    extra: dict[str, Any] = {}
+    if revision > 0:
+        extra = {"critic": state.get("critic"), "gate2": state.get("gate2")}
+
+    def stop(calls: list[LLMCall], status: RunStatus) -> StateUpdate:
+        deps.sink.step_finished("designer", None, {"status": str(status)})
+        return {"llm_calls": calls, "status": status}
+
+    system, user = designer_prompt(deps.prompts, plan, assessment, template=template, **extra)
+    prose, update = guarded_node_call(state, deps.llm, "designer", DesignOut, system, user)
+    calls: list[LLMCall] = list(update["llm_calls"])
+    if prose is None:
+        return stop(calls, update["status"])
+
+    config: ExperimentConfig | None = None
+    if template is not None:
+        system, user = designer_prompt(
+            deps.prompts, plan, assessment, template=template, design=prose, **extra
+        )
+        schema = config_out_model(template)
+        mid_state = {**state, "llm_calls": [*state.get("llm_calls", []), *calls]}
+        out, update2 = guarded_node_call(
+            mid_state,  # type: ignore[arg-type]
+            deps.llm,
+            "designer",
+            schema,
+            system,
+            user,
+        )
+        calls += update2["llm_calls"]
+        if out is None:
+            return stop(calls, update2["status"])
+        config = finalize_config(template, out)
+
+    estimate = None
+    if config is not None and deps.estimate_coefficients is not None:
+        estimate = compute_estimate(config, deps.estimate_coefficients)
+    design = ExperimentDesign(
+        revision=revision,
+        topic=plan.plan.topic,
+        template=template,
+        design=prose,
+        config=config,
+        estimate=estimate,
+    )
+    deps.sink.step_finished(
+        "designer",
+        {"template": template, "has_config": config is not None},
+        {"revision": revision, "estimate": estimate is not None},
+    )
+    return {"design": design, "llm_calls": calls}
 
 
 def critic_node(state: PlannerState, deps: CriticDeps) -> StateUpdate:
@@ -687,7 +757,7 @@ def writer_node(state: PlannerState, deps: WriterDeps) -> StateUpdate:
     return {"report": report, "status": status}
 
 
-GuardedPhase = Literal["literature", "judge"]
+GuardedPhase = Literal["literature", "judge", "design"]
 
 
 def budget_guard(state: PlannerState, deps: BudgetGuardDeps, *, phase: GuardedPhase) -> StateUpdate:
@@ -746,6 +816,8 @@ def phase_estimate_usd(state: PlannerState, deps: BudgetGuardDeps, phase: Guarde
             step = worst_case_cost(messages_prompt_tokens(w, messages), w.max_tokens, w.price)
             total += deps.settings.planner.worker_max_tool_calls * step
         return total
+    if phase == "design":
+        return _design_estimate_usd(state, deps, plan)
     context = state.get("judge_context")
     if context is None:
         return 0.0
@@ -753,3 +825,26 @@ def phase_estimate_usd(state: PlannerState, deps: BudgetGuardDeps, phase: Guarde
     system, user = judge_prompt(deps.prompts, plan, context)
     tokens = structured_prompt_tokens(j, NoveltyOut, system, user)
     return (1 + MAX_JUDGE_RETRIES) * worst_case_cost(tokens, j.max_tokens, j.price)
+
+
+def _design_estimate_usd(state: PlannerState, deps: BudgetGuardDeps, plan: ResearchPlan) -> float:
+    """design: the prose call and (with a template) the config call, each at the worst-case
+    cost of the real prompt, two attempts each (llm.py's one parse retry). The config call's
+    prompt also carries the prose, bounded by the output cap."""
+    d = deps.designer_llm
+    assessment = assessment_for(state, plan)
+    if d is None or assessment is None:
+        return 0.0
+    template = template_for(plan.plan.topic)
+    extra: dict[str, Any] = {}
+    if state.get("revisions", 0) > 0:
+        extra = {"critic": state.get("critic"), "gate2": state.get("gate2")}
+    system, user = designer_prompt(deps.prompts, plan, assessment, template=template, **extra)
+    total = 2 * worst_case_cost(
+        structured_prompt_tokens(d, DesignOut, system, user), d.max_tokens, d.price
+    )
+    if template is not None:
+        schema = config_out_model(template)
+        tokens = structured_prompt_tokens(d, schema, system, user) + d.max_tokens
+        total += 2 * worst_case_cost(tokens, d.max_tokens, d.price)
+    return total

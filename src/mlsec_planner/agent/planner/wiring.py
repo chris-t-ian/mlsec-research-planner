@@ -116,11 +116,13 @@ def build_graph_deps(
             merge=MergeDeps(settings, sink),
             judge_context=JudgeContextDeps(settings, sink, scorer),
             judge=JudgeDeps(settings, judge_llm, sink),
-            designer=DesignerDeps(settings, planner_llm, sink),  # not wired this session
+            designer=DesignerDeps(settings, planner_llm, sink),  # used when planner.design_enabled
             critic=CriticDeps(settings, judge_llm, sink),  # not wired this session
             gate2=Gate2Deps(sink),
             writer=WriterDeps(settings, sink),
-            budget_guard=BudgetGuardDeps(settings, sink, worker_llm, judge_llm),
+            budget_guard=BudgetGuardDeps(
+                settings, sink, worker_llm, judge_llm, designer_llm=planner_llm
+            ),
             checkpointer=make_checkpointer(checkpoint_path),
         )
     except BaseException:

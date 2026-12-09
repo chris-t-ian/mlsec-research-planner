@@ -11,7 +11,15 @@ from collections.abc import Sequence
 
 from mlsec_planner.agent.planner.prompt_files import PromptFiles
 from mlsec_planner.agent.planner.spotlight import new_boundary, untrusted_block
-from mlsec_planner.contracts import JudgeContext, ResearchPlan, SubQuestion
+from mlsec_planner.contracts import (
+    CriticReport,
+    DesignOut,
+    Gate2Decision,
+    JudgeContext,
+    NoveltyAssessment,
+    ResearchPlan,
+    SubQuestion,
+)
 
 
 def judge_prompt(
@@ -57,3 +65,49 @@ def worker_prompt(prompts: PromptFiles, sub_question: SubQuestion) -> tuple[str,
     queries = "\n".join(f"- {q}" for q in sub_question.search_queries)
     user = prompts.render("worker_user", question=sub_question.question, search_queries=queries)
     return prompts.load("worker"), user
+
+
+def designer_prompt(
+    prompts: PromptFiles,
+    plan: ResearchPlan,
+    assessment: NoveltyAssessment,
+    *,
+    template: str | None,
+    critic: CriticReport | None = None,
+    gate2: Gate2Decision | None = None,
+    design: DesignOut | None = None,
+) -> tuple[str, str]:
+    """(system, user) of the experiment designer, for the prose call (design None) and the
+    config call (design = the prose just produced). The assessment (quotes, overlaps, gaps)
+    derives from retrieved text and the critic/Gate 2 input from LLM output or the user, so
+    all of it is spotlighted data; only the labels in designer_user.md are instructions."""
+    boundary = new_boundary()
+    j = assessment.judgement
+
+    def block(kind: str, text: str) -> str:
+        return untrusted_block(boundary, {"kind": kind}, text) if text.strip() else "none"
+
+    closest = "\n".join(
+        f"{c.paper_id}\noverlap: {c.overlap}\ndifference: {c.difference}\n"
+        + "\n".join(f'quote ({q.passage_id}): "{q.quote}"' for q in c.quotes)
+        for c in j.closest_work
+    )
+    revision = "\n".join(
+        [
+            f"critic {f.severity} [{f.check}]: {f.message}"
+            for f in (critic.findings if critic else [])
+        ]
+        + ([f"user feedback: {gate2.feedback}"] if gate2 and gate2.feedback else [])
+    )
+    user = prompts.render(
+        "designer_user",
+        idea=plan.idea,
+        topic=str(plan.plan.topic or "none"),
+        template=template or "none (prose-only design)",
+        verdict=assessment.label,
+        open_gaps=block("open_gaps", "\n".join(j.open_gaps)),
+        closest_work=block("closest_work", closest),
+        revision_input=block("revision_input", revision),
+        design=block("design", design.model_dump_json(indent=1)) if design else "none yet",
+    )
+    return prompts.load("designer"), user
