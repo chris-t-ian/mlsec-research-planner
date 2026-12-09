@@ -20,7 +20,7 @@ import re
 from typing import ClassVar
 from xml.etree import ElementTree as ET
 
-from mlsec_planner.contracts import SearchRequest, Source
+from mlsec_planner.contracts import SearchRequest, SearchResponse, Source
 from mlsec_planner.tools.sources._common import HttpRequest, HttpSourceClient, ParseError, Record
 from mlsec_planner.tools.sources._http import ErrorKind
 from mlsec_planner.tools.sources.ids import arxiv_paper_id, doi_paper_id
@@ -36,14 +36,20 @@ _DROP = frozenset(
 _TERM = re.compile(r"[A-Za-z0-9][A-Za-z0-9\-]*")
 
 
-def build_search_query(query: str, year_from: int | None) -> str:
-    """`all:t1 AND all:t2 ...` from the words of `query` (no quotes, brackets, field prefixes
-    or boolean operators survive), plus a submittedDate range for `year_from`."""
+def query_terms(query: str) -> list[str]:
+    """Distinct lower-case search words of `query` (syntax words dropped), at most MAX_TERMS."""
     terms = [t for t in _TERM.findall(query) if t.lower() not in _DROP]
-    terms = list(dict.fromkeys(t.lower() for t in terms))[:MAX_TERMS]
+    return list(dict.fromkeys(t.lower() for t in terms))[:MAX_TERMS]
+
+
+def build_search_query(query: str, year_from: int | None, relaxed: bool = False) -> str:
+    """`all:t1 AND all:t2 ...` from the words of `query` (no quotes, brackets, field prefixes
+    or boolean operators survive), plus a submittedDate range for `year_from`.
+    `relaxed=True` joins the terms with OR instead (the zero-result retry, see ArxivClient)."""
+    terms = query_terms(query)
     if not terms:
         raise ValueError("query has no searchable words")
-    q = " AND ".join(f"all:{t}" for t in terms)
+    q = (" OR " if relaxed else " AND ").join(f"all:{t}" for t in terms)
     if year_from is not None:
         q = f"({q}) AND submittedDate:[{year_from}01010000 TO 209912312359]"
     return q
@@ -106,9 +112,24 @@ class ArxivClient(HttpSourceClient):
             return "parse", str(exc)
         return None
 
+    def search(self, req: SearchRequest) -> SearchResponse:
+        """Strict AND query first; if it finds nothing, exactly one relaxed (OR) query, still
+        sorted by relevance, so papers matching most terms rank first. Deterministic; each
+        request passes the shared 3 s limiter. Errors and single-term queries are not retried."""
+        resp = self._run(req, self.request)
+        if resp.error is None and not resp.papers and len(query_terms(req.query)) > 1:
+            return self._run(req, self.relaxed_request)
+        return resp
+
     def request(self, req: SearchRequest) -> HttpRequest:
+        return self._request(req, relaxed=False)
+
+    def relaxed_request(self, req: SearchRequest) -> HttpRequest:
+        return self._request(req, relaxed=True)
+
+    def _request(self, req: SearchRequest, *, relaxed: bool) -> HttpRequest:
         params: dict[str, str | int] = {
-            "search_query": build_search_query(req.query, req.year_from),
+            "search_query": build_search_query(req.query, req.year_from, relaxed),
             "start": 0,
             "max_results": req.max_results,
             "sortBy": "relevance",
