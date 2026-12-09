@@ -6,23 +6,24 @@ ResponseCache, and a typed ToolError instead of an exception.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, ClassVar
+from typing import ClassVar
 
 import httpx
 
 from mlsec_planner.config import Settings
 from mlsec_planner.contracts import SearchRequest, SearchResponse, Source
 from mlsec_planner.tools.sources.cache import ResponseCache
+from mlsec_planner.tools.sources.local_kb import LocalKBClient, LocalKBDeps
 from mlsec_planner.tools.sources.rate_limit import RateLimiter
 
-if TYPE_CHECKING:
-    from mlsec_planner.retrieval.strategies import RetrievalDeps
-
-
-@dataclass
-class LocalKBDeps:
-    settings: Settings
-    retrieval: RetrievalDeps
+__all__ = [
+    "ArxivClient",
+    "HttpSourceDeps",
+    "LocalKBClient",
+    "LocalKBDeps",
+    "OpenAlexClient",
+    "SemanticScholarClient",
+]
 
 
 @dataclass
@@ -35,20 +36,6 @@ class HttpSourceDeps:
     cache: ResponseCache
     api_key: str | None = None
     demo_mode: bool = False  # serve from cache only, never touch the network
-
-
-class LocalKBClient:
-    """Hybrid search over the local Chroma + BM25 index. Honours `req.topic` only if the
-    topic filter is enabled, with fallback to unfiltered search when results < k.
-    """
-
-    name: ClassVar[Source] = Source.LOCAL_KB
-
-    def __init__(self, deps: LocalKBDeps) -> None:
-        self.deps = deps
-
-    def search(self, req: SearchRequest) -> SearchResponse:
-        raise NotImplementedError
 
 
 class ArxivClient:

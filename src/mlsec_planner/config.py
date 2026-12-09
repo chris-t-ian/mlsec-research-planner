@@ -266,6 +266,23 @@ class PlannerConfig(BaseModel):
     lit_top_k: int = Field(ge=1, le=25)
 
 
+class LocalKBSourceConfig(BaseModel):
+    """Local knowledge base as a literature source (tools.sources.LocalKBClient)."""
+
+    # Strategy from config/strategies.yaml. Must have no LLM stages (query_translation none,
+    # use_filters false); LocalKBClient refuses others, so the source never makes a paid call.
+    strategy: str = Field(default="hybrid", pattern=r"^[a-z0-9_]+$")
+    # Honour SearchRequest.topic as an index filter. When on and the filtered search returns
+    # fewer than max_results chunks, the search is repeated without the topic filter.
+    topic_filter: bool = False
+
+
+class SourcesConfig(BaseModel):
+    """Literature sources of the research planner (Stream B, tools/sources/)."""
+
+    local_kb: LocalKBSourceConfig = LocalKBSourceConfig()
+
+
 class Settings(BaseSettings):
     """Merged settings. Priority: init kwargs > environment > .env > settings.yaml."""
 
@@ -301,6 +318,7 @@ class Settings(BaseSettings):
     security: SecurityConfig = SecurityConfig()
     logging: LoggingConfig = LoggingConfig()
     planner: PlannerConfig
+    sources: SourcesConfig = SourcesConfig()
 
     @classmethod
     def settings_customise_sources(
