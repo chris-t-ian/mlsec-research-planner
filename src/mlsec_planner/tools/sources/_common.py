@@ -120,6 +120,16 @@ class HttpRequest:
     headers: Mapping[str, str]
 
 
+class PrecheckError(Exception):
+    """Raised by `request` when a precondition `precheck` should have caught does not hold;
+    `search` turns it into the same ToolError as a failed precheck."""
+
+    def __init__(self, kind: ErrorKind, message: str) -> None:
+        super().__init__(message)
+        self.kind = kind
+        self.message = message
+
+
 class HttpSourceClient(ABC):
     """Base of the HTTP sources. Subclasses build the request and parse the body.
 
@@ -180,6 +190,8 @@ class HttpSourceClient(ABC):
                 passages=passages,
                 from_cache=fetched.from_cache,
             )
+        except PrecheckError as exc:
+            return self._fail(req, exc.kind, exc.message, retryable=False)
         except ParseError as exc:
             logger.warning("%s: unexpected response: %s", self.name.value, exc)
             return self._fail(
@@ -195,6 +207,7 @@ __all__ = [
     "HttpSourceClient",
     "HttpSourceDeps",
     "ParseError",
+    "PrecheckError",
     "Record",
     "build",
     "clean",

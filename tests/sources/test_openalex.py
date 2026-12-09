@@ -96,6 +96,22 @@ def test_empty_key_counts_as_missing(make_infra: Any) -> None:
     assert rec.requests == []
 
 
+def test_missing_key_without_precheck_is_the_same_tool_error(
+    make_infra: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """request() has its own explicit check (no assert, which `python -O` strips)."""
+    c, rec = client_for(make_infra, lambda r: json_response(page(work())), key=None)
+    monkeypatch.setattr(OpenAlexClient, "precheck", lambda self, req: None)
+    resp = c.search(req())
+    assert resp.error is not None
+    assert (resp.error.kind, resp.error.retryable, resp.error.message) == (
+        "http",
+        False,
+        MISSING_KEY,
+    )
+    assert rec.requests == []
+
+
 def test_request_carries_key_and_params(make_infra: Any, tmp_path: Any) -> None:
     c, rec = client_for(make_infra, lambda r: json_response(page()))
     c.search(req(max_results=5, year_from=2021))

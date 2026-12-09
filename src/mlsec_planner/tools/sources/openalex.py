@@ -24,7 +24,13 @@ import re
 from typing import Any, ClassVar
 
 from mlsec_planner.contracts import SearchRequest, Source
-from mlsec_planner.tools.sources._common import HttpRequest, HttpSourceClient, ParseError, Record
+from mlsec_planner.tools.sources._common import (
+    HttpRequest,
+    HttpSourceClient,
+    ParseError,
+    PrecheckError,
+    Record,
+)
 from mlsec_planner.tools.sources._http import ErrorKind, Fetched
 from mlsec_planner.tools.sources.ids import arxiv_paper_id, doi_paper_id
 
@@ -136,11 +142,13 @@ class OpenAlexClient(HttpSourceClient):
         return None if self.deps.api_key else ("http", MISSING_KEY)
 
     def request(self, req: SearchRequest) -> HttpRequest:
-        assert self.deps.api_key  # precheck
+        api_key = self.deps.api_key
+        if not api_key:  # normally caught by precheck; no assert (stripped under -O)
+            raise PrecheckError("http", MISSING_KEY)
         params: dict[str, str | int] = {
             "search": req.query,
             "per_page": req.max_results,
-            "api_key": self.deps.api_key,
+            "api_key": api_key,
         }
         if req.year_from is not None:
             params["filter"] = f"from_publication_date:{req.year_from}-01-01"
