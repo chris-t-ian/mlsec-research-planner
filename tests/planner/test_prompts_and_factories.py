@@ -1,0 +1,84 @@
+"""Prompt files/templates and the planner's LLM factories (fallback toggle)."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+from langchain_core.runnables import RunnableWithFallbacks
+from pydantic import SecretStr
+
+from mlsec_planner.agent.planner import prompt_files
+from mlsec_planner.agent.planner.llm_client import structured_client, tool_client
+from mlsec_planner.agent.planner.prompt_files import (
+    DRAFT_MARKER,
+    load_prompt,
+    prompt_path,
+    render_prompt,
+)
+from mlsec_planner.config import Settings
+from mlsec_planner.contracts import SearchRequest
+
+SETTINGS = Settings(_env_file=None, openrouter_api_key=SecretStr("test-key"))  # type: ignore[call-arg]
+
+
+@pytest.fixture
+def prompts_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    monkeypatch.setattr(prompt_files, "PROMPTS_DIR", tmp_path)
+    return tmp_path
+
+
+@pytest.mark.parametrize("name", ["planner", "planner_user", "planner_prior_work"])
+def test_planner_prompt_files_exist(name: str) -> None:
+    assert prompt_path(name).is_file()
+    assert load_prompt(name)
+
+
+def test_draft_marker_is_never_sent(prompts_dir: Path) -> None:
+    (prompts_dir / "x.md").write_text(f"{DRAFT_MARKER}\nHello.\n", encoding="utf-8")
+    assert load_prompt("x") == "Hello."
+    (prompts_dir / "y.md").write_text("Final prompt.\n", encoding="utf-8")
+    assert load_prompt("y") == "Final prompt."
+
+
+def test_render_is_single_pass(prompts_dir: Path) -> None:
+    (prompts_dir / "t.md").write_text('A: {a}\nB: {b}\nJSON: {"k": 1}\n', encoding="utf-8")
+    out = render_prompt("t", a="value with {b} inside", b="bee")
+    assert out == 'A: value with {b} inside\nB: bee\nJSON: {"k": 1}'
+
+
+def test_render_refuses_a_dropped_placeholder(prompts_dir: Path) -> None:
+    (prompts_dir / "t.md").write_text("Only {a}\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="idea"):
+        render_prompt("t", a="x", idea="the idea")
+
+
+def test_real_planner_templates_have_their_placeholders() -> None:
+    user = render_prompt("planner_user", idea="IDEA-TEXT", prior_work="PRIOR-WORK")
+    assert "IDEA-TEXT" in user and "PRIOR-WORK" in user
+    prior = render_prompt("planner_prior_work", verdict="already_done", blocks="BLOCKS")
+    assert "already_done" in prior and "BLOCKS" in prior
+
+
+def _settings(use_fallback: bool) -> Settings:
+    planner = SETTINGS.planner.model_copy(update={"use_fallback_model": use_fallback})
+    return SETTINGS.model_copy(update={"planner": planner})
+
+
+def test_factories_add_fallback_when_enabled() -> None:
+    deps = structured_client(_settings(True), "main")
+    assert isinstance(deps.llm._model, RunnableWithFallbacks)  # type: ignore[attr-defined]
+    assert deps.model == SETTINGS.models.main
+    assert deps.price == SETTINGS.models.prices[SETTINGS.models.main]
+
+
+def test_factories_drop_fallback_when_disabled() -> None:
+    s = _settings(False)
+    deps = structured_client(s, "judge")
+    assert not isinstance(deps.llm._model, RunnableWithFallbacks)  # type: ignore[attr-defined]
+    assert deps.model == SETTINGS.models.judge
+    tools = tool_client(s, "main", [SearchRequest])
+    assert not isinstance(tools.llm._model, RunnableWithFallbacks)  # type: ignore[attr-defined]
+    assert "SearchRequest" in tools.tool_schemas_json
+    # The caller's settings are not changed.
+    assert s.models.fallback == SETTINGS.models.fallback

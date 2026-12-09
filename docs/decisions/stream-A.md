@@ -1,0 +1,132 @@
+# Stream A decision log
+
+Decisions taken autonomously in Stream A (graph, `src/mlsec_planner/agent/`). One entry per
+decision: date, question, options, choice, reason. Decisions Chris made himself are in the
+session prompts, not here.
+
+## Notes for other streams
+
+- **Stream D (UI), 2026-12-09:** never resume Gate 1 with `Command(resume=None)`: LangGraph
+  1.2.24 treats `None` as "no resume value" and fails inside `pregel/_loop.py`
+  (`UnboundLocalError`) before the node runs. Send a `Gate1Decision` or its dict.
+
+## Decisions
+
+### D1: Judge confidence cap
+- Date: 2026-12-09
+- Question: The contract validator rejects "no_prior_work_found + failed source + high" but does not lower it; who lowers?
+- Options: (1) node applies exactly the validator's rule; (2) catch the ValidationError and retry with "medium".
+- Choice: (1) `_effective_confidence` mirrors decision 1 only, no other caps; `judgement.confidence` keeps the LLM's value.
+- Reason: catching a ValidationError would hide unrelated contract violations; no new rule is introduced.
+
+### D2: Judge on an empty JudgeContext
+- Date: 2026-12-09
+- Question: Call the judge LLM when no paper was retrieved?
+- Options: (1) call it as usual; (2) build a "no prior work" judgement in code.
+- Choice: (1).
+- Reason: `NoveltyAssessment.judgement` is "as returned by the LLM"; records never fake LLM output.
+
+### D3: Judge retry refused or failed after a first answer
+- Date: 2026-12-09
+- Question: The single judge retry is refused by the budget guard or fails; what is kept?
+- Options: (1) keep the first answer if its references are valid, with its failed quotes; (2) drop it.
+- Choice: (1), `judge_retries=0`, status from the guard (BUDGET_EXHAUSTED / FAILED) so the run ends in a partial report.
+- Reason: decision 7 drops answers only for invalid references; a quote failure is recorded, not fatal.
+
+### D4: Judge retry message
+- Date: 2026-12-09
+- Question: How does the retry name the problems?
+- Options: (1) second single-shot call: first user message + `judge_retry.md` with the problems; (2) multi-turn with the rejected answer.
+- Choice: (1); the problems (they quote the judge's output, which may echo retrieved text) are spotlighted.
+- Reason: `guarded_call` is (system, user); spotlighting rule for anything derived from untrusted text.
+
+### D5: Judge retry budget accounting
+- Date: 2026-12-09
+- Question: The retry's guard must count the first attempt's spend, which is not yet in state.
+- Options: (1) pass a state view with the first call's LLMCalls appended; (2) add a parameter to `guarded_call`.
+- Choice: (1).
+- Reason: keeps the documented `guarded_call` signature; same arithmetic.
+
+### D6: Literature phase estimate, prompt size per step
+- Date: 2026-12-09
+- Question: Decision 4 needs a worst-case step cost before the worker has run; later steps also carry tool results of unknown size.
+- Options: (1) every step priced with the worker's first-step prompt (system + sub-question + tool schemas) plus the full output cap; (2) add a chars-per-token constant to bound future tool results.
+- Choice: (1). The output-cap term is exact; growth of the input is covered by each worker's hard stop at budget/n_workers.
+- Reason: (2) would introduce a new threshold (Chris-owned); at current prices the output cap dominates (8192 x $0.18/1M per main-model step).
+
+### D7: Judge phase estimate
+- Date: 2026-12-09
+- Question: What exactly is "one attempt + one retry"?
+- Options: (1) 2 x worst case of the first-attempt judge prompt; (2) also count the wrapper's parse retries (llm.max_retries).
+- Choice: (1), using `1 + MAX_JUDGE_RETRIES`; the retry note's extra tokens are not added.
+- Reason: matches decision 4 literally; wrapper-level retries stay under the per-attempt hard stop.
+
+### D8: budget_guard wiring
+- Date: 2026-12-09
+- Question: How does one `budget_guard` function serve two phases and know prices?
+- Options: (1) keyword `phase` bound per graph node (`budget_literature`, `budget_judge`), BudgetGuardDeps holds the worker/judge client deps read-only; (2) one node inferring the phase from state.
+- Choice: (1); the guard counts tokens with the same helpers as the hard stop (`structured_prompt_tokens`, `messages_prompt_tokens`) and the same prompt builders as the nodes (`messages.py`).
+- Reason: explicit graph, no duplicated prompt assembly; estimate and actual call cannot drift apart.
+
+### D9: Worker prompt files created before Task 4
+- Date: 2026-12-09
+- Question: The literature estimate needs the worker's prompt, which belongs to Task 4.
+- Options: (1) create `prompts/worker.md` and `worker_user.md` DRAFT stubs and `messages.worker_prompt` now; (2) estimate without the prompt.
+- Choice: (1); the sub-question is not spotlighted (it is the plan approved at Gate 1, not retrieved text).
+- Reason: decision 8 approved worker.md as a DRAFT stub; Task 4 reuses the same builder.
+
+### D10: Search arguments the worker overrides
+- Date: 2026-12-09
+- Question: The LLM may set `topic` and `max_results` (up to 25) in SearchRequest.
+- Options: (1) drop topic and cap max_results at planner.lit_top_k in code; (2) pass them through.
+- Choice: (1).
+- Reason: "no topic filter in retrieval yet" (Task 4) must not depend on Stream B's config default; lit_top_k is the configured per-search limit.
+
+### D11: Worker tool surface
+- Date: 2026-12-09
+- Question: How are sources exposed and how do results reach the LLM?
+- Options: (1) one function tool per source, `search_<source>`, SearchRequest as parameters, a one-line factual description; results as a JSON status line + spotlighted blocks; (2) one generic tool with a source argument (not in SearchRequest, would need a contract change).
+- Choice: (1). Source error messages are never shown to the LLM (only kind/retryable); invalid arguments are reported as field paths + messages only.
+- Reason: keeps SearchRequest as the exact argument schema; no prose labels in code; error bodies may carry untrusted response text.
+
+### D12: ok vs failed sources
+- Date: 2026-12-09
+- Question: A source that failed on one search and succeeded on another: ok, failed, or both?
+- Options: (1) both lists (failed = any error); (2) failed only if it never succeeded.
+- Choice: (1).
+- Reason: any failed search means the source was searched incompletely; decision 1 caps confidence conservatively.
+
+### D13: Literature round number
+- Date: 2026-12-09
+- Question: `lit_round` is one counter, findings are tagged per pivot.
+- Options: (1) round = number of rounds already merged for the current pivot (derived from findings), merge sets lit_round to that; (2) global counter reset on pivot.
+- Choice: (1).
+- Reason: no reset logic in Gate 1; consistent with "findings are never reset, merge filters on the current pivot".
+
+### D14: Judge context selection
+- Date: 2026-12-09
+- Question: Order, caps and token budget of JudgeContext.
+- Options: (1) papers without passages left out; papers ranked by best passage score (unscored last), ties by retrieval order; judge_max_papers x judge_max_passages_per_paper; no token budget; (2) also a token budget for the judge prompt.
+- Choice: (1).
+- Reason: a paper without text cannot be quoted, so it is not "judged"; no token-budget setting exists and adding one is a threshold (Chris-owned). The judge budget guard prices the real prompt anyway.
+
+### D15: Worker loop limits
+- Date: 2026-12-09
+- Question: What happens at max_tool_calls, with parallel tool calls in one step, and on a stop?
+- Options: (1) stop right after the limit without another LLM call; tool calls beyond the limit in one message are not run; budget refusal / LLM failure ends the worker with its findings; never write `status`; (2) one last LLM call to summarise.
+- Choice: (1).
+- Reason: the worker's output is its findings, not LLM text; LLM steps <= max_tool_calls matches the decision-4 estimate; parallel workers writing `status` would conflict in LangGraph.
+
+### D16: Source that raises
+- Date: 2026-12-09
+- Question: SourceClient.search must never raise; what if it does?
+- Options: (1) catch, record ToolError(kind="http", retryable=False, message=exception type only); (2) let it propagate.
+- Choice: (1).
+- Reason: errors never cross a node boundary; the exception text may contain upstream data.
+
+### D17: Smoke script wiring
+- Date: 2026-12-09
+- Question: How does `scripts/run_planner_e2e.py` build sources, Gate 1 answers and outputs?
+- Options: (1) LocalKBClient over `RetrievalDeps.from_settings` (it builds a judge client that LocalKBClient strips, so no LLM call from retrieval); `--auto-gate1 approve` = `continue` at every Gate 1, else asked on the terminal; checkpoints in `runs/e2e/<ts>.checkpoints.sqlite` next to the JSON; (2) hand-built RetrievalDeps without an LLM.
+- Choice: (1).
+- Reason: reuses the one factory for the index/reranker; Stream B's `_deps_for` guarantees llm=None; `runs/` is git-ignored.
