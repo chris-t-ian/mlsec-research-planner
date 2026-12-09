@@ -1,0 +1,52 @@
+# Orchestrator log
+
+## 2026-12-09
+
+- Session start (~13:30 queue). Main at 9e3c94d. Main working tree NOT clean: staged
+  `.claude/agents/*.md`, `.claude/handoff-mlsec-research-planner.md`, modified
+  `.claude/settings.json` (Chris's orchestrator setup, uncommitted). Merges blocked until committed.
+- Queue 1 (stream-a): already merged into main as 8a2f1cb (contains aca1000, 3d3c1eb, 756319a,
+  283b501; stream-a tip 283b501 is an ancestor of main). No orchestrator review ran for it.
+  Verifying main green in worktree C (= main HEAD 9e3c94d, clean).
+- Queue 2: reviewer started on stream-b (`main...stream-b`, tip 397f0a3), read-only.
+- Note: the session's primary directory was switched to worktree C by the harness, with a
+  rule not to cd into the main checkout. Orchestrator docs written to main's docs/orchestrator/
+  by file path (untracked). Merges on main need Chris's OK on this point.
+- Main 9e3c94d verified in worktree C: `uv run just test` 999 passed, 24 xfailed, 4 deselected,
+  0 failed (judge budget test green). Queue 1 done.
+- Queue 5: delegated stream-c (spec specs/2026-12-09-stream-c-runner-plumbing.md), background.
+- Queue 3: spec prepared (specs/2026-12-09-stream-a-source-wiring.md); waits for stream-b merge
+  and stream-a rebase.
+- Chris (via questions): commits .claude setup himself (done: 190209b); orchestrator may run
+  merge/revert/tests in main checkout; commit docs/orchestrator/ on main after each merge.
+- Review stream-b (397f0a3): code MERGE, overall ESCALATE. Tests in B: 1102 passed, 1 failed
+  (known judge budget test, fixed on main), 3 skipped (fixtures), 17 xfailed, 5 deselected;
+  ruff ok; merge-tree: no conflicts. Escalated: config.py:283-336 outside tools/sources/ adds
+  HttpSourceConfig + per-source schema bounds (arXiv min_interval>=3, max_conc=1; S2 >=1.0, <=3;
+  OpenAlex >=0.1, <=5) and Settings.openalex_api_key -> Chris-owned bounds. Minor: .env.example
+  adds OPENALEX_API_KEY= (fine). Fix-first minors: _http.py:212 caches 2xx before parse;
+  openalex.py:139 assert.
+- Delegated stream-b follow-up (specs/2026-12-09-stream-b-cache-fixes.md), background. Merge of
+  stream-b waits for Chris's OK on config.py bounds + re-review of the fix commits.
+- Chris approved stream-b config.py bounds as is (OpenAlex limits provisional until a real-key
+  request). Stream-b merges after the fix commits pass re-review.
+- stream-c returned: 8149afc d62586b 68f5943 7622c12 aac5492 ff06d5d (steps 0-5). Reported
+  1037 passed, 20 xfailed. Decisions C1-C3; C3 SAE example uses placeholder sae_release/layer/
+  feature_ids (needs Chris). EstimateCoefficients have no defaults; proposal in
+  docs/proposals/stream-c-estimate-coefficients.md. Reviewer started on 9e3c94d..stream-c.
+- stream-b fixes returned: c8c52ef (cache only after parse, validate= callback), 480a4ef
+  (assert -> PrecheckError). Reported 1109 passed, 1 failed (known judge test), 3 skipped,
+  17 xfailed. Agent amended c8c52ef once (unpushed, own branch). Re-review started on
+  397f0a3..stream-b.
+- Re-review stream-b fixes: MERGE (1109 passed, 1 known failed, 3 skipped, no conflicts;
+  minor: no test for "expired valid entry stays").
+- MERGED stream-b into main: 64fad17. Main tests: 1123 passed, 3 skipped, 17 xfailed, 5 deselected.
+- Review stream-c: MERGE (1037 passed, 20 xfailed). Low findings: runner.py:141 str(exc) in
+  metrics/stderr; KeyboardInterrupt leaves run dir without metrics/status; test_runner.py:138
+  `uv run` subprocess (slow, possible network on lock drift); cli.py:31 configure_logging("INFO")
+  on every main() call; test_example_configs.py:32 hard-codes 2 MIA examples.
+- MERGED stream-c: c7d5deb -> main RED: 1 failed (tests/sources/test_openalex.py::
+  test_cache_hit_logs_nothing_and_sends_nothing, caplog sees INFO lines), 1160 passed, 13 xfailed.
+  Interaction with stream-b; suspected cause cli.main() configure_logging("INFO") leaking global
+  logging state into later tests. REVERTED: 9c2eb03 (git revert -m 1). Main green again:
+  1123 passed, 3 skipped, 17 xfailed. ESCALATED (failed merge) with re-merge plan.
