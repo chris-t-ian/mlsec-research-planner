@@ -140,8 +140,17 @@ def run(config: ExperimentConfig, out_dir: Path, deps: RunnerDeps | None = None)
         try:
             per_seed[seed] = _check_metrics(fn(config, seed))
         except Exception as exc:
-            cause = f"{type(exc).__name__}: {exc}"
-            logger.error("run %s: seed %d failed: %s", config.experiment_id, seed, cause)
+            # Template exception text may carry paths or data: log it server side only,
+            # and record just the exception type and seed in metrics.json and the error.
+            logger.error(
+                "run %s: seed %d failed: %s: %s",
+                config.experiment_id,
+                seed,
+                type(exc).__name__,
+                exc,
+                exc_info=True,
+            )
+            cause = type(exc).__name__
             _write_metrics(out_dir, "failed", per_seed, f"seed {seed}: {cause}")
             raise SeedFailedError(seed, cause) from exc
         except BaseException as exc:

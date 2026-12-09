@@ -71,7 +71,9 @@ def test_cli_existing_dir_is_friendly(tmp_path: Path, capsys: pytest.CaptureFixt
     assert "not empty" in err and "Traceback" not in err
 
 
-def test_seed_failure_writes_partial_and_reraises(tmp_path: Path) -> None:
+def test_seed_failure_writes_partial_and_reraises(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
     def flaky(config: object, seed: int) -> dict[str, float]:
         if seed == 2:
             raise RuntimeError("boom")
@@ -83,7 +85,9 @@ def test_seed_failure_writes_partial_and_reraises(tmp_path: Path) -> None:
     metrics = json.loads((tmp_path / "r" / "metrics.json").read_text())
     assert metrics["status"] == "failed"
     assert list(metrics["metrics"]) == ["0", "1"]
-    assert "seed 2" in metrics["error"] and "boom" in metrics["error"]
+    assert metrics["error"] == "seed 2: RuntimeError"
+    assert "boom" not in json.dumps(metrics) and "boom" not in str(ei.value)
+    assert "boom" in caplog.text  # details stay server side (logging)
     assert not list((tmp_path / "r").glob("*.tmp"))
 
 
@@ -136,7 +140,8 @@ def test_default_cli_reports_chris_owned_stub(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     assert main(["--config", str(CPU)], runs_dir=tmp_path) == 1
-    assert "Chris-owned" in capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert "NotImplementedError" in err and "Seed 0" in err
 
 
 def test_cli_missing_and_stub_configs(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
