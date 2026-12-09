@@ -87,3 +87,18 @@
   2505.16004 only (2 verified); expected 2412.09565 not cited. S2 1x 429. Cost $0.00856.
 - Key usage after: 15.147309802 (delta $0.01839 actual). Paid runs: 2 of 5.
 - Analysis written to docs/proposals/2026-12-09-e2e-dev01-dev03.md; ESCALATED to Chris.
+- Chris decisions on e2e analysis: (1) judge context picks a paper's passages by rerank score
+  vs idea + sub-questions (max 3 kept); (2) quote_matches normaliser strips `$` on both sides;
+  (3) more patient S2 retries within approved bounds.
+- stream-c returned aa866cd (run.log, C4), 1164 passed. stream-a returned ef555ad (bake-off
+  script, D24, worker_model override), 1157 passed; note: runs use LLM cache=True. Reviewers
+  started on both.
+- Fast-forwarded stream-b to e99d1ee; delegated S2 retries + arXiv zero-result queries
+  (specs/2026-12-09-stream-b-s2-retries-arxiv-query.md). Root cause seen: arxiv.py:39 ANDs all
+  terms. Pending for stream-a after its review: passage ranking + `$` normalisation.
+- quote_matches lives in contracts.py (frozen): `$` rule written as Chris proposal
+  docs/proposals/2026-12-09-contract-quote-dollar-normalisation.md; ESCALATED.
+- Spec ready: specs/2026-12-09-stream-a-judge-passage-ranking.md.
+- Review stream-a bake-off (ef555ad): MERGE, 1157 passed. cache=True is Anthropic prompt
+  caching only (no response cache). Lows: cumulative stop compares floats (run_bakeoff.py:379);
+  infra not closed if instrument_worker raises (:320); cost note for anthropic/* in summary.md.
