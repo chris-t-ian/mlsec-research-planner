@@ -151,3 +151,10 @@ session prompts, not here.
 - Options: (1) merge computes failed = any ToolError for the source in this pivot, ok = successful sources minus failed; workers keep recording raw per-worker `sources_ok` and `errors`; (2) also filter inside each worker.
 - Choice: (1).
 - Reason: the label, the confidence cap and the report read MergedLiterature only; a worker's LiteratureFindings stays a faithful record of what it saw, and the merge is the single place that decides the run-level status.
+
+### D21: Why a node ended FAILED (no contract change)
+- Date: 2026-12-09
+- Question: Where does the reason for a FAILED node go, without changing contracts.py?
+- Options: (1) an outcome/error field on LLMCall; (2) logger.warning in `guarded_node_call`.
+- Choice: (2). LLMCall has no such field (node, model, tokens, usd, latency, from_cache) and PlannerState has no warnings key.
+- Reason: Chris's instruction. The warning names node, model, the root cause's exception class (the provider error under LLMCallError / GuardedLLMCallError) and its message, whitespace-collapsed, truncated to 300 chars and passed through `redact_secrets` (sk-… keys, Bearer tokens, api_key/authorization/token=…). The e2e script configures logging at settings.logging.level (INFO), so it shows on stderr. The reason is not in the report or the checkpoint; that needs a contract field (proposed: PlannerState.warnings). Literature workers that stop on an LLM failure still log only (D15).

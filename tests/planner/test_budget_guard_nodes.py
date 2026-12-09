@@ -226,3 +226,43 @@ def test_budget_section_loads_and_is_required() -> None:
 def test_token_estimate_factor_bounds(bad: float) -> None:
     with pytest.raises(ValidationError):
         BudgetConfig(token_estimate_factor=bad)
+
+
+class ProviderDown(Exception):
+    """Stands in for a provider SDK error that is not retried."""
+
+
+def test_llm_failure_logs_node_model_class_and_redacted_message(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    leak = "401 invalid key sk-or-v1-0123456789abcdef Authorization: Bearer abcdefgh12345 "
+    deps, _ = pf.llm_deps([ProviderDown(leak + "x" * 500)])
+    with caplog.at_level("WARNING", logger="mlsec_planner.agent.planner.llm_client"):
+        out, update = guarded_node_call(
+            f.planner_state(budget_usd=1.0), deps, "judge", PlanOut, "s", "u"
+        )
+    assert out is None and update["status"] == RunStatus.FAILED
+    [record] = [r for r in caplog.records if r.levelname == "WARNING"]
+    text = record.getMessage()
+    assert "judge" in text and deps.model in text and "ProviderDown" in text
+    assert "sk-or-v1-0123456789abcdef" not in text and "abcdefgh12345" not in text
+    assert "[REDACTED]" in text
+
+
+def test_failure_reason_is_root_cause_truncated_and_redacted() -> None:
+    from mlsec_planner.agent.planner.llm_client import (
+        FAILURE_MESSAGE_MAX_CHARS,
+        GuardedLLMCallError,
+        failure_reason,
+    )
+
+    try:
+        try:
+            raise ProviderDown("api_key=supersecret123 " + "y" * 1000)
+        except ProviderDown as cause:
+            raise GuardedLLMCallError("LLM call for PlanOut failed (ProviderDown)", []) from cause
+    except GuardedLLMCallError as exc:
+        cls, message = failure_reason(exc)
+    assert cls == "ProviderDown"
+    assert len(message) == FAILURE_MESSAGE_MAX_CHARS and message.endswith("...")
+    assert "supersecret123" not in message and message.startswith("api_key=[REDACTED]")

@@ -20,6 +20,7 @@ from __future__ import annotations
 import json
 import logging
 import math
+import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from functools import lru_cache
@@ -379,6 +380,34 @@ def _messages_text(messages: Sequence[BaseMessage]) -> str:
 StateUpdate = dict[str, Any]
 
 
+FAILURE_MESSAGE_MAX_CHARS = 300
+
+_SECRET_PATTERNS = (
+    re.compile(r"\bsk-[A-Za-z0-9_\-]{8,}"),  # OpenRouter / OpenAI style keys
+    re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._\-]{8,}"),
+    re.compile(r"(?i)\b(api[_-]?key|authorization|token)(\s*[=:]\s*)[^\s,;&\"']+"),
+)
+
+
+def redact_secrets(text: str) -> str:
+    """Replace anything that looks like an API key or bearer token with [REDACTED]."""
+    text = _SECRET_PATTERNS[0].sub("[REDACTED]", text)
+    text = _SECRET_PATTERNS[1].sub("Bearer [REDACTED]", text)
+    return _SECRET_PATTERNS[2].sub(lambda m: f"{m.group(1)}{m.group(2)}[REDACTED]", text)
+
+
+def failure_reason(exc: BaseException) -> tuple[str, str]:
+    """(exception class, message) of the root cause of an LLM failure after retries, the
+    message redacted and truncated to FAILURE_MESSAGE_MAX_CHARS (decision log D21)."""
+    root = exc
+    while root.__cause__ is not None:
+        root = root.__cause__
+    message = redact_secrets(" ".join(str(root).split()))
+    if len(message) > FAILURE_MESSAGE_MAX_CHARS:
+        message = message[: FAILURE_MESSAGE_MAX_CHARS - 3] + "..."
+    return type(root).__name__, message
+
+
 def guarded_node_call[T: BaseModel](
     state: PlannerState,
     deps: LLMClientDeps,
@@ -391,7 +420,9 @@ def guarded_node_call[T: BaseModel](
 
     Returns (output, update). `update` always carries the LLMCalls of every attempt made.
     On BudgetExceeded the output is None and the update sets status BUDGET_EXHAUSTED; on an
-    LLM failure after retries it is None and the update sets status FAILED. The node returns
+    LLM failure after retries it is None, the update sets status FAILED and the root cause
+    (node, model, exception class, redacted message <= 300 chars) is logged as a warning;
+    LLMCall has no outcome field and PlannerState no warnings key. The node returns
     the update as is (plus its own keys) so the graph can route to the writer.
     """
     try:
@@ -399,6 +430,9 @@ def guarded_node_call[T: BaseModel](
     except BudgetExceeded as exc:
         return None, {"llm_calls": exc.llm_calls, "status": RunStatus.BUDGET_EXHAUSTED}
     except GuardedLLMCallError as exc:
-        logger.warning("%s: LLM call failed: %s", node, exc)
+        cls, message = failure_reason(exc)
+        logger.warning(
+            "%s: LLM call failed after retries (model %s): %s: %s", node, deps.model, cls, message
+        )
         return None, {"llm_calls": exc.llm_calls, "status": RunStatus.FAILED}
     return out, {"llm_calls": calls}
