@@ -23,3 +23,15 @@ Strict xfails (all in `tests/experiments/test_experiments_skeleton.py`, parametr
 Other tests (`test_cpu_example_validates`, `test_paper_example_validates`, `test_run_py_help`)
 pass today. `tests/contracts/test_experiment_configs.py` covers the schemas; untouched.
 `tests/test_legacy_isolation.py` imports experiments.cli, mia_gen_lra, estimate: must keep working.
+
+## Decisions
+
+### C1: EstimateCoefficients and non-MIA templates
+- Date: 2026-12-09
+- Question: how to estimate without owning per-unit numbers; what for SAE/backdoor?
+- Options: (1) defaults in code; (2) injected model without defaults; (3) invent SAE formula.
+- Choice: (2). Fields: per-generator sec/epoch/1k rows, attack sec/target, GPU USD/h,
+  local CPU-hour limit, plus `cpu_regime_max_members` for the CPU-regime warning (also a
+  number only Chris can set). SAE/backdoor return 0 hours with needs_gpu (SAE) and an explicit
+  "not estimated" warning. gpu_usd_per_hour is accepted but unused until a GPU template runs.
+- Reason: spec says no invented numbers; a fabricated SAE cost model would be one.

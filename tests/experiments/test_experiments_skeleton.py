@@ -16,7 +16,6 @@ from pydantic import TypeAdapter
 from mlsec_planner.config import PROJECT_ROOT
 from mlsec_planner.contracts import ExperimentConfig, MIAGenLRAConfig
 from mlsec_planner.experiments.cli import main
-from mlsec_planner.experiments.estimate import compute_estimate
 from mlsec_planner.experiments.mia_gen_lra import run_mia_gen_lra
 from mlsec_planner.experiments.runner import run
 
@@ -62,7 +61,6 @@ def test_run_py_help() -> None:
 
 
 CALLS: dict[str, Callable[[Path], object]] = {
-    "compute_estimate": lambda p: compute_estimate(f.mia_config()),
     "run": lambda p: run(f.mia_config(), p / "runs" / "mia-tvae-test"),
     "run_mia_gen_lra": lambda p: run_mia_gen_lra(f.mia_config(), seed=0),
     "cli_main": lambda p: main(["--config", str(CPU)]),
