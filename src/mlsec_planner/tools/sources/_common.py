@@ -160,7 +160,13 @@ class HttpSourceClient(ABC):
             if pre is not None:
                 return self._fail(req, pre[0], pre[1], retryable=False)
             r = self.request(req)
-            fetched = self.fetcher.get(r.url, r.params, query=req.query, headers=r.headers)
+            fetched = self.fetcher.get(
+                r.url,
+                r.params,
+                query=req.query,
+                headers=r.headers,
+                validate=lambda body: self.parse(body, req),  # only parseable bodies are cached
+            )
             if not isinstance(fetched, Fetched):
                 return SearchResponse(source=self.name, request=req, error=fetched)
             if not fetched.from_cache:

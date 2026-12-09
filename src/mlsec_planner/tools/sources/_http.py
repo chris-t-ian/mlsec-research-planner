@@ -7,7 +7,9 @@ Every request of an HTTP source goes through :meth:`HttpFetcher.get`:
 3. tenacity retries on 429, 5xx, timeouts and connection errors: exponential backoff with
    full jitter, ``uniform(0, min(backoff_max_s, backoff_base_s * 2**n))``; a Retry-After
    header (seconds or HTTP date) is honoured instead, and also defers the shared limiter.
-4. Success is cached as the raw body. Every failure becomes a ToolError, never an exception.
+4. A success is cached as the raw body, but only after the caller's ``validate`` callback
+   accepted it (a 200 with an HTML or garbage body must not poison the cache).
+   Every failure becomes a ToolError, never an exception.
 
 Clock, sleep, randomness and the HTTP transport are injectable, so tests are offline and fast.
 """
@@ -171,10 +173,12 @@ class HttpFetcher:
         *,
         query: str | None = None,
         headers: Mapping[str, str] | None = None,
+        validate: Callable[[str], object] | None = None,
     ) -> Fetched | ToolError:
         """GET ``url`` with ``params``; never raises. ``query`` is the user query for the
         ToolError. Secrets belong in ``params`` (stripped from the cache key) or ``headers``
-        (never cached), never in ``url``."""
+        (never cached), never in ``url``. ``validate(body)`` is called on live bodies and must
+        raise if the body is unusable; such a body is returned but not cached."""
         if "?" in url:
             raise ValueError("pass query parameters via params, not in the url")
         key = ResponseCache.key(self.source, "GET", url, params)
@@ -210,6 +214,12 @@ class HttpFetcher:
             return self.error("http", f"{self.source.value} request failed", False, query)
 
         body = resp.text
+        if validate is not None:
+            try:
+                validate(body)
+            except Exception:
+                logger.warning("%s: response failed validation, not cached", self.source.value)
+                return Fetched(body=body, from_cache=False, headers=dict(resp.headers))
         try:
             self.cache.put(
                 self.source, key, normalise_request("GET", url, params), body, resp.status_code
