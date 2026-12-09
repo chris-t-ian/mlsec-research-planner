@@ -276,6 +276,8 @@ def test_refine_at_first_gate_with_no_pivots_left_is_allowed(db: Path) -> None:
         {"action": "refine"},  # refine needs content
         {"action": "continue", "note": "x" * 2000},
         "continue",
+        {"action": "continue", "sk-TOPSECRET-key": 1},
+        {"action": "continue", "note": "ok", "sk-TOPSECRET-key": 1},
         42,  # Command(resume=None) is LangGraph's "no resume value": never reaches us
     ],
 )
@@ -288,6 +290,7 @@ def test_invalid_resume_value_reinterrupts_with_error(db: Path, bad: Any) -> Non
     assert len(gate.request.error) <= 500
     if isinstance(bad, dict) and "note" in bad:
         assert "xxxx" not in gate.request.error  # never echoes the submitted value
+    assert "TOPSECRET" not in gate.request.error
     out = gate.resume({"action": "stop"})  # a plain dict is accepted when valid
     assert out["status"] == RunStatus.STOPPED_BY_USER
     gate.close()

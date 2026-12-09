@@ -221,11 +221,14 @@ def test_loop_stops_after_max_revisions(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     "bad",
     [
-        42,  # Command(resume=None) is LangGraph's "no resume value": never reaches the node
+        42,
         "approve",
         {"action": "maybe"},
         {"action": "revise"},
         {"action": "approve", "secret": "sk-TOPSECRET-value"},
+        {"action": "approve", "sk-TOPSECRET-key": 1},
+        {"action": "sk-TOPSECRET-action"},
+        {"action": "revise", "feedback": "x", "sk-TOPSECRET-key": 1},
     ],
 )
 def test_invalid_resume_reinterrupts_with_error_and_no_values(tmp_path: Path, bad: Any) -> None:
@@ -234,6 +237,8 @@ def test_invalid_resume_reinterrupts_with_error_and_no_values(tmp_path: Path, ba
     request = request_of(result)
     assert request.error is not None and request.error.startswith("Invalid Gate 2 decision")
     assert "TOPSECRET" not in request.error and "maybe" not in request.error
+    if "sk-TOPSECRET-key" in str(bad):
+        assert "unknown field" in request.error
     assert g.get_state(CFG).next == ("gate2",)
     final = g.invoke(Command(resume=Gate2Decision(action="approve")), CFG)
     assert final["status"] == RunStatus.COMPLETED
@@ -241,6 +246,8 @@ def test_invalid_resume_reinterrupts_with_error_and_no_values(tmp_path: Path, ba
 
 
 def test_none_is_rejected_by_the_parser() -> None:
+    # Command(resume=None) is LangGraph's "no resume value" and never reaches the node, so
+    # the parser is tested directly.
     request = Gate2Request(
         assessment=f.assessment(),
         design=f.design(),
@@ -268,4 +275,33 @@ def test_flag_on_wiring_edges(tmp_path: Path) -> None:
     edges = {(e.source, e.target) for e in g.get_graph().edges}
     assert {("designer", "critic"), ("critic", "gate2"), ("gate2", "budget_design")} <= edges
     assert ("designer", "writer") in edges and ("gate2", "writer") in edges
+    saver.conn.close()
+
+
+# ------------------------------------------------------------ revision round stops (D33)
+
+
+def test_budget_stop_on_revision_round_keeps_previous_design(tmp_path: Path) -> None:
+    g, _, saver, _ = at_gate2(design_round(), tmp_path)
+    g.update_state(CFG, {"budget_usd": 0.0})  # nothing fits any more
+    final = g.invoke(Command(resume=Gate2Decision(action="revise", feedback="again")), CFG)
+    assert "__interrupt__" not in final
+    assert final["status"] == RunStatus.BUDGET_EXHAUSTED
+    report = final["report"]  # the writer ran
+    assert report.status == RunStatus.BUDGET_EXHAUSTED
+    assert report.design is not None and report.design.revision == 0
+    assert report.critic is not None and report.critic.revision == 0
+    assert any("budget" in w.lower() for w in report.warnings)
+    saver.conn.close()
+
+
+def test_designer_failure_on_revision_round_keeps_previous_design(tmp_path: Path) -> None:
+    g, _, saver, _ = at_gate2(design_round() + [pf.unparseable_reply()] * 2, tmp_path)
+    final = g.invoke(Command(resume=Gate2Decision(action="revise", feedback="again")), CFG)
+    assert "__interrupt__" not in final
+    assert final["status"] == RunStatus.FAILED
+    report = final["report"]  # the writer ran
+    assert report.status == RunStatus.FAILED
+    assert report.design is not None and report.design.revision == 0
+    assert any("failed" in w.lower() for w in report.warnings)
     saver.conn.close()

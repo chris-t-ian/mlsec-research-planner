@@ -246,10 +246,13 @@ def _parse_gate1(raw: Any, request: Gate1Request) -> tuple[Gate1Decision | None,
 
 
 def _validation_message(exc: ValidationError, gate: str = "Gate 1") -> str:
-    """Field paths and messages only: never the submitted values."""
+    """Known contract field names and messages only: never submitted values or unknown keys
+    (a key can carry a secret), which are reported as "unknown field"."""
+    known = set(Gate2Decision.model_fields if gate == "Gate 2" else Gate1Decision.model_fields)
     parts = []
     for err in exc.errors()[:3]:
-        loc = ".".join(str(x) for x in err["loc"]) or "decision"
+        head = err["loc"][0] if err["loc"] else None  # only the top-level field is named
+        loc = "decision" if head is None else head if head in known else "unknown field"
         parts.append(f"{loc}: {err['msg']}")
     msg = f"Invalid {gate} decision: " + "; ".join(parts)
     return msg[: _MAX_ERROR_CHARS - 1] + "…" if len(msg) > _MAX_ERROR_CHARS else msg
@@ -762,7 +765,13 @@ def gate2_node(state: PlannerState, deps: Gate2Deps) -> StateUpdate:
         if decision is not None:
             break
         logger.info("gate2: resume value rejected: %s", error)
-        request = request.model_copy(update={"error": error})
+        request = Gate2Request(
+            assessment=assessment,
+            design=design,
+            critic=critic,
+            revisions_left=request.revisions_left,
+            error=error,
+        )
 
     update: StateUpdate = {"gate2": decision}
     if decision.action == "revise":
