@@ -120,3 +120,6 @@
   Retry-After 21-60 s (caused by my spec's ~2 min target; Chris's "more patient" wins -> back
   to 60); arxiv.py:121 relaxed error replaces valid strict 0-result; _http.py:152 fail-fast
   skips limiter.defer; OR query keeps generic words.
+- MERGED stream-a passage ranking: 5176ae9. Main: 1207 passed, 3 skipped, 6 deselected, 13 xfailed.
+- Delegated stream-b review fixes round 2 (specs/2026-12-09-stream-b-review-fixes-2.md).
+  Decision (orchestrator, plumbing): restore S2 max_retry_after_s 60 per Chris's "more patient".
