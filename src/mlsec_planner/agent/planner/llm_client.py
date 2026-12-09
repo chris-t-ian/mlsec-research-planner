@@ -194,9 +194,12 @@ def structured_client(settings: Settings, role: Role) -> LLMClientDeps:
     return LLMClientDeps.from_settings(settings, llm, model)
 
 
-def tool_client(settings: Settings, role: Role, tools: Sequence[Any]) -> ToolLLMClientDeps:
-    """Guarded tool-calling client for the `role` model, bound to `tools`."""
-    model: str = getattr(settings.models, role)
+def tool_client(
+    settings: Settings, role: Role, tools: Sequence[Any], model: str | None = None
+) -> ToolLLMClientDeps:
+    """Guarded tool-calling client for the `role` model (or `model` if given, e.g. a bake-off
+    candidate; it needs a price in models.prices), bound to `tools`."""
+    model = model or getattr(settings.models, role)
     llm = get_tool_calling_llm(role, tools, _fallback_settings(settings, model))
     return ToolLLMClientDeps.from_settings(settings, llm, model, tools)
 
