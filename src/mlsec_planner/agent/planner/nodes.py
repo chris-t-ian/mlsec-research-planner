@@ -35,6 +35,7 @@ from mlsec_planner.agent.planner.deps import (
 from mlsec_planner.agent.planner.llm_client import (
     BudgetExceeded,
     GuardedLLMCallError,
+    fits_budget,
     guarded_messages_call,
     guarded_node_call,
     messages_prompt_tokens,
@@ -651,11 +652,13 @@ def budget_guard(state: PlannerState, deps: BudgetGuardDeps, *, phase: GuardedPh
 
     Returns {} while the phase fits.
     """
-    remaining = state.get("budget_usd", 0.0) - spent_usd(state)
+    limit = state.get("budget_usd", 0.0)
+    spent = spent_usd(state)
+    remaining = limit - spent
     estimate = phase_estimate_usd(state, deps, phase)
     step = f"budget_guard:{phase}"
     deps.sink.step_started(step, "Budget check", {"phase": phase})
-    fits = estimate <= remaining
+    fits = fits_budget(spent, estimate, limit)
     deps.sink.step_finished(
         step, {"fits": fits}, {"estimate_usd": estimate, "remaining_usd": remaining}
     )

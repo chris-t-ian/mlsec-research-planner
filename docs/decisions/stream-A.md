@@ -130,3 +130,10 @@ session prompts, not here.
 - Options: (1) LocalKBClient over `RetrievalDeps.from_settings` (it builds a judge client that LocalKBClient strips, so no LLM call from retrieval); `--auto-gate1 approve` = `continue` at every Gate 1, else asked on the terminal; checkpoints in `runs/e2e/<ts>.checkpoints.sqlite` next to the JSON; (2) hand-built RetrievalDeps without an LLM.
 - Choice: (1).
 - Reason: reuses the one factory for the index/reranker; Stream B's `_deps_for` guarantees llm=None; `runs/` is git-ignored.
+
+### D18: Money comparisons in micro-dollars
+- Date: 2026-12-09
+- Question: Float sums made an exactly fitting phase look over budget ((0.01 + 0.011326) - 0.01 < 0.011326). How do budget checks compare money?
+- Options: (1) one helper `llm_client.fits_budget(spent, cost, limit)`: round(usd * 1_000_000) of (spent + cost) <= that of limit, used by `_run_guarded` (guarded_call / guarded_messages_call) and `nodes.budget_guard`; (2) round each term separately; (3) an epsilon tolerance.
+- Choice: (1).
+- Reason: Chris's instruction (integer micro-dollars, one helper). Summing before rounding means a limit computed as spent + estimate always maps to the same integer; (2) can disagree by one at half-micro boundaries; (3) is a threshold. The worker budget split in `routing.worker_sends` is a division, not a comparison, and stays in floats.

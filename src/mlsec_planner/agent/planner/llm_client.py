@@ -213,6 +213,21 @@ def worst_case_cost(prompt_tokens: int, max_tokens: int, price: ModelPrice) -> f
     return (prompt_tokens * price.usd_per_1m_in + max_tokens * price.usd_per_1m_out) / 1e6
 
 
+MICRO_USD_PER_USD = 1_000_000
+
+
+def micro_usd(usd: float) -> int:
+    """USD as integer micro-dollars: round(usd * 1_000_000). Every budget comparison goes
+    through fits_budget, so float error never turns an exactly fitting cost into a refusal.
+    """
+    return round(usd * MICRO_USD_PER_USD)
+
+
+def fits_budget(spent_usd: float, cost_usd: float, limit_usd: float) -> bool:
+    """spent + cost <= limit, compared in integer micro-dollars (decision log D18)."""
+    return micro_usd(spent_usd + cost_usd) <= micro_usd(limit_usd)
+
+
 def usage_cost(usage: TokenUsage, price: ModelPrice) -> float:
     """USD of one attempt from its reported usage, at list price (no cache discount)."""
     return (
@@ -235,7 +250,7 @@ def _run_guarded[R](
 
     def before(attempt: int) -> None:
         spent = spent_before + sum(c.usd for c in calls)
-        if spent + attempt_cost > limit:
+        if not fits_budget(spent, attempt_cost, limit):
             logger.info("%s: attempt %d refused by the budget guard", node, attempt)
             raise BudgetExceeded(spent, limit, calls)
 
@@ -273,7 +288,8 @@ def guarded_call[T: BaseModel](
     deps.llm.invoke_structured(schema, system, user, hooks=...) with AttemptHooks:
     - before each attempt: spent = contracts.spent_usd(state) + usd of this call's earlier
       attempts; raise BudgetExceeded(spent, limit, llm_calls so far) when
-      spent + worst_case_cost(prompt_tokens, deps.max_tokens, deps.price) > limit. That
+      spent + worst_case_cost(prompt_tokens, deps.max_tokens, deps.price) > limit (in
+      micro-dollars, see fits_budget). That
       attempt is then never sent (a refused first attempt means no request at all).
     - after each attempt: record one LLMCall (node, model, tokens of that attempt, usd from
       its reported usage, latency).
