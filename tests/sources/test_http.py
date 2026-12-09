@@ -336,3 +336,21 @@ def test_retries_respect_min_interval_and_concurrency(tmp_path: Path) -> None:
     # backoff is only 1 s, yet consecutive request starts are >= min_interval_s apart
     assert all(b - a >= 5.0 for a, b in itertools.pairwise(starts))
     assert len(starts) == 3
+
+
+def test_retry_after_above_cap_fails_fast_but_defers_the_limiter(env: Any) -> None:
+    e = env(status(429, **{"Retry-After": "90"}))  # cap 60 -> defer 90 (<= 2 x cap)
+    deferred: list[float] = []
+    e.limiter.defer = deferred.append  # type: ignore[method-assign]
+    res = e.get()
+    assert isinstance(res, ToolError) and res.kind == "rate_limited" and res.retryable
+    assert len(e.script.requests) == 1 and e.sleeps == []
+    assert deferred == [90.0]
+
+
+def test_deferral_above_cap_is_itself_capped(env: Any) -> None:
+    e = env(status(429, **{"Retry-After": "3600"}))
+    deferred: list[float] = []
+    e.limiter.defer = deferred.append  # type: ignore[method-assign]
+    assert isinstance(e.get(), ToolError)
+    assert deferred == [120.0]  # 2 x max_retry_after_s

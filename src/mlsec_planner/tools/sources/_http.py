@@ -150,6 +150,18 @@ class HttpFetcher:
             retry_after = parse_retry_after(resp.headers.get("Retry-After"), self.rt.now)
             if retry_after is not None:
                 if retry_after > self.cfg.max_retry_after_s:
+                    # Fail fast for this call, but keep every other worker off the service
+                    # for the advertised back-off (capped at twice the patience limit).
+                    pause = min(retry_after, self.cfg.max_retry_after_s * 2)
+                    logger.warning(
+                        "%s asked to retry after %.0f s (> max_retry_after_s %.0f): failing "
+                        "fast, deferring the shared limiter by %.0f s",
+                        self.source.value,
+                        retry_after,
+                        self.cfg.max_retry_after_s,
+                        pause,
+                    )
+                    self.limiter.defer(pause)
                     raise _Fatal(
                         "rate_limited",
                         f"{self.source.value} asked to retry after {retry_after:.0f} s",
