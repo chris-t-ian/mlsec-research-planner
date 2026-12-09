@@ -694,13 +694,9 @@ def budget_guard(state: PlannerState, deps: BudgetGuardDeps, *, phase: GuardedPh
 
     Returns {} while the phase fits.
     """
-    limit = state.get("budget_usd", 0.0)
-    spent = spent_usd(state)
-    remaining = limit - spent
-    estimate = phase_estimate_usd(state, deps, phase)
     step = f"budget_guard:{phase}"
     deps.sink.step_started(step, "Budget check", {"phase": phase})
-    fits = fits_budget(spent, estimate, limit)
+    fits, estimate, remaining = phase_fits(state, deps, phase)
     deps.sink.step_finished(
         step, {"fits": fits}, {"estimate_usd": estimate, "remaining_usd": remaining}
     )
@@ -708,6 +704,17 @@ def budget_guard(state: PlannerState, deps: BudgetGuardDeps, *, phase: GuardedPh
         return {}
     logger.info("budget_guard: %s skipped (needs $%.4f, $%.4f left)", phase, estimate, remaining)
     return {"status": RunStatus.BUDGET_EXHAUSTED}
+
+
+def phase_fits(
+    state: PlannerState, deps: BudgetGuardDeps, phase: GuardedPhase
+) -> tuple[bool, float, float]:
+    """(fits, estimate_usd, remaining_usd) of a phase; the same test as `budget_guard`,
+    without events or status (build_graph asks it before another literature round)."""
+    limit = state.get("budget_usd", 0.0)
+    spent = spent_usd(state)
+    estimate = phase_estimate_usd(state, deps, phase)
+    return fits_budget(spent, estimate, limit), estimate, limit - spent
 
 
 def phase_estimate_usd(state: PlannerState, deps: BudgetGuardDeps, phase: GuardedPhase) -> float:

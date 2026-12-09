@@ -48,9 +48,34 @@ def after_budget_guard(state: PlannerState) -> Literal["continue", "writer"]:
     return "continue" if is_running(state) else "writer"
 
 
-def after_merge(state: PlannerState) -> Literal["literature_worker", "build_judge_context"]:
-    """Another literature round while not saturated and rounds remain; else the judge."""
-    raise NotImplementedError
+def literature_stop_reason(
+    state: PlannerState, *, max_rounds: int, budget_fits: bool
+) -> Literal["continue", "saturated", "max_rounds", "budget", "stopped"]:
+    """Why the literature phase ends after a merge, or "continue" (decision A2.2).
+
+    Another round needs ALL of: the last round added at least planner.saturation_min_new_papers
+    new unique papers (MergedLiterature.saturated is False; the merge counted them after
+    dedupe on canonical ids), fewer than `max_rounds` (planner.max_lit_rounds) rounds so far,
+    and a budget that allows the round (`budget_fits`, from the budget guard's estimate).
+    """
+    literature = state.get("literature")
+    if literature is None or not is_running(state):
+        return "stopped"
+    if literature.saturated:
+        return "saturated"
+    if literature.rounds >= max_rounds:
+        return "max_rounds"
+    return "continue" if budget_fits else "budget"
+
+
+def after_merge(
+    state: PlannerState, *, max_rounds: int, budget_fits: bool = True
+) -> Literal["literature_worker", "build_judge_context"]:
+    """Another literature round (see `literature_stop_reason`), else the judge context.
+    build_graph expands "literature_worker" with `worker_sends`, which passes the papers
+    found so far as exclude_paper_ids so the workers look for what is missing."""
+    reason = literature_stop_reason(state, max_rounds=max_rounds, budget_fits=budget_fits)
+    return "literature_worker" if reason == "continue" else "build_judge_context"
 
 
 def after_judge(state: PlannerState) -> Literal["gate1", "designer", "writer"]:
@@ -86,7 +111,8 @@ def worker_sends(state: PlannerState, *, max_tool_calls: int) -> list[Send]:
     Budget split: remaining = state["budget_usd"] - contracts.spent_usd(state); every task
     gets budget_usd_remaining = remaining / number_of_workers, so the workers running in
     parallel cannot overshoot the run budget together. Round = number of rounds already
-    merged for this pivot (findings are tagged, never reset).
+    merged for this pivot (findings are tagged, never reset). exclude_paper_ids = the plan's
+    avoid_paper_ids plus every id (canonical and alternative) merged for this pivot so far.
     """
     plan = current_plan(state)
     if plan is None:
@@ -94,6 +120,15 @@ def worker_sends(state: PlannerState, *, max_tool_calls: int) -> list[Send]:
     questions = plan.plan.sub_questions[:MAX_WORKERS]
     remaining = max(0.0, state.get("budget_usd", 0.0) - spent_usd(state))
     done = {f.round for f in state.get("findings", []) if f.pivot == plan.pivot}
+    # Later rounds: what this pivot has found so far is excluded, so the workers search for
+    # what is missing (the first round has no merged literature for this pivot yet).
+    literature = state.get("literature")
+    known = (
+        [i for p in literature.papers for i in (p.paper_id, *p.alt_ids)]
+        if done and literature is not None and literature.pivot == plan.pivot
+        else []
+    )
+    exclude = list(dict.fromkeys([*plan.avoid_paper_ids, *known]))
     return [
         Send(
             "literature_worker",
@@ -102,7 +137,7 @@ def worker_sends(state: PlannerState, *, max_tool_calls: int) -> list[Send]:
                 pivot=plan.pivot,
                 round=len(done),
                 sub_question=q,
-                exclude_paper_ids=plan.avoid_paper_ids,
+                exclude_paper_ids=exclude,
                 max_tool_calls=max_tool_calls,
                 budget_usd_remaining=remaining / len(questions),
             ),

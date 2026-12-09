@@ -18,6 +18,7 @@ from langgraph.types import Send
 
 from mlsec_planner.agent.planner import nodes, routing
 from mlsec_planner.agent.planner.deps import GraphDeps
+from mlsec_planner.agent.planner.views import is_running
 from mlsec_planner.config import Settings
 from mlsec_planner.contracts import PlannerState, RunStatus
 
@@ -72,7 +73,29 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph[PlannerState, Any, Any, A
         "budget_literature", after_budget_literature, ["literature_worker", "writer"]
     )
     g.add_edge("literature_worker", "merge")
-    g.add_edge("merge", "build_judge_context")
+    max_rounds = deps.merge.settings.planner.max_lit_rounds
+
+    def after_merge(state: PlannerState) -> str | list[Send]:
+        """Saturation loop (A2.2). A stop for budget goes on to the judge context with what
+        was found; it does not end the run (the judge's own guard decides about the judge)."""
+        fits = is_running(state) and nodes.phase_fits(state, guard, "literature")[0]
+        reason = routing.literature_stop_reason(state, max_rounds=max_rounds, budget_fits=fits)
+        lit = state.get("literature")
+        deps.merge.sink.step_started("literature_round", "Literature rounds", None)
+        deps.merge.sink.step_finished(
+            "literature_round",
+            {"another_round": reason == "continue", "reason": reason},
+            {
+                "rounds": lit.rounds if lit else 0,
+                "new_papers_last_round": lit.new_papers_last_round if lit else 0,
+                "max_rounds": max_rounds,
+            },
+        )
+        if reason != "continue":
+            return "build_judge_context"
+        return routing.worker_sends(state, max_tool_calls=max_tool_calls) or "build_judge_context"
+
+    g.add_conditional_edges("merge", after_merge, ["literature_worker", "build_judge_context"])
     g.add_edge("build_judge_context", "budget_judge")
     g.add_conditional_edges("budget_judge", _after_budget_judge, ["judge", "writer"])
     g.add_conditional_edges("judge", routing.after_judge, ["gate1", "writer"])
