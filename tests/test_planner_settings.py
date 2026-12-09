@@ -17,6 +17,7 @@ EXPECTED_KEYS = {
     "judge_max_passages_per_paper",
     "lit_top_k",
     "use_fallback_model",
+    "design_enabled",
 }
 
 

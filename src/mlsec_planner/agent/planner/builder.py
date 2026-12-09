@@ -18,7 +18,7 @@ from langgraph.types import Send
 
 from mlsec_planner.agent.planner import nodes, routing
 from mlsec_planner.agent.planner.deps import GraphDeps
-from mlsec_planner.agent.planner.views import is_running
+from mlsec_planner.agent.planner.views import current_assessment, is_running
 from mlsec_planner.config import Settings
 from mlsec_planner.contracts import PlannerState, RunStatus
 
@@ -30,6 +30,19 @@ def _after_gate1(state: PlannerState) -> str:
 
 def _after_budget_judge(state: PlannerState) -> str:
     return "judge" if routing.after_budget_guard(state) == "continue" else "writer"
+
+
+def _after_judge_design(state: PlannerState) -> str:
+    """Design enabled: a run that is not ALREADY_DONE and has an assessment gets designed
+    (after_judge sends it to the writer until the designer is its target)."""
+    target = routing.after_judge(state)
+    if target == "writer" and is_running(state) and current_assessment(state) is not None:
+        return "budget_design"
+    return target
+
+
+def _after_budget_design(state: PlannerState) -> str:
+    return "designer" if routing.after_budget_guard(state) == "continue" else "writer"
 
 
 def build_graph(deps: GraphDeps) -> CompiledStateGraph[PlannerState, Any, Any, Any]:
@@ -58,6 +71,12 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph[PlannerState, Any, Any, A
     )
     g.add_node("judge", partial(nodes.judge_node, deps=deps.judge))
     g.add_node("writer", partial(nodes.writer_node, deps=deps.writer))
+    design = deps.designer.settings.planner.design_enabled
+    if design and guard.designer_llm is None:
+        raise ValueError("planner.design_enabled needs BudgetGuardDeps.designer_llm")
+    if design:  # critic and Gate 2 are wired later: designer -> writer for now
+        g.add_node("budget_design", partial(nodes.budget_guard, deps=guard, phase="design"))
+        g.add_node("designer", partial(nodes.designer_node, deps=deps.designer))
 
     g.add_edge(START, "planner")
     g.add_conditional_edges("planner", routing.after_planner, ["gate1", "writer"])
@@ -98,7 +117,12 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph[PlannerState, Any, Any, A
     g.add_conditional_edges("merge", after_merge, ["literature_worker", "build_judge_context"])
     g.add_edge("build_judge_context", "budget_judge")
     g.add_conditional_edges("budget_judge", _after_budget_judge, ["judge", "writer"])
-    g.add_conditional_edges("judge", routing.after_judge, ["gate1", "writer"])
+    if design:
+        g.add_conditional_edges("judge", _after_judge_design, ["gate1", "budget_design", "writer"])
+        g.add_conditional_edges("budget_design", _after_budget_design, ["designer", "writer"])
+        g.add_edge("designer", "writer")
+    else:
+        g.add_conditional_edges("judge", routing.after_judge, ["gate1", "writer"])
     g.add_edge("writer", END)
     return g.compile(checkpointer=deps.checkpointer)
 

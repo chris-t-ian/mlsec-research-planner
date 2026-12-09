@@ -20,6 +20,7 @@ from mlsec_planner.agent.planner.passage_scorer import PassageScorer
 from mlsec_planner.agent.planner.prompt_files import PromptFiles
 from mlsec_planner.config import Settings
 from mlsec_planner.events import EventSink
+from mlsec_planner.experiments.estimate import EstimateCoefficients
 from mlsec_planner.tools.sources.base import SourceClient
 
 
@@ -71,6 +72,9 @@ class DesignerDeps:
     settings: Settings
     llm: LLMClientDeps  # returns DesignOut, then the template's config
     sink: EventSink
+    prompts: PromptFiles = field(default_factory=PromptFiles)  # tests inject fixtures
+    # Chris has not measured these yet: None means the design carries no estimate.
+    estimate_coefficients: EstimateCoefficients | None = None
 
 
 @dataclass
@@ -104,6 +108,7 @@ class BudgetGuardDeps:
     worker_llm: ToolLLMClientDeps
     judge_llm: LLMClientDeps
     prompts: PromptFiles = field(default_factory=PromptFiles)  # tests inject fixtures
+    designer_llm: LLMClientDeps | None = None  # phase "design"; None: no estimate, the phase fits
 
 
 @dataclass
