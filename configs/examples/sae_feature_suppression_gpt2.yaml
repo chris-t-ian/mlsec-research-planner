@@ -1,0 +1,17 @@
+# Schema example only: template is a GPU stub and not runnable.
+# sae_release, layer and feature_ids are placeholders to be chosen by Chris.
+template: sae_feature_suppression
+experiment_id: sae-feature-suppression-gpt2
+hypothesis: >-
+  A short optimised suffix lowers the activation of the chosen SAE features on GPT-2 small
+  more than a random suffix of the same length.
+seeds: [0, 1, 2, 3, 4]
+model: gpt2-small
+sae_release: gpt2-small-res-jb
+layer: 6
+feature_ids: [1, 2]
+suffix_tokens: 8
+fluency_constraint: perplexity
+n_prompts: 100
+baselines: [random_suffix, no_suffix]
+metrics: [feature_activation_drop, output_kl]

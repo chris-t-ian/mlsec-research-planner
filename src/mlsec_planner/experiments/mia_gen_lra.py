@@ -13,4 +13,6 @@ def run_mia_gen_lra(config: MIAGenLRAConfig, seed: int) -> dict[str, float]:
     """Run one seed of `config`. Returns metric name -> value for config.metrics and
     config.secondary_metrics, for Gen-LRA and each baseline. Core owned by Chris.
     """
-    raise NotImplementedError
+    raise NotImplementedError(
+        "Chris-owned: MIA core (splits, generator training, Gen-LRA scoring, metrics)"
+    )
