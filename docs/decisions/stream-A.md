@@ -123,3 +123,10 @@ session prompts, not here.
 - Options: (1) catch, record ToolError(kind="http", retryable=False, message=exception type only); (2) let it propagate.
 - Choice: (1).
 - Reason: errors never cross a node boundary; the exception text may contain upstream data.
+
+### D17: Smoke script wiring
+- Date: 2026-12-09
+- Question: How does `scripts/run_planner_e2e.py` build sources, Gate 1 answers and outputs?
+- Options: (1) LocalKBClient over `RetrievalDeps.from_settings` (it builds a judge client that LocalKBClient strips, so no LLM call from retrieval); `--auto-gate1 approve` = `continue` at every Gate 1, else asked on the terminal; checkpoints in `runs/e2e/<ts>.checkpoints.sqlite` next to the JSON; (2) hand-built RetrievalDeps without an LLM.
+- Choice: (1).
+- Reason: reuses the one factory for the index/reranker; Stream B's `_deps_for` guarantees llm=None; `runs/` is git-ignored.
