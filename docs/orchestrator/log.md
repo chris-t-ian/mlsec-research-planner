@@ -195,3 +195,4 @@
 - Review 46c0f2a (gate hygiene, D33): MERGE (1318 passed). For Chris: after a revise that ends
   in budget stop/failure, the report shows the unrevised revision-0 design with only the generic
   partial-report warning.
+- MERGED gate follow-ups: 6eb1d80.
