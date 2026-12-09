@@ -74,18 +74,22 @@ def build_graph_deps(
     retrieval: RetrievalDeps | None,
     *,
     sources: Sequence[Source] | None = None,
+    worker_model: str | None = None,
     infra_factory: Callable[[Settings], SourceInfra] = build_infra,
     clients_factory: Callable[
         [SourceInfra, RetrievalDeps | None], dict[Source, SourceClient]
     ] = build_source_clients,
 ) -> Wiring:
-    """GraphDeps for one run. Calls `infra_factory` and `clients_factory` once each."""
+    """GraphDeps for one run. Calls `infra_factory` and `clients_factory` once each.
+
+    `worker_model` replaces the model of the literature workers only (bake-off); planner,
+    judge, designer and critic keep the configured models."""
     infra = infra_factory(settings)
     try:
         selected = select_sources(clients_factory(infra, retrieval), sources)
         planner_llm = structured_client(settings, "main")
         judge_llm = structured_client(settings, "judge")
-        worker_llm = tool_client(settings, "main", worker_tools(selected))
+        worker_llm = tool_client(settings, "main", worker_tools(selected), worker_model)
         deps = GraphDeps(
             planner=PlannerDeps(settings, planner_llm, sink),
             gate1=Gate1Deps(sink),
