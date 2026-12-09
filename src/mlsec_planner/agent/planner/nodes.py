@@ -833,7 +833,9 @@ def _design_estimate_usd(state: PlannerState, deps: BudgetGuardDeps, plan: Resea
     prompt also carries the prose, bounded by the output cap."""
     d = deps.designer_llm
     assessment = assessment_for(state, plan)
-    if d is None or assessment is None:
+    if d is None:
+        raise ValueError("BudgetGuardDeps.designer_llm is required when planner.design_enabled")
+    if assessment is None:
         return 0.0
     template = template_for(plan.plan.topic)
     extra: dict[str, Any] = {}

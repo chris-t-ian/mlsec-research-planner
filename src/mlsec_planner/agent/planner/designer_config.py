@@ -30,11 +30,15 @@ def config_out_model(template: str) -> type[ExperimentConfigBase]:
             return {k: v for k, v in data.items() if k not in fixed}
         return data
 
-    def json_schema(_cls: Any, *args: Any, **kwargs: Any) -> dict[str, Any]:
-        return cls.llm_json_schema()
+    name = f"{cls.__name__}LLM"
 
-    return type(  # a named subclass so the structured-output tool is called "<Name>LLM"
-        f"{cls.__name__}LLM",
+    def json_schema(_cls: Any, *args: Any, **kwargs: Any) -> dict[str, Any]:
+        # The title becomes the tool name; the response parser looks the tool up by the class
+        # name, so both must be the same ("<Name>LLM").
+        return {**cls.llm_json_schema(), "title": name}
+
+    return type(
+        name,
         (cls,),
         {
             "__module__": __name__,

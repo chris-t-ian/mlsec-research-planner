@@ -8,6 +8,7 @@ from typing import Any
 
 import contract_factories as f
 import planner_fakes as pf
+import pytest
 from langchain_core.utils.function_calling import convert_to_openai_tool
 from pydantic import SecretStr
 
@@ -102,6 +103,57 @@ def test_llm_schema_has_no_fixed_fields() -> None:
     props = convert_to_openai_tool(MIA_OUT)["function"]["parameters"]["properties"]
     assert not set(props) & TEMPLATES["mia_gen_lra"].FIXED_FIELDS
     assert "generator" in props
+
+
+@pytest.mark.parametrize("template", sorted(TEMPLATES))
+def test_advertised_tool_name_is_the_name_the_parser_expects(template: str) -> None:
+    """with_structured_output(function_calling) parses by class name: the tool sent to the
+    provider must carry that same name (not the parent config's)."""
+    schema = config_out_model(template)
+    tool_name = convert_to_openai_tool(schema)["function"]["name"]
+    assert tool_name == schema.__name__
+    data = {
+        "mia_gen_lra": f.mia_config_data(),
+        "sae_feature_suppression": f.sae_config_data(),
+        "backdoor_poisoning": f.backdoor_config_data(),
+    }[template]
+    msg = pf.structured_reply(f.design_out())
+    msg.tool_calls[0] = {"name": tool_name, "args": data, "id": "c"}
+    llm, _ = pf.llm_deps([msg])
+    out, _usage = llm.llm.invoke_structured(schema, "s", "u")
+    assert isinstance(out, schema)
+
+
+def test_design_enabled_without_designer_llm_is_a_configuration_error() -> None:
+    llm, _ = pf.llm_deps([])
+    deps = BudgetGuardDeps(SETTINGS, SINK, None, llm, prompts=pf.PROMPTS)  # type: ignore[arg-type]
+    with pytest.raises(ValueError, match="designer_llm"):
+        nodes.budget_guard(design_state(), deps, phase="design")  # type: ignore[arg-type]
+
+
+def test_graph_build_with_flag_needs_designer_llm(tmp_path: Path) -> None:
+    settings = SETTINGS.model_copy(
+        update={"planner": SETTINGS.planner.model_copy(update={"design_enabled": True})}
+    )
+    llm, _ = pf.llm_deps([])
+    saver = make_checkpointer(tmp_path / "cp2.sqlite")
+    deps = GraphDeps(
+        planner=PlannerDeps(settings, llm, SINK, prompts=pf.PROMPTS),
+        gate1=Gate1Deps(SINK),
+        literature_worker=LiteratureWorkerDeps(settings, pf.tool_llm_deps([])[0], [], SINK),
+        merge=MergeDeps(settings, SINK),
+        judge_context=JudgeContextDeps(settings, SINK),
+        judge=JudgeDeps(settings, llm, SINK),
+        designer=DesignerDeps(settings, llm, SINK),
+        critic=CriticDeps(settings, llm, SINK),
+        gate2=Gate2Deps(SINK),
+        writer=WriterDeps(settings, SINK),
+        budget_guard=BudgetGuardDeps(settings, SINK, pf.tool_llm_deps([])[0], llm),
+        checkpointer=saver,
+    )
+    with pytest.raises(ValueError, match="designer_llm"):
+        build_graph(deps)
+    saver.conn.close()
 
 
 def test_topic_without_template_is_prose_only() -> None:
