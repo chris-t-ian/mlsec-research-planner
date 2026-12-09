@@ -7,8 +7,9 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal
 
+from langchain_core.messages import HumanMessage, SystemMessage
 from langgraph.types import interrupt
 from pydantic import ValidationError
 
@@ -25,13 +26,24 @@ from mlsec_planner.agent.planner.deps import (
     PlannerDeps,
     WriterDeps,
 )
-from mlsec_planner.agent.planner.llm_client import guarded_node_call
-from mlsec_planner.agent.planner.messages import judge_prompt, judge_retry_message
+from mlsec_planner.agent.planner.llm_client import (
+    guarded_node_call,
+    messages_prompt_tokens,
+    structured_prompt_tokens,
+    worst_case_cost,
+)
+from mlsec_planner.agent.planner.messages import (
+    judge_prompt,
+    judge_retry_message,
+    worker_prompt,
+)
 from mlsec_planner.agent.planner.prompt_files import load_prompt, render_prompt
 from mlsec_planner.agent.planner.spotlight import new_boundary, untrusted_block
 from mlsec_planner.agent.planner.views import assessment_for, is_running
 from mlsec_planner.contracts import (
+    MAX_JUDGE_RETRIES,
     MAX_PIVOTS,
+    MAX_WORKERS,
     Confidence,
     Gate1Decision,
     Gate1Request,
@@ -419,17 +431,60 @@ def writer_node(state: PlannerState, deps: WriterDeps) -> StateUpdate:
     return {"report": report, "status": status}
 
 
-def budget_guard(state: PlannerState, deps: BudgetGuardDeps) -> StateUpdate:
-    """Graceful routing checkpoint, run before each phase (planning, a literature round, the
-    judge, design, critic). It is NOT the hard stop: that is llm_client.guarded_call /
-    guarded_messages_call, which refuses any single LLM attempt that could overshoot.
+GuardedPhase = Literal["literature", "judge"]
 
-    remaining = state["budget_usd"] - contracts.spent_usd(state). When the next phase's
-    estimated worst-case cost (llm_client.worst_case_cost over the calls that phase can
-    make) does not fit `remaining`, the phase is not started: sets status
-    BUDGET_EXHAUSTED so the graph routes to the writer for a partial report with what the
-    earlier phases produced.
 
-    Returns {} while the next phase fits.
+def budget_guard(state: PlannerState, deps: BudgetGuardDeps, *, phase: GuardedPhase) -> StateUpdate:
+    """Graceful routing checkpoint before a phase (literature, judge). It is NOT the hard
+    stop: that is llm_client.guarded_call / guarded_messages_call, which refuses any single
+    LLM attempt that could overshoot.
+
+    remaining = state["budget_usd"] - contracts.spent_usd(state). When the phase's estimate
+    (phase_estimate_usd) does not fit, the phase is not started: status BUDGET_EXHAUSTED,
+    and the graph routes to the writer for a partial report.
+
+    Returns {} while the phase fits.
     """
-    raise NotImplementedError
+    remaining = state.get("budget_usd", 0.0) - spent_usd(state)
+    estimate = phase_estimate_usd(state, deps, phase)
+    step = f"budget_guard:{phase}"
+    deps.sink.step_started(step, "Budget check", {"phase": phase})
+    fits = estimate <= remaining
+    deps.sink.step_finished(
+        step, {"fits": fits}, {"estimate_usd": estimate, "remaining_usd": remaining}
+    )
+    if fits:
+        return {}
+    logger.info("budget_guard: %s skipped (needs $%.4f, $%.4f left)", phase, estimate, remaining)
+    return {"status": RunStatus.BUDGET_EXHAUSTED}
+
+
+def phase_estimate_usd(state: PlannerState, deps: BudgetGuardDeps, phase: GuardedPhase) -> float:
+    """Worst-case cost of a phase, per decision 4.
+
+    literature: for each of the first MAX_WORKERS sub-questions, worker_max_tool_calls steps
+    at the worst-case cost of that worker's first step (prompt incl. tool schemas, plus the
+    full output cap). Later steps carry tool results too; the output cap dominates at
+    current prices and each worker's hard stop covers the rest (decision log D6).
+    judge: one attempt plus one retry, each at the worst-case cost of the real judge
+    prompt (judge context already built).
+    """
+    plan = current_plan(state)
+    if plan is None:
+        return 0.0
+    if phase == "literature":
+        w = deps.worker_llm
+        total = 0.0
+        for q in plan.plan.sub_questions[:MAX_WORKERS]:
+            system, user = worker_prompt(q)
+            messages = [SystemMessage(content=system), HumanMessage(content=user)]
+            step = worst_case_cost(messages_prompt_tokens(w, messages), w.max_tokens, w.price)
+            total += deps.settings.planner.worker_max_tool_calls * step
+        return total
+    context = state.get("judge_context")
+    if context is None:
+        return 0.0
+    j = deps.judge_llm
+    system, user = judge_prompt(plan, context)
+    tokens = structured_prompt_tokens(j, NoveltyOut, system, user)
+    return (1 + MAX_JUDGE_RETRIES) * worst_case_cost(tokens, j.max_tokens, j.price)

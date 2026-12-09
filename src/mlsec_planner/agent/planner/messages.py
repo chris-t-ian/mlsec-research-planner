@@ -11,7 +11,7 @@ from collections.abc import Sequence
 
 from mlsec_planner.agent.planner.prompt_files import load_prompt, render_prompt
 from mlsec_planner.agent.planner.spotlight import new_boundary, untrusted_block
-from mlsec_planner.contracts import JudgeContext, ResearchPlan
+from mlsec_planner.contracts import JudgeContext, ResearchPlan, SubQuestion
 
 
 def judge_prompt(plan: ResearchPlan, context: JudgeContext) -> tuple[str, str]:
@@ -47,3 +47,11 @@ def judge_retry_message(user: str, problems: Sequence[str]) -> str:
     problems quote the judge's own output, which may echo retrieved text: spotlighted."""
     block = untrusted_block(new_boundary(), {"kind": "rejected_answer"}, "\n".join(problems))
     return user + "\n\n" + render_prompt("judge_retry", problems=block)
+
+
+def worker_prompt(sub_question: SubQuestion) -> tuple[str, str]:
+    """(system, first user message) of a literature worker. The sub-question is the plan the
+    user approved at Gate 1, not retrieved text, so it is not spotlighted."""
+    queries = "\n".join(f"- {q}" for q in sub_question.search_queries)
+    user = render_prompt("worker_user", question=sub_question.question, search_queries=queries)
+    return load_prompt("worker"), user

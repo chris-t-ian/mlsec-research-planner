@@ -72,7 +72,7 @@ def graph_deps(planner_steps: list[Any], checkpointer: SqliteSaver | None) -> Gr
         critic=CriticDeps(SETTINGS, unused, SINK),
         gate2=Gate2Deps(SINK),
         writer=WriterDeps(SETTINGS, SINK),
-        budget_guard=BudgetGuardDeps(SETTINGS, SINK),
+        budget_guard=BudgetGuardDeps(SETTINGS, SINK, unused_tools, unused),
         checkpointer=checkpointer,
     )
 

@@ -61,7 +61,7 @@ GRAPH_DEPS = GraphDeps(
     critic=CriticDeps(SETTINGS, LLM, SINK),
     gate2=Gate2Deps(SINK),
     writer=WriterDeps(SETTINGS, SINK),
-    budget_guard=BudgetGuardDeps(SETTINGS, SINK),
+    budget_guard=BudgetGuardDeps(SETTINGS, SINK, TOOL_LLM, LLM),
     checkpointer=None,
 )
 D = GRAPH_DEPS
@@ -76,7 +76,6 @@ CALLS: dict[str, Callable[[], object]] = {
     "designer_node": lambda: nodes.designer_node(STATE, D.designer),
     "critic_node": lambda: nodes.critic_node(STATE, D.critic),
     "gate2_node": lambda: nodes.gate2_node(STATE, D.gate2),
-    "budget_guard": lambda: nodes.budget_guard(STATE, D.budget_guard),
     # routing
     "after_merge": lambda: routing.after_merge(STATE),
     "after_critic": lambda: routing.after_critic(STATE),

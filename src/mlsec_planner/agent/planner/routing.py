@@ -36,6 +36,11 @@ def after_gate1(
     return "literature_worker"
 
 
+def after_budget_guard(state: PlannerState) -> Literal["continue", "writer"]:
+    """The phase fits -> continue with it; budget exhausted -> writer (partial report)."""
+    return "continue" if is_running(state) else "writer"
+
+
 def after_merge(state: PlannerState) -> Literal["literature_worker", "build_judge_context"]:
     """Another literature round while not saturated and rounds remain; else the judge."""
     raise NotImplementedError

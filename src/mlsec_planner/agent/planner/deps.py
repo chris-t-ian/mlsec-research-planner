@@ -90,8 +90,14 @@ class WriterDeps:
 
 @dataclass
 class BudgetGuardDeps:
-    settings: Settings
+    """The guard never calls an LLM: it reads price, output cap, token estimator and tool
+    schemas of the clients the next phase will use (the same objects as in
+    LiteratureWorkerDeps / JudgeDeps)."""
+
+    settings: Settings  # planner.worker_max_tool_calls
     sink: EventSink
+    worker_llm: ToolLLMClientDeps
+    judge_llm: LLMClientDeps
 
 
 @dataclass

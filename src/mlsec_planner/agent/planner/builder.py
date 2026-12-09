@@ -2,8 +2,9 @@
 
 Target: Planner -> Gate 1 -> literature workers (Send fan-out, max 3) -> merge -> judge
 context -> judge -> designer -> critic -> Gate 2 -> writer, with budget_guard before each
-phase. This session wires Planner -> Gate 1 -> workers -> merge -> judge context -> judge
--> writer; designer, critic and Gate 2 come next session (routes to them go to the writer).
+phase. This session wires Planner -> Gate 1 -> budget_literature -> workers -> merge ->
+judge context -> budget_judge -> judge -> writer; designer, critic and Gate 2 come next
+session (routes to them go to the writer).
 """
 
 from __future__ import annotations
@@ -21,9 +22,19 @@ from mlsec_planner.config import Settings
 from mlsec_planner.contracts import PlannerState, RunStatus
 
 
-def _after_gate1(state: PlannerState) -> str | list[Send]:
+def _after_gate1(state: PlannerState) -> str:
     target = routing.after_gate1(state)
-    return routing.worker_sends(state) if target == "literature_worker" else target
+    return "budget_literature" if target == "literature_worker" else target
+
+
+def _after_budget_literature(state: PlannerState) -> str | list[Send]:
+    if routing.after_budget_guard(state) == "writer":
+        return "writer"
+    return routing.worker_sends(state)
+
+
+def _after_budget_judge(state: PlannerState) -> str:
+    return "judge" if routing.after_budget_guard(state) == "continue" else "writer"
 
 
 def build_graph(deps: GraphDeps) -> CompiledStateGraph[PlannerState, Any, Any, Any]:
@@ -36,7 +47,10 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph[PlannerState, Any, Any, A
     if deps.checkpointer is None:
         raise ValueError("build_graph needs a checkpointer (checkpoint.make_checkpointer)")
     g = StateGraph(PlannerState)
+    guard = deps.budget_guard
     g.add_node("planner", partial(nodes.planner_node, deps=deps.planner))
+    g.add_node("budget_literature", partial(nodes.budget_guard, deps=guard, phase="literature"))
+    g.add_node("budget_judge", partial(nodes.budget_guard, deps=guard, phase="judge"))
     g.add_node("gate1", partial(nodes.gate1_node, deps=deps.gate1))
     g.add_node(
         "literature_worker",
@@ -52,10 +66,14 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph[PlannerState, Any, Any, A
 
     g.add_edge(START, "planner")
     g.add_conditional_edges("planner", routing.after_planner, ["gate1", "writer"])
-    g.add_conditional_edges("gate1", _after_gate1, ["planner", "literature_worker", "writer"])
+    g.add_conditional_edges("gate1", _after_gate1, ["planner", "budget_literature", "writer"])
+    g.add_conditional_edges(
+        "budget_literature", _after_budget_literature, ["literature_worker", "writer"]
+    )
     g.add_edge("literature_worker", "merge")
     g.add_edge("merge", "build_judge_context")
-    g.add_edge("build_judge_context", "judge")
+    g.add_edge("build_judge_context", "budget_judge")
+    g.add_conditional_edges("budget_judge", _after_budget_judge, ["judge", "writer"])
     g.add_conditional_edges("judge", routing.after_judge, ["gate1", "writer"])
     g.add_edge("writer", END)
     return g.compile(checkpointer=deps.checkpointer)

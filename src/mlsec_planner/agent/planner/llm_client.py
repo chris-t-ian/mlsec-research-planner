@@ -283,8 +283,7 @@ def guarded_call[T: BaseModel](
     The prompt-token count includes the JSON schema of `schema`: the wrapper sends it as the
     function definition of the structured-output call.
     """
-    schema_json = json.dumps(convert_to_openai_tool(schema), sort_keys=True)
-    prompt_tokens = deps.count_tokens("\n".join((system, user, schema_json)))
+    prompt_tokens = structured_prompt_tokens(deps, schema, system, user)
 
     def invoke(hooks: AttemptHooks) -> T:
         out, _usage = deps.llm.invoke_structured(schema, system, user, hooks=hooks)
@@ -319,7 +318,7 @@ def guarded_messages_call(
     deps.price) > limit. Returns the AIMessage and one LLMCall per attempt; LLMCallError is
     re-raised as GuardedLLMCallError.
     """
-    prompt_tokens = deps.count_tokens(_messages_text(messages) + "\n" + deps.tool_schemas_json)
+    prompt_tokens = messages_prompt_tokens(deps, messages)
 
     def invoke(hooks: AttemptHooks) -> AIMessage:
         return deps.llm.invoke_messages(messages, hooks=hooks)
@@ -333,6 +332,20 @@ def guarded_messages_call(
         model=deps.model,
         price=deps.price,
     )
+
+
+def structured_prompt_tokens(
+    deps: LLMClientDeps, schema: type[BaseModel], system: str, user: str
+) -> int:
+    """Prompt-token estimate of one structured call: system, user and the output schema
+    (sent as the function definition). Used by guarded_call and by budget_guard."""
+    schema_json = json.dumps(convert_to_openai_tool(schema), sort_keys=True)
+    return deps.count_tokens("\n".join((system, user, schema_json)))
+
+
+def messages_prompt_tokens(deps: ToolLLMClientDeps, messages: Sequence[BaseMessage]) -> int:
+    """Prompt-token estimate of one tool-calling step: messages plus bound tool schemas."""
+    return deps.count_tokens(_messages_text(messages) + "\n" + deps.tool_schemas_json)
 
 
 def _messages_text(messages: Sequence[BaseMessage]) -> str:

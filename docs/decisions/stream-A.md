@@ -46,3 +46,31 @@ session prompts, not here.
 - Options: (1) pass a state view with the first call's LLMCalls appended; (2) add a parameter to `guarded_call`.
 - Choice: (1).
 - Reason: keeps the documented `guarded_call` signature; same arithmetic.
+
+### D6: Literature phase estimate, prompt size per step
+- Date: 2026-12-09
+- Question: Decision 4 needs a worst-case step cost before the worker has run; later steps also carry tool results of unknown size.
+- Options: (1) every step priced with the worker's first-step prompt (system + sub-question + tool schemas) plus the full output cap; (2) add a chars-per-token constant to bound future tool results.
+- Choice: (1). The output-cap term is exact; growth of the input is covered by each worker's hard stop at budget/n_workers.
+- Reason: (2) would introduce a new threshold (Chris-owned); at current prices the output cap dominates (8192 x $0.18/1M per main-model step).
+
+### D7: Judge phase estimate
+- Date: 2026-12-09
+- Question: What exactly is "one attempt + one retry"?
+- Options: (1) 2 x worst case of the first-attempt judge prompt; (2) also count the wrapper's parse retries (llm.max_retries).
+- Choice: (1), using `1 + MAX_JUDGE_RETRIES`; the retry note's extra tokens are not added.
+- Reason: matches decision 4 literally; wrapper-level retries stay under the per-attempt hard stop.
+
+### D8: budget_guard wiring
+- Date: 2026-12-09
+- Question: How does one `budget_guard` function serve two phases and know prices?
+- Options: (1) keyword `phase` bound per graph node (`budget_literature`, `budget_judge`), BudgetGuardDeps holds the worker/judge client deps read-only; (2) one node inferring the phase from state.
+- Choice: (1); the guard counts tokens with the same helpers as the hard stop (`structured_prompt_tokens`, `messages_prompt_tokens`) and the same prompt builders as the nodes (`messages.py`).
+- Reason: explicit graph, no duplicated prompt assembly; estimate and actual call cannot drift apart.
+
+### D9: Worker prompt files created before Task 4
+- Date: 2026-12-09
+- Question: The literature estimate needs the worker's prompt, which belongs to Task 4.
+- Options: (1) create `prompts/worker.md` and `worker_user.md` DRAFT stubs and `messages.worker_prompt` now; (2) estimate without the prompt.
+- Choice: (1); the sub-question is not spotlighted (it is the plan approved at Gate 1, not retrieved text).
+- Reason: decision 8 approved worker.md as a DRAFT stub; Task 4 reuses the same builder.
