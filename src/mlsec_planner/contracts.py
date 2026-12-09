@@ -3,6 +3,8 @@
 DRAFT for Chris's review. Decisions 1 to 5 of 2026-12-08 applied (see handoff doc, section 3).
 v0.3.0: ruff-clean (line length 100), CHECKPOINT_TYPES allow-list for the LangGraph serializer.
 v1.0.0: hyphen-insensitive quote matching, generator_epochs up to Synthcity defaults. FROZEN.
+v1.0.1: Gate1Request.error (rejected resume value); ResearchPlan comment fixed (one entry per
+        Gate 1 round, not per pivot).
 Do not add `from __future__ import annotations`: the checkpoint coverage test resolves
 PlannerState with get_type_hints().
 
@@ -44,7 +46,7 @@ from pydantic import (
     model_validator,
 )
 
-CONTRACTS_VERSION = "1.0.0"
+CONTRACTS_VERSION = "1.0.1"
 
 # ---------------------------------------------------------------------------
 # Constants that define correctness (tunables such as top_k live in settings.yaml)
@@ -216,7 +218,11 @@ class PlanOut(StrictModel):
 
 
 class ResearchPlan(StrictModel):
-    """Record: one plan per pivot."""
+    """Record: one plan per Gate 1 round.
+
+    `plans` holds one entry per Gate 1 round. The pivot counter increments only after an
+    ALREADY_DONE verdict, so several plans may share a pivot number; the last one wins.
+    """
 
     idea: str  # idea text this plan was made from (original or refined)
     pivot: int = Field(ge=0, le=MAX_PIVOTS)
@@ -472,12 +478,18 @@ class NoveltyAssessment(StrictModel):
 
 
 class Gate1Request(StrictModel):
-    """Shown after the Planner, and again after an ALREADY_DONE verdict."""
+    """Shown after the Planner, and again after an ALREADY_DONE verdict.
+
+    `error` is set when the previous resume value was rejected: a refine with
+    pivots_left == 0, or a resume value that fails Gate1Decision validation. There is no
+    allowed_actions field: pivots_left == 0 already implies that refine is unavailable.
+    """
 
     kind: Literal["gate1"] = "gate1"
     plan: ResearchPlan
     assessment: NoveltyAssessment | None  # None on the first pass
     pivots_left: int = Field(ge=0, le=MAX_PIVOTS)
+    error: str | None = Field(default=None, max_length=500)
 
 
 class Gate1Decision(StrictModel):
@@ -791,7 +803,7 @@ class ResearchReport(StrictModel):
     run_id: str
     status: RunStatus
     idea: str
-    plans: list[ResearchPlan]  # one per pivot, shows the pivot history
+    plans: list[ResearchPlan]  # one per Gate 1 round (see ResearchPlan), last one wins
     assessment: NoveltyAssessment | None
     design: ExperimentDesign | None
     critic: CriticReport | None

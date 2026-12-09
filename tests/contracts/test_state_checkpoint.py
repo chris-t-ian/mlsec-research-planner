@@ -125,6 +125,26 @@ def test_serde_round_trips_every_allowed_model(saver: SqliteSaver) -> None:
         assert back is member
 
 
+# ------------------------------------------------------------ v1.0.1: Gate1Request.error
+
+
+@pytest.mark.parametrize(
+    "request_",
+    [
+        f.gate1_request(),
+        f.gate1_request(pivots_left=0, error="No pivots left: choose continue or stop."),
+    ],
+    ids=["without-error", "with-error"],
+)
+def test_gate1_request_error_round_trips(saver: SqliteSaver, request_: Gate1Request) -> None:
+    from_json = Gate1Request.model_validate_json(request_.model_dump_json())
+    assert from_json == request_
+    back = saver.serde.loads_typed(saver.serde.dumps_typed(request_))
+    assert type(back) is Gate1Request
+    assert back == request_
+    assert back.error == request_.error
+
+
 # ----------------------------------------------------------------------- graph round-trip
 
 
