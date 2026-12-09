@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 import json
-import subprocess
+import runpy
+import sys
 from pathlib import Path
 
 import contract_factories as f
 import pytest
 import yaml
 
+from mlsec_planner import config as config_mod
 from mlsec_planner.config import PROJECT_ROOT
 from mlsec_planner.experiments import runner as runner_mod
 from mlsec_planner.experiments.cli import main
@@ -152,12 +154,14 @@ def test_cli_missing_and_stub_configs(tmp_path: Path, capsys: pytest.CaptureFixt
     assert "not runnable" in capsys.readouterr().err
 
 
-def test_run_py_subprocess_missing_config(tmp_path: Path) -> None:
-    r = subprocess.run(
-        ["uv", "run", "python", "run.py", "--config", str(tmp_path / "no.yaml")],
-        cwd=PROJECT_ROOT,
-        capture_output=True,
-        text=True,
-        timeout=120,
-    )
-    assert r.returncode != 0 and "Traceback" not in r.stderr
+def test_run_py_entry_missing_config(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """Execute run.py's __main__ path in-process (no subprocess, no network)."""
+    argv = ["run.py", "--config", str(tmp_path / "no.yaml")]
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(sys, "argv", argv)
+        mp.setattr(config_mod, "configure_logging", lambda *a, **k: None)  # global state
+        with pytest.raises(SystemExit) as ei:
+            runpy.run_path(str(PROJECT_ROOT / "run.py"), run_name="__main__")
+    assert ei.value.code == 1
+    err = capsys.readouterr().err
+    assert "error:" in err and "Traceback" not in err
