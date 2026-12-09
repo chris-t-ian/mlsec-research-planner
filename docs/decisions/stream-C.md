@@ -47,3 +47,11 @@ pass today. `tests/contracts/test_experiment_configs.py` covers the schemas; unt
   takes `deps` and `runs_dir` for tests. An existing empty out_dir is accepted.
 - Reason: spec asks for no half-written files and no aggregation; no new thresholds.
 - Also: the run_mia_gen_lra stub message now reads "Chris-owned: ..." as the spec requires.
+
+### C3: Example configs for stub templates
+- Date: 2026-12-09
+- Question: values for the SAE and backdoor examples without inventing facts.
+- Choice: only values inside contract bounds; `sae_release: gpt2-small-res-jb`, layer 6,
+  feature_ids [1, 2] are marked as placeholders for Chris in the file header. Both are
+  schema examples, not runnable.
+- Reason: spec requires one example per template with 5 seeds; no thresholds changed.
