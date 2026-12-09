@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from langgraph.checkpoint.base import BaseCheckpointSaver
 
 from mlsec_planner.agent.planner.llm_client import LLMClientDeps, ToolLLMClientDeps
+from mlsec_planner.agent.planner.passage_scorer import PassageScorer
 from mlsec_planner.agent.planner.prompt_files import PromptFiles
 from mlsec_planner.config import Settings
 from mlsec_planner.events import EventSink
@@ -54,6 +55,7 @@ class MergeDeps:
 class JudgeContextDeps:
     settings: Settings  # per-paper caps and context budget
     sink: EventSink
+    scorer: PassageScorer | None = None  # None = choose passages by Passage.score (old way)
 
 
 @dataclass

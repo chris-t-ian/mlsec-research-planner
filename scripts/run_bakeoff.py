@@ -317,7 +317,11 @@ def default_wiring_factory(sources: list[Source] | None) -> WiringFactory:
             sources=sources,
             worker_model=model,
         )
-        return wiring, instrument_worker(wiring)
+        try:
+            return wiring, instrument_worker(wiring)
+        except BaseException:
+            wiring.close()
+            raise
 
     return make
 
@@ -376,7 +380,7 @@ def run_bakeoff(
     try:
         for model in models:
             for item in items:
-                if stopped or spent + budget_per_run > max_total:
+                if stopped or round((spent + budget_per_run) * 1e6) > round(max_total * 1e6):
                     if not stopped:
                         logger.warning(
                             "stopping: spent $%.4f + $%.2f would exceed --max-total $%.2f",
@@ -442,6 +446,7 @@ def render_markdown(rows: Sequence[dict[str, Any]], spent: float, max_total: flo
         )
     lines.append("")
     lines.append(f"Measured total cost: ${spent:.4f} of --max-total ${max_total:.2f}.")
+    lines.append("Costs are list price (no prompt-cache discount for anthropic/* models).")
     return "\n".join(lines) + "\n"
 
 

@@ -444,10 +444,11 @@ def build_judge_context(state: PlannerState, deps: JudgeContextDeps) -> StateUpd
         (p for p in literature.papers if p.paper_id in by_paper),
         key=lambda p: (-max(score(x) for x in by_paper[p.paper_id]), position[p.paper_id]),
     )[: cfg.judge_max_papers]
+    relevance, rescored = _passage_relevance(state, deps, [by_paper[p.paper_id] for p in ranked])
     passages = [
         x
         for p in ranked
-        for x in sorted(by_paper[p.paper_id], key=lambda x: -score(x))[
+        for x in sorted(by_paper[p.paper_id], key=lambda x: -relevance.get(id(x), score(x)))[
             : cfg.judge_max_passages_per_paper
         ]
     ]
@@ -455,9 +456,38 @@ def build_judge_context(state: PlannerState, deps: JudgeContextDeps) -> StateUpd
     deps.sink.step_finished(
         "build_judge_context",
         {"papers": len(ranked), "passages": len(passages)},
-        {"retrieved_papers": len(literature.papers)},
+        {
+            "retrieved_papers": len(literature.papers),
+            "passages_reranked": rescored,
+            "passage_scorer": getattr(deps.scorer, "name", None) if rescored else None,
+        },
     )
     return {"judge_context": context}
+
+
+def _passage_relevance(
+    state: PlannerState, deps: JudgeContextDeps, groups: list[list[Passage]]
+) -> tuple[dict[int, float], int]:
+    """Relevance (max over idea and sub-questions) of the passages of papers that need a
+    cut, keyed by id(passage); ({}, 0) without a scorer or on any scorer failure (then the
+    source scores decide, as before; never fails the run). D25."""
+    cap = deps.settings.planner.judge_max_passages_per_paper
+    plan = current_plan(state)
+    todo = [x for g in groups if len(g) > cap for x in g]
+    if deps.scorer is None or plan is None or not todo:
+        return {}, 0
+    queries = [plan.idea, *(q.question for q in plan.plan.sub_questions)]
+    try:
+        scores = deps.scorer.score(queries, todo)
+        if len(scores) != len(todo):
+            raise ValueError(f"scorer returned {len(scores)} scores for {len(todo)} passages")
+    except Exception as exc:
+        logger.warning(
+            "Passage scorer failed (%s); judge passages chosen by source score",
+            type(exc).__name__,
+        )
+        return {}, 0
+    return {id(x): s for x, s in zip(todo, scores, strict=True)}, len(todo)
 
 
 def judge_node(state: PlannerState, deps: JudgeDeps) -> StateUpdate:
