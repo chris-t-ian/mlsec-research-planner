@@ -40,3 +40,8 @@ No paid calls.
 
 ## Planned stop
 One commit, green: final report (max 15 lines).
+
+## Addendum: bake-off review lows (separate commit)
+- scripts/run_bakeoff.py:379 cumulative stop: compare in integer micro-USD like the pre-check.
+- run_bakeoff.py:320: close the infra if instrument_worker raises after build_graph_deps.
+- summary.md: one-line note that cost is list price (no prompt-cache discount for anthropic/*).

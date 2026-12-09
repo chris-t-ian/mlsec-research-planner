@@ -102,3 +102,7 @@
 - Review stream-a bake-off (ef555ad): MERGE, 1157 passed. cache=True is Anthropic prompt
   caching only (no response cache). Lows: cumulative stop compares floats (run_bakeoff.py:379);
   infra not closed if instrument_worker raises (:320); cost note for anthropic/* in summary.md.
+- MERGED stream-a bake-off: e69a837. Main: 1157 passed, 3 skipped, 17 xfailed.
+- Review stream-c aa866cd: MERGE (1164 passed; nits: run() docstring lacks run.log).
+- Re-merged stream-c per Chris: 570cae6 (revert of revert 9c2eb03) + 79eeb96 merge. Main:
+  1198 passed, 3 skipped, 13 xfailed; tests/experiments+tests/sources 228 passed. 
