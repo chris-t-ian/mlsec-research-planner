@@ -1,8 +1,10 @@
 """End-to-end smoke run of the research planner with REAL OpenRouter calls (costs money).
 
-    uv run python scripts/run_planner_e2e.py --idea-id dev-01 --budget 0.10 [--auto-gate1 approve]
+    uv run python scripts/run_planner_e2e.py --idea-id dev-01 --budget 0.10 \\
+        [--auto-gate1 approve] [--sources local_kb,arxiv]
 
-Planner -> Gate 1 -> literature workers (local KB only) -> merge -> judge -> writer, with
+Planner -> Gate 1 -> literature workers (local KB, arXiv, Semantic Scholar, OpenAlex; built
+once, shared by all workers; --sources picks a subset) -> merge -> judge -> writer, with
 the models from config/settings.yaml. The idea comes from benchmarks/novelty/dev.yaml via
 agent_input() (idea only, never notes or labels). Gate 1 is answered on the terminal, or
 automatically with --auto-gate1 approve (= continue at every Gate 1).
@@ -27,23 +29,7 @@ from langgraph.types import Command
 from pydantic import BaseModel, ValidationError
 
 from mlsec_planner.agent.planner.builder import build_graph, initial_state
-from mlsec_planner.agent.planner.checkpoint import make_checkpointer
-from mlsec_planner.agent.planner.deps import (
-    BudgetGuardDeps,
-    CriticDeps,
-    DesignerDeps,
-    Gate1Deps,
-    Gate2Deps,
-    GraphDeps,
-    JudgeContextDeps,
-    JudgeDeps,
-    LiteratureWorkerDeps,
-    MergeDeps,
-    PlannerDeps,
-    WriterDeps,
-)
-from mlsec_planner.agent.planner.llm_client import structured_client, tool_client
-from mlsec_planner.agent.planner.worker_tools import worker_tools
+from mlsec_planner.agent.planner.wiring import Wiring, build_graph_deps
 from mlsec_planner.benchmark.novelty import agent_input, load_benchmark
 from mlsec_planner.config import PROJECT_ROOT, ConfigError, configure_logging, get_settings
 from mlsec_planner.contracts import (
@@ -52,10 +38,11 @@ from mlsec_planner.contracts import (
     NoveltyAssessment,
     PlannerState,
     ResearchReport,
+    Source,
 )
 from mlsec_planner.llm import LLMConfigError
 from mlsec_planner.retrieval.strategies import RetrievalDeps
-from mlsec_planner.tools.sources.local_kb import LocalKBClient, LocalKBConfigError, LocalKBDeps
+from mlsec_planner.tools.sources.local_kb import LocalKBConfigError
 
 logger = logging.getLogger("run_planner_e2e")
 
@@ -94,26 +81,26 @@ def _json(value: Any) -> Any:
     return str(value)
 
 
-def build_deps(settings: Any, checkpoint_path: Path) -> GraphDeps:
-    sink = PrintSink()
-    sources = [LocalKBClient(LocalKBDeps(settings, RetrievalDeps.from_settings(settings)))]
-    planner_llm = structured_client(settings, "main")
-    judge_llm = structured_client(settings, "judge")
-    worker_llm = tool_client(settings, "main", worker_tools(sources))
-    return GraphDeps(
-        planner=PlannerDeps(settings, planner_llm, sink),
-        gate1=Gate1Deps(sink),
-        literature_worker=LiteratureWorkerDeps(settings, worker_llm, sources, sink),
-        merge=MergeDeps(settings, sink),
-        judge_context=JudgeContextDeps(settings, sink),
-        judge=JudgeDeps(settings, judge_llm, sink),
-        designer=DesignerDeps(settings, planner_llm, sink),  # not wired this session
-        critic=CriticDeps(settings, judge_llm, sink),  # not wired this session
-        gate2=Gate2Deps(sink),
-        writer=WriterDeps(settings, sink),
-        budget_guard=BudgetGuardDeps(settings, sink, worker_llm, judge_llm),
-        checkpointer=make_checkpointer(checkpoint_path),
-    )
+def build_wiring(
+    settings: Any, checkpoint_path: Path, sources: list[Source] | None = None
+) -> Wiring:
+    """All four sources (or `sources`), built once by the factory and shared by the workers."""
+    retrieval = RetrievalDeps.from_settings(settings)
+    return build_graph_deps(settings, PrintSink(), checkpoint_path, retrieval, sources=sources)
+
+
+def run_graph(wiring: Wiring, state: PlannerState, run_id: str, auto_gate1: str | None) -> Any:
+    """Invoke the graph, answering Gate 1; closes the source infra and checkpoints always."""
+    graph = build_graph(wiring.deps)
+    config = {"configurable": {"thread_id": run_id}}
+    try:
+        result = graph.invoke(state, config)
+        while "__interrupt__" in result:
+            request = result["__interrupt__"][0].value
+            result = graph.invoke(Command(resume=ask_gate1(request, auto_gate1)), config)
+        return result
+    finally:
+        wiring.close()
 
 
 def show_gate1(request: Gate1Request) -> None:
@@ -187,6 +174,11 @@ def main() -> int:
     parser.add_argument("--idea-id", required=True, help="benchmark item id, e.g. dev-01")
     parser.add_argument("--budget", type=float, required=True, help="run budget in USD")
     parser.add_argument("--auto-gate1", choices=["approve"], default=None)
+    parser.add_argument(
+        "--sources",
+        default="all",
+        help="comma-separated subset of local_kb,arxiv,semantic_scholar,openalex (default all)",
+    )
     args = parser.parse_args()
 
     try:
@@ -200,20 +192,16 @@ def main() -> int:
         stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
         OUT_DIR.mkdir(parents=True, exist_ok=True)
         run_id = f"e2e-{args.idea_id}-{stamp}"
-        deps = build_deps(settings, OUT_DIR / f"{stamp}.checkpoints.sqlite")
+        chosen = None if args.sources == "all" else [Source(n) for n in args.sources.split(",")]
         state = initial_state(settings, run_id=run_id, idea=idea, budget_usd=args.budget)
+        wiring = build_wiring(settings, OUT_DIR / f"{stamp}.checkpoints.sqlite", chosen)
     except (ConfigError, LLMConfigError, LocalKBConfigError, ValidationError, ValueError) as exc:
         print(f"Setup failed: {exc}", file=sys.stderr)
         return 2
 
     print(f"run {run_id}, budget ${args.budget:.2f}\nidea: {idea}\n")
-    graph = build_graph(deps)
-    config = {"configurable": {"thread_id": run_id}}
     try:
-        result = graph.invoke(state, config)
-        while "__interrupt__" in result:
-            request = result["__interrupt__"][0].value
-            result = graph.invoke(Command(resume=ask_gate1(request, args.auto_gate1)), config)
+        result = run_graph(wiring, state, run_id, args.auto_gate1)
     except KeyboardInterrupt:
         print("\ninterrupted; checkpoints kept")
         return 130
@@ -221,9 +209,6 @@ def main() -> int:
         logger.debug("run failed", exc_info=True)
         print(f"Run failed ({type(exc).__name__}); see the log for details.", file=sys.stderr)
         return 1
-    finally:
-        if deps.checkpointer is not None:
-            deps.checkpointer.conn.close()  # type: ignore[attr-defined]
 
     final: PlannerState = result  # type: ignore[assignment]
     show_assessment(final)

@@ -158,3 +158,17 @@ session prompts, not here.
 - Options: (1) an outcome/error field on LLMCall; (2) logger.warning in `guarded_node_call`.
 - Choice: (2). LLMCall has no such field (node, model, tokens, usd, latency, from_cache) and PlannerState has no warnings key.
 - Reason: Chris's instruction. The warning names node, model, the root cause's exception class (the provider error under LLMCallError / GuardedLLMCallError) and its message, whitespace-collapsed, truncated to 300 chars and passed through `redact_secrets` (sk-… keys, Bearer tokens, api_key/authorization/token=…). The e2e script configures logging at settings.logging.level (INFO), so it shows on stderr. The reason is not in the report or the checkpoint; that needs a contract field (proposed: PlannerState.warnings). Literature workers that stop on an LLM failure still log only (D15).
+
+### D22: Source wiring in one helper, `--sources` option
+- Date: 2026-12-09
+- Question: Where are the four sources built, and how are they shared by the workers?
+- Options: (1) `agent/planner/wiring.build_graph_deps` calls `build_infra` and `build_source_clients` once and returns `Wiring(deps, infra)` with `close()`; the e2e script uses it; (2) keep `build_deps` in the script.
+- Choice: (1), with injectable factories for tests. The workers already share one `LiteratureWorkerDeps`, so the client instances are shared by construction (tests assert `is` identity and one factory call). `Wiring.close()` closes the infra and the checkpoint connection; it runs in `run_graph`'s `finally`, and `build_graph_deps` closes the infra itself if construction fails. Sources are always ordered local_kb, arxiv, semantic_scholar, openalex.
+- `--sources` (default `all`, comma list, e.g. `local_kb`) was cheap (a filter over the factory's dict), so it is included; an unknown name is a setup error (exit 2). The factory is still called once and builds all four clients; unselected ones are simply not given to the workers or the tool list.
+
+### D23: OpenRouter usage script
+- Date: 2026-12-09
+- Question: Where does the wrapper live and how are retries/leaks handled?
+- Options: (1) wrapper `fetch_usage` inside `scripts/openrouter_usage.py` (injectable `httpx.Client` and `sleep`); (2) a new module under src/.
+- Choice: (1). tenacity `wait_exponential_jitter` (1 s start, 8 s cap), 3 attempts, retries on timeout, network error, 429 and 5xx; 401/403 and other statuses fail at once. All error messages are fixed strings plus the status code, never `str(exc)` or response text, so the key cannot leak; the script logs nothing but the same friendly message. Prints usage, limit, limit_remaining (if present) and nothing else from the response (e.g. not the key label).
+- Reason: a one-off script, no other caller; a src/ module would need an architecture decision. Tests monkeypatch the module's `get_settings` (the real one configures global logging, which tests must not do).
