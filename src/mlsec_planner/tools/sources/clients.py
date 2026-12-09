@@ -5,12 +5,10 @@ the ResponseCache, and a typed ToolError instead of an exception.
 
 from __future__ import annotations
 
-from typing import ClassVar
-
-from mlsec_planner.contracts import SearchRequest, SearchResponse, Source
 from mlsec_planner.tools.sources._common import HttpSourceDeps
 from mlsec_planner.tools.sources.arxiv import ArxivClient
 from mlsec_planner.tools.sources.local_kb import LocalKBClient, LocalKBDeps
+from mlsec_planner.tools.sources.openalex import OpenAlexClient
 from mlsec_planner.tools.sources.s2 import SemanticScholarClient
 
 __all__ = [
@@ -21,15 +19,3 @@ __all__ = [
     "OpenAlexClient",
     "SemanticScholarClient",
 ]
-
-
-class OpenAlexClient:
-    """OpenAlex works search (same wrapper pattern; access terms not yet verified)."""
-
-    name: ClassVar[Source] = Source.OPENALEX
-
-    def __init__(self, deps: HttpSourceDeps) -> None:
-        self.deps = deps
-
-    def search(self, req: SearchRequest) -> SearchResponse:
-        raise NotImplementedError
