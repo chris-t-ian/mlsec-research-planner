@@ -156,10 +156,10 @@ def test_guarded_call_returns_one_llm_call_per_attempt() -> None:
 
 
 def test_guarded_call_failure_carries_every_attempt() -> None:
-    deps, _ = pf.llm_deps([pf.unparseable_reply(tokens_in=10, tokens_out=5)] * 3)
+    deps, _ = pf.llm_deps([pf.unparseable_reply(tokens_in=10, tokens_out=5)] * 2)
     with pytest.raises(GuardedLLMCallError) as info:
         guarded_call(f.planner_state(budget_usd=1.0), deps, "planner", PlanOut, "s", "u")
-    assert len(info.value.llm_calls) == 3
+    assert len(info.value.llm_calls) == 2  # one feedback retry (D30)
     assert "PlanOut" in str(info.value)
 
 

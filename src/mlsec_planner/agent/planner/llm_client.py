@@ -71,8 +71,10 @@ class GuardedLLMCallError(LLMCallError):
     can still be billed). Still an LLMCallError for callers that catch that.
     """
 
-    def __init__(self, message: str, llm_calls: Sequence[LLMCall]) -> None:
-        super().__init__(message)
+    def __init__(
+        self, message: str, llm_calls: Sequence[LLMCall], parsing_error: str | None = None
+    ) -> None:
+        super().__init__(message, parsing_error)
         self.llm_calls = list(llm_calls)
 
 
@@ -275,7 +277,7 @@ def _run_guarded[R](
     except BudgetExceeded:
         raise
     except LLMCallError as exc:
-        raise GuardedLLMCallError(str(exc), calls) from exc
+        raise GuardedLLMCallError(str(exc), calls, exc.parsing_error) from exc
 
 
 def guarded_call[T: BaseModel](

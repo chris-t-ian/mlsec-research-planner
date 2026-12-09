@@ -57,3 +57,38 @@ def test_infra_closed_on_exception(monkeypatch: pytest.MonkeyPatch) -> None:
     with pytest.raises(RuntimeError):
         script.run_graph(w, f.planner_state(), "r", "approve")
     assert w.closed == 1
+
+
+def test_failure_cause_is_collected_redacted_and_written() -> None:
+    import json
+
+    from mlsec_planner.agent.planner import llm_client
+
+    collector = script.FailureCollector()
+    llm_client.logger.addHandler(collector)
+    try:
+        llm_client.logger.warning(
+            "%s: LLM call failed after retries (model %s): %s: %s",
+            "judge",
+            "m",
+            "_ParseFailure",
+            "NoveltyOut key=sk-or-v1-abcdefghijklmnop12345",
+        )
+        llm_client.logger.info("ignored")
+    finally:
+        llm_client.logger.removeHandler(collector)
+    assert len(collector.failures) == 1
+    text = collector.failures[0]
+    assert "judge: LLM call failed after retries" in text and "_ParseFailure" in text
+    assert "abcdefghijklmnop" not in text
+    out = json.loads(
+        json.dumps(script.state_output({"status": "failed"}, collector.failures))  # type: ignore[arg-type]
+    )
+    assert out["failures"] == collector.failures and out["status"] == "failed"
+
+
+def test_show_failures_prints(capsys: pytest.CaptureFixture[str]) -> None:
+    script.show_failures([])
+    assert capsys.readouterr().out == ""
+    script.show_failures(["judge: LLM call failed"])
+    assert "Failures" in capsys.readouterr().out

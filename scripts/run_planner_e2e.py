@@ -11,7 +11,7 @@ automatically with --auto-gate1 approve (= continue at every Gate 1).
 
 Prints the plan, retrieved vs judged paper ids, verdict with quotes and the quote check,
 failed sources and the total cost from the LLMCalls; writes the full state as JSON to
-runs/e2e/<timestamp>.json (checkpoints next to it). Not part of the test suite.
+runs/e2e/<timestamp>.json and .md (checkpoints next to it). Not part of the test suite.
 """
 
 from __future__ import annotations
@@ -28,7 +28,9 @@ from typing import Any
 from langgraph.types import Command
 from pydantic import BaseModel, ValidationError
 
+from mlsec_planner.agent.planner import llm_client
 from mlsec_planner.agent.planner.builder import build_graph, initial_state
+from mlsec_planner.agent.planner.report_markdown import render_report_markdown
 from mlsec_planner.agent.planner.wiring import Wiring, build_graph_deps
 from mlsec_planner.benchmark.novelty import agent_input, load_benchmark
 from mlsec_planner.config import PROJECT_ROOT, ConfigError, configure_logging, get_settings
@@ -69,6 +71,30 @@ class PrintSink:
 
     def answer_ready(self, answer: Any, verifying: bool) -> None:
         pass
+
+
+class FailureCollector(logging.Handler):
+    """Collects the root-cause warning of every failed LLM node (llm_client.guarded_node_call
+    logs it; the state has no field for it). Same text as the warning, API keys redacted."""
+
+    def __init__(self) -> None:
+        super().__init__(level=logging.WARNING)
+        self.failures: list[str] = []
+
+    def emit(self, record: logging.LogRecord) -> None:
+        self.failures.append(llm_client.redact_secrets(record.getMessage()))
+
+
+def state_output(final: PlannerState, failures: list[str]) -> dict[str, Any]:
+    """The dict written as the state JSON: the final state plus `failures`."""
+    return {**dict(final), "failures": failures}
+
+
+def show_failures(failures: list[str]) -> None:
+    if failures:
+        print("\n=== Failures ===")
+        for line in failures:
+            print(f"  {line}")
 
 
 def _json(value: Any) -> Any:
@@ -200,6 +226,8 @@ def main() -> int:
         return 2
 
     print(f"run {run_id}, budget ${args.budget:.2f}\nidea: {idea}\n")
+    collector = FailureCollector()
+    llm_client.logger.addHandler(collector)
     try:
         result = run_graph(wiring, state, run_id, args.auto_gate1)
     except KeyboardInterrupt:
@@ -209,9 +237,12 @@ def main() -> int:
         logger.debug("run failed", exc_info=True)
         print(f"Run failed ({type(exc).__name__}); see the log for details.", file=sys.stderr)
         return 1
+    finally:
+        llm_client.logger.removeHandler(collector)
 
     final: PlannerState = result  # type: ignore[assignment]
     show_assessment(final)
+    show_failures(collector.failures)
     report: ResearchReport | None = final.get("report")
     calls = final.get("llm_calls", [])
     print("\n=== Cost ===")
@@ -222,8 +253,15 @@ def main() -> int:
         print(f"status: {report.status.value}; warnings: {report.warnings or '-'}")
 
     out = OUT_DIR / f"{stamp}.json"
-    out.write_text(json.dumps(dict(final), default=_json, indent=2), encoding="utf-8")
+    out.write_text(
+        json.dumps(state_output(final, collector.failures), default=_json, indent=2),
+        encoding="utf-8",
+    )
     print(f"\nstate written to {out.relative_to(PROJECT_ROOT)}")
+    if report is not None:
+        md = OUT_DIR / f"{stamp}.md"
+        md.write_text(render_report_markdown(report), encoding="utf-8")
+        print(f"report written to {md.relative_to(PROJECT_ROOT)}")
     return 0
 
 

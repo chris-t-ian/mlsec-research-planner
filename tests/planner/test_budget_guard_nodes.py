@@ -75,13 +75,13 @@ def test_llm_calls_made_before_the_refusal_reach_the_state() -> None:
 
 
 def test_llm_failure_becomes_failed_status_with_calls() -> None:
-    deps, _ = pf.llm_deps([pf.unparseable_reply()] * 3)
+    deps, _ = pf.llm_deps([pf.unparseable_reply()] * 2)
     out, update = guarded_node_call(
         f.planner_state(budget_usd=1.0), deps, "planner", PlanOut, "s", "u"
     )
     assert out is None
     assert update["status"] == RunStatus.FAILED
-    assert len(update["llm_calls"]) == 3
+    assert len(update["llm_calls"]) == 2  # one feedback retry, D30
 
 
 def test_success_returns_output_and_calls_without_status() -> None:

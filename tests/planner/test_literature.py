@@ -340,6 +340,9 @@ def test_judge_context_caps_ranks_and_keeps_retrieved_separately() -> None:
 def test_planner_to_writer_end_to_end(tmp_path: Path) -> None:
     """Planner -> Gate 1 -> 2 parallel workers -> merge -> judge context -> judge -> writer,
     through the SQLite checkpointer (Send payloads and findings serialised strictly)."""
+    # Chris's decision (A2.2): another round needs >= 3 new papers; this run finds 2.
+    planner_cfg = SETTINGS.planner.model_copy(update={"saturation_min_new_papers": 3})
+    settings = SETTINGS.model_copy(update={"planner": planner_cfg})
     planner, _ = pf.llm_deps([pf.structured_reply(f.plan_out())])
     tools = worker_tools([ok_source()])
     worker_llm, worker_chat = pf.responding_tool_llm_deps(
@@ -355,25 +358,25 @@ def test_planner_to_writer_end_to_end(tmp_path: Path) -> None:
     source = ok_source((f.PAPER_A, f.TEXT_A), (f.PAPER_B, f.TEXT_B))
     saver = make_checkpointer(tmp_path / "cp.sqlite")
     deps = GraphDeps(
-        planner=PlannerDeps(SETTINGS, planner, SINK, prompts=pf.PROMPTS),
+        planner=PlannerDeps(settings, planner, SINK, prompts=pf.PROMPTS),
         gate1=Gate1Deps(SINK),
         literature_worker=LiteratureWorkerDeps(
-            SETTINGS, worker_llm, [source], SINK, prompts=pf.PROMPTS
+            settings, worker_llm, [source], SINK, prompts=pf.PROMPTS
         ),
-        merge=MergeDeps(SETTINGS, SINK),
-        judge_context=JudgeContextDeps(SETTINGS, SINK),
-        judge=JudgeDeps(SETTINGS, judge, SINK, prompts=pf.PROMPTS),
-        designer=DesignerDeps(SETTINGS, judge, SINK),
-        critic=CriticDeps(SETTINGS, judge, SINK),
+        merge=MergeDeps(settings, SINK),
+        judge_context=JudgeContextDeps(settings, SINK),
+        judge=JudgeDeps(settings, judge, SINK, prompts=pf.PROMPTS),
+        designer=DesignerDeps(settings, judge, SINK),
+        critic=CriticDeps(settings, judge, SINK),
         gate2=Gate2Deps(SINK),
-        writer=WriterDeps(SETTINGS, SINK),
-        budget_guard=BudgetGuardDeps(SETTINGS, SINK, worker_llm, judge, prompts=pf.PROMPTS),
+        writer=WriterDeps(settings, SINK),
+        budget_guard=BudgetGuardDeps(settings, SINK, worker_llm, judge, prompts=pf.PROMPTS),
         checkpointer=saver,
     )
     graph = build_graph(deps)
     cfg = {"configurable": {"thread_id": "e2e"}}
     graph.invoke(
-        initial_state(SETTINGS, run_id="run-1", idea="Gen-LRA vs TVAE", budget_usd=0.15), cfg
+        initial_state(settings, run_id="run-1", idea="Gen-LRA vs TVAE", budget_usd=0.15), cfg
     )
     final = graph.invoke(Command(resume=Gate1Decision(action="continue")), cfg)
 

@@ -73,7 +73,6 @@ CALLS: dict[str, Callable[[], object]] = {
     "critic_node": lambda: nodes.critic_node(STATE, D.critic),
     "gate2_node": lambda: nodes.gate2_node(STATE, D.gate2),
     # routing
-    "after_merge": lambda: routing.after_merge(STATE),
     "after_critic": lambda: routing.after_critic(STATE),
     "after_gate2": lambda: routing.after_gate2(STATE),
     # critic checks
