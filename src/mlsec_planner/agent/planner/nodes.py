@@ -6,6 +6,7 @@ Progress is reported only through `deps.sink`.
 from __future__ import annotations
 
 import logging
+from dataclasses import dataclass
 from typing import Any
 
 from langgraph.types import interrupt
@@ -25,20 +26,30 @@ from mlsec_planner.agent.planner.deps import (
     WriterDeps,
 )
 from mlsec_planner.agent.planner.llm_client import guarded_node_call
+from mlsec_planner.agent.planner.messages import judge_prompt, judge_retry_message
 from mlsec_planner.agent.planner.prompt_files import load_prompt, render_prompt
 from mlsec_planner.agent.planner.spotlight import new_boundary, untrusted_block
 from mlsec_planner.agent.planner.views import assessment_for, is_running
 from mlsec_planner.contracts import (
     MAX_PIVOTS,
+    Confidence,
     Gate1Decision,
     Gate1Request,
+    JudgeContext,
+    LLMCall,
+    NoveltyAssessment,
+    NoveltyOut,
     PlannerState,
     PlanOut,
+    QuoteOut,
     ResearchPlan,
     ResearchReport,
     RunStatus,
+    Source,
+    Verdict,
     WorkerTask,
     current_plan,
+    quote_matches,
     spent_usd,
 )
 
@@ -226,13 +237,124 @@ def build_judge_context(state: PlannerState, deps: JudgeContextDeps) -> StateUpd
 
 
 def judge_node(state: PlannerState, deps: JudgeDeps) -> StateUpdate:
-    """Novelty judge. Validates NoveltyOut with judge_context.validation_ctx(), checks every
-    quote with contracts.quote_matches, retries once (MAX_JUDGE_RETRIES) naming failing
-    quotes, then records the rest in failed_quotes. Applies the confidence caps.
+    """Novelty judge (decision 3).
 
-    Returns {"assessment": NoveltyAssessment, "llm_calls": [...]}.
+    NoveltyOut via the guarded client, then validated against
+    judge_context.validation_ctx() (references) and every quote checked with
+    contracts.quote_matches against its passage. Any problem -> at most ONE judge-level
+    retry in total, naming the problems. After it:
+    - references still invalid -> no assessment, status FAILED (partial report);
+    - quotes still failing -> recorded in failed_quotes (label: UNVERIFIED if none left).
+    If the retry itself is refused (budget) or fails after a first answer with valid
+    references, that first answer is kept with its failed quotes and the guard's status.
+    N for "no prior work found" = unique papers in JudgeContext; n_papers_retrieved from
+    MergedLiterature. Returns {"assessment", "llm_calls"} (+ "status" on a stop).
     """
-    raise NotImplementedError
+    plan = current_plan(state)
+    context = state.get("judge_context")
+    if plan is None or context is None:  # routing never sends a run without them here
+        raise RuntimeError("judge_node needs a plan and a judge context")
+    deps.sink.step_started(
+        "judge",
+        "Novelty judge",
+        {"papers": len(context.papers), "passages": len(context.passages)},
+    )
+    system, user = judge_prompt(plan, context)
+    out, update = guarded_node_call(state, deps.llm, "judge", NoveltyOut, system, user)
+    calls: list[LLMCall] = list(update["llm_calls"])
+    if out is None:
+        return _judge_stop(deps, calls, update["status"])
+    check = _check_judgement(out, context)
+    retries = 0
+    status: RunStatus | None = None
+    if check.problems:
+        retry_state = {**state, "llm_calls": [*state.get("llm_calls", []), *calls]}
+        retry_user = judge_retry_message(user, check.problems)
+        out2, update2 = guarded_node_call(
+            retry_state,  # type: ignore[arg-type]
+            deps.llm,
+            "judge",
+            NoveltyOut,
+            system,
+            retry_user,
+        )
+        calls += update2["llm_calls"]
+        if out2 is not None:
+            retries = 1
+            check = _check_judgement(out2, context)
+        else:
+            status = update2["status"]
+    if check.judgement is None:
+        return _judge_stop(deps, calls, status or RunStatus.FAILED)
+
+    literature = state.get("literature")
+    judged = list(dict.fromkeys(p.paper_id for p in context.papers))
+    sources_failed = literature.sources_failed if literature else []
+    assessment = NoveltyAssessment(
+        pivot=plan.pivot,
+        judgement=check.judgement,
+        confidence=_effective_confidence(check.judgement, sources_failed),
+        judge_retries=retries,
+        failed_quotes=check.failed_quotes,
+        judged_paper_ids=judged,
+        n_papers_retrieved=len(literature.papers) if literature else len(judged),
+        sources_ok=literature.sources_ok if literature else [],
+        sources_failed=sources_failed,
+    )
+    deps.sink.step_finished(
+        "judge",
+        assessment.label,
+        {"retries": retries, "failed_quotes": len(check.failed_quotes)},
+    )
+    result: StateUpdate = {"assessment": assessment, "llm_calls": calls}
+    if status is not None:
+        result["status"] = status
+    return result
+
+
+@dataclass(frozen=True)
+class _JudgementCheck:
+    judgement: NoveltyOut | None  # None: references outside the judge context
+    failed_quotes: list[QuoteOut]
+    problems: list[str]  # named in the retry message
+
+
+def _check_judgement(out: NoveltyOut, context: JudgeContext) -> _JudgementCheck:
+    try:
+        judgement = NoveltyOut.model_validate(
+            out.model_dump(), context=context.validation_ctx().as_dict()
+        )
+    except ValidationError as exc:
+        problems = [
+            f"{'.'.join(str(x) for x in e['loc']) or 'answer'}: {e['msg']}" for e in exc.errors()
+        ]
+        return _JudgementCheck(None, [], problems)
+    texts = {p.passage_id: p.text for p in context.passages}
+    failed = [
+        q
+        for cw in judgement.closest_work
+        for q in cw.quotes
+        if not quote_matches(q.quote, texts[q.passage_id])
+    ]
+    problems = [f'passage {q.passage_id}: quote not found verbatim: "{q.quote}"' for q in failed]
+    return _JudgementCheck(judgement, failed, problems)
+
+
+def _effective_confidence(judgement: NoveltyOut, sources_failed: list[Source]) -> Confidence:
+    """Decision 1, as NoveltyAssessment validates it: a 'not found' with a failed source is
+    at most medium. The contract only rejects; this applies the same rule. No other caps."""
+    if (
+        judgement.verdict == Verdict.NO_PRIOR_WORK_FOUND
+        and sources_failed
+        and judgement.confidence == "high"
+    ):
+        return "medium"
+    return judgement.confidence
+
+
+def _judge_stop(deps: JudgeDeps, calls: list[LLMCall], status: RunStatus) -> StateUpdate:
+    deps.sink.step_finished("judge", None, {"status": str(status)})
+    return {"llm_calls": calls, "status": status}
 
 
 def designer_node(state: PlannerState, deps: DesignerDeps) -> StateUpdate:

@@ -73,7 +73,6 @@ CALLS: dict[str, Callable[[], object]] = {
     ),
     "merge_node": lambda: nodes.merge_node(STATE, D.merge),
     "build_judge_context": lambda: nodes.build_judge_context(STATE, D.judge_context),
-    "judge_node": lambda: nodes.judge_node(STATE, D.judge),
     "designer_node": lambda: nodes.designer_node(STATE, D.designer),
     "critic_node": lambda: nodes.critic_node(STATE, D.critic),
     "gate2_node": lambda: nodes.gate2_node(STATE, D.gate2),
