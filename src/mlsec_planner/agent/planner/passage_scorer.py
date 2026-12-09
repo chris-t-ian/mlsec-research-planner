@@ -7,7 +7,6 @@ against the idea and its sub-questions instead.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
 from typing import Protocol
 
 from mlsec_planner.contracts import Passage
@@ -37,7 +36,3 @@ class RerankerPassageScorer:
         texts = [p.text for p in passages]
         per_query = [self._reranker.score(q, texts) for q in queries]
         return [max(col) for col in zip(*per_query, strict=True)]
-
-
-def queries_for(idea: str, questions: Sequence[str]) -> list[str]:
-    return [idea, *questions]

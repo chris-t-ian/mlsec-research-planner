@@ -8,6 +8,7 @@ rate limiters. The caller owns the returned infra and must close it (`Wiring.clo
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -45,6 +46,8 @@ ALL_SOURCES: tuple[Source, ...] = (
     Source.OPENALEX,
 )
 
+logger = logging.getLogger(__name__)
+
 
 @dataclass
 class Wiring:
@@ -69,12 +72,17 @@ def select_sources(
     return [clients[s] for s in ALL_SOURCES if s in wanted and s in clients]
 
 
-def passage_scorer(settings: Settings, retrieval: RetrievalDeps | None) -> PassageScorer:
-    """The judge-context scorer, built once per run: the retrieval reranker if there is one
-    (already configured, shares its loaded model), else a new local cross-encoder from
-    settings.retrieval. Either loads its model lazily on the first score call."""
-    reranker = retrieval.reranker if retrieval is not None else None
-    return RerankerPassageScorer(reranker or CrossEncoderReranker.from_config(settings.retrieval))
+def passage_scorer(settings: Settings, retrieval: RetrievalDeps | None) -> PassageScorer | None:
+    """The judge-context scorer, built once per run. With a retrieval whose reranker is
+    deliberately off (None) there is no scorer (judge passages by source score, as before)
+    and that is logged. With a reranker: its model is shared. Without any retrieval: a new
+    local cross-encoder from settings.retrieval. Models load lazily on the first score."""
+    if retrieval is None:
+        return RerankerPassageScorer(CrossEncoderReranker.from_config(settings.retrieval))
+    if retrieval.reranker is None:
+        logger.info("Reranker is off: judge passages are chosen by source score (no scorer)")
+        return None
+    return RerankerPassageScorer(retrieval.reranker)
 
 
 def build_graph_deps(

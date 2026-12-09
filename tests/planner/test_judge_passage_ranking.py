@@ -134,3 +134,43 @@ def test_production_scorer_loads_configured_reranker() -> None:
     s = passage_scorer(Settings(), None)
     p = [f.passage("local:a#0", "local:a", "Distance to closest record attacks on synthetic data")]
     assert len(s.score(["DCR membership inference"], p)) == 1
+
+
+def test_scorer_failure_is_exposed_in_metadata() -> None:
+    events: list[tuple] = []
+
+    class Sink(NullSink):
+        def step_finished(self, step_id, output, metadata=None):
+            events.append((step_id, metadata))
+
+    class Boom(FakeScorer):
+        def score(self, queries, passages):
+            raise RuntimeError("model missing")
+
+    state = f.planner_state(literature=f.merged(papers=[f.paper("local:a")], passages=_dev01()))
+    nodes.build_judge_context(state, JudgeContextDeps(SETTINGS, Sink(), Boom()))
+    assert events[-1][1]["passage_scorer_failed"] is True
+    assert events[-1][1]["passages_reranked"] == 0
+    nodes.build_judge_context(state, JudgeContextDeps(SETTINGS, Sink(), None))
+    assert events[-1][1]["passage_scorer_failed"] is False
+
+
+def test_wiring_reranker_off_means_no_scorer(caplog: pytest.LogCaptureFixture) -> None:
+    class NoRerank:
+        reranker = None
+
+    with caplog.at_level("INFO"):
+        assert passage_scorer(Settings(), NoRerank()) is None  # type: ignore[arg-type]
+    assert "Reranker is off" in caplog.text
+
+
+def test_wiring_shares_the_retrieval_reranker() -> None:
+    class R:
+        def score(self, q, texts):
+            return [0.0] * len(texts)
+
+    class Retrieval:
+        reranker = R()
+
+    s = passage_scorer(Settings(), Retrieval())  # type: ignore[arg-type]
+    assert isinstance(s, RerankerPassageScorer) and s._reranker is Retrieval.reranker
