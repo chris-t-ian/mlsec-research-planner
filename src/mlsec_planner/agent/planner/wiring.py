@@ -28,10 +28,12 @@ from mlsec_planner.agent.planner.deps import (
     WriterDeps,
 )
 from mlsec_planner.agent.planner.llm_client import structured_client, tool_client
+from mlsec_planner.agent.planner.passage_scorer import PassageScorer, RerankerPassageScorer
 from mlsec_planner.agent.planner.worker_tools import worker_tools
 from mlsec_planner.config import Settings
 from mlsec_planner.contracts import Source
 from mlsec_planner.events import EventSink
+from mlsec_planner.retrieval.rerank import CrossEncoderReranker
 from mlsec_planner.retrieval.strategies import RetrievalDeps
 from mlsec_planner.tools.sources.base import SourceClient
 from mlsec_planner.tools.sources.factory import SourceInfra, build_infra, build_source_clients
@@ -67,6 +69,14 @@ def select_sources(
     return [clients[s] for s in ALL_SOURCES if s in wanted and s in clients]
 
 
+def passage_scorer(settings: Settings, retrieval: RetrievalDeps | None) -> PassageScorer:
+    """The judge-context scorer, built once per run: the retrieval reranker if there is one
+    (already configured, shares its loaded model), else a new local cross-encoder from
+    settings.retrieval. Either loads its model lazily on the first score call."""
+    reranker = retrieval.reranker if retrieval is not None else None
+    return RerankerPassageScorer(reranker or CrossEncoderReranker.from_config(settings.retrieval))
+
+
 def build_graph_deps(
     settings: Settings,
     sink: EventSink,
@@ -89,13 +99,14 @@ def build_graph_deps(
         selected = select_sources(clients_factory(infra, retrieval), sources)
         planner_llm = structured_client(settings, "main")
         judge_llm = structured_client(settings, "judge")
+        scorer = passage_scorer(settings, retrieval)
         worker_llm = tool_client(settings, "main", worker_tools(selected), worker_model)
         deps = GraphDeps(
             planner=PlannerDeps(settings, planner_llm, sink),
             gate1=Gate1Deps(sink),
             literature_worker=LiteratureWorkerDeps(settings, worker_llm, selected, sink),
             merge=MergeDeps(settings, sink),
-            judge_context=JudgeContextDeps(settings, sink),
+            judge_context=JudgeContextDeps(settings, sink, scorer),
             judge=JudgeDeps(settings, judge_llm, sink),
             designer=DesignerDeps(settings, planner_llm, sink),  # not wired this session
             critic=CriticDeps(settings, judge_llm, sink),  # not wired this session
