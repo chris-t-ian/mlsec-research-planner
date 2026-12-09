@@ -9,6 +9,7 @@ from typing import ClassVar
 
 from mlsec_planner.contracts import SearchRequest, SearchResponse, Source
 from mlsec_planner.tools.sources._common import HttpSourceDeps
+from mlsec_planner.tools.sources.arxiv import ArxivClient
 from mlsec_planner.tools.sources.local_kb import LocalKBClient, LocalKBDeps
 from mlsec_planner.tools.sources.s2 import SemanticScholarClient
 
@@ -20,18 +21,6 @@ __all__ = [
     "OpenAlexClient",
     "SemanticScholarClient",
 ]
-
-
-class ArxivClient:
-    """arXiv API search, at most one request every 3 seconds. Returns abstracts as passages."""
-
-    name: ClassVar[Source] = Source.ARXIV
-
-    def __init__(self, deps: HttpSourceDeps) -> None:
-        self.deps = deps
-
-    def search(self, req: SearchRequest) -> SearchResponse:
-        raise NotImplementedError
 
 
 class OpenAlexClient:

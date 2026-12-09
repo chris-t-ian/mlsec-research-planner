@@ -45,6 +45,6 @@ def test_clients_satisfy_protocol(infra: SourceInfra) -> None:
 
 
 @NOT_IMPLEMENTED
-@pytest.mark.parametrize("source", [Source.ARXIV, Source.OPENALEX], ids=lambda s: s.value)
+@pytest.mark.parametrize("source", [Source.OPENALEX], ids=lambda s: s.value)
 def test_search_not_implemented(infra: SourceInfra, source: Source) -> None:
     build_source_clients(infra, retrieval=None)[source].search(f.search_request())
