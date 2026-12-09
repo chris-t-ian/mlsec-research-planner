@@ -106,3 +106,17 @@
 - Review stream-c aa866cd: MERGE (1164 passed; nits: run() docstring lacks run.log).
 - Re-merged stream-c per Chris: 570cae6 (revert of revert 9c2eb03) + 79eeb96 merge. Main:
   1198 passed, 3 skipped, 13 xfailed; tests/experiments+tests/sources 228 passed. 
+- stream-a returned eb8430c (passage ranking via PassageScorer, D25) + 83d6bec (bake-off lows);
+  1207 passed, 3 skipped, 6 deselected, 13 xfailed. Paper ranking still uses non-comparable
+  max(Passage.score): question for Chris. Reviewer started.
+- stream-b returned 137e906 (S2 max_retries 6, max_retry_after_s 60->20) + 2c5eb3f (arXiv: one
+  relaxed OR query after a 0-result AND); 1148 passed. Reviewer started (flag: retry_after cap
+  lowered).
+- Chris: paper ranking -> wait for e2e evidence (rerun dev-01 after passage ranking).
+- Review stream-a eb8430c+83d6bec: MERGE (1207 passed). Lows: scorer failure invisible in sink
+  metadata (nodes.py:456); wiring.py:76 builds CrossEncoder even when reranker off; D25 wording;
+  dead queries_for.
+- Review stream-b 137e906+2c5eb3f: FIX FIRST. max_retry_after_s 60->20 makes S2 fail fast on
+  Retry-After 21-60 s (caused by my spec's ~2 min target; Chris's "more patient" wins -> back
+  to 60); arxiv.py:121 relaxed error replaces valid strict 0-result; _http.py:152 fail-fast
+  skips limiter.defer; OR query keeps generic words.
