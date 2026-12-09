@@ -47,7 +47,7 @@ FilterMode = Literal["off", "filtered", "fallback_unfiltered"]
 @dataclass
 class LocalKBDeps:
     settings: Settings
-    retrieval: RetrievalDeps
+    retrieval: RetrievalDeps | None  # None: search answers with a ToolError (no index)
 
 
 class LocalKBConfigError(ValueError):
@@ -137,6 +137,9 @@ class LocalKBClient:
     """Hybrid search over the local Chroma + BM25 index. Honours `req.topic` only if the
     topic filter is enabled, with fallback to unfiltered search when results < k.
 
+    Create ONE instance and share it across workers (tools.sources.factory does): models
+    and index are loaded in the constructor, and search() holds a per-instance lock.
+
     Paper ids: arXiv-format ids -> ``arxiv:<id>`` (versionless), anything else ->
     ``local:<slug>``; a paper whose id yields no valid slug is dropped (one warning per
     paper). Passage ids: ``<paper_id>#<section_idx>:<chunk_idx>``.
@@ -150,13 +153,37 @@ class LocalKBClient:
         self.strategy = check_llm_free(get_strategy(cfg.strategy, deps.settings))
         self.topic_filter = cfg.topic_filter
         self._warned: set[str] = set()
+        # One instance is shared by all literature workers. Concurrent retrieve() calls on
+        # the real index failed (e2e run, 2 of 3 workers), and parallel embedding on the
+        # CPU gives no speedup: searches are serialised.
         self._lock = threading.Lock()
+        with self._lock:
+            self._warm_up()
+
+    def _warm_up(self) -> None:
+        """Load the embedding model, BM25 store and reranker now, not on the first search
+        (lazy loading under concurrent first searches is not thread-safe). Uses public
+        hooks only; a failure is logged and reported again by search() as a ToolError."""
+        retrieval = self.deps.retrieval
+        if retrieval is None:
+            return
+        try:
+            embedder = getattr(retrieval.index, "embedder", None)
+            if embedder is not None:
+                embedder.embed_query("warm up")
+            retrieval.index.bm25_search("warm up", 1)
+            warm = getattr(retrieval.reranker, "warm_up", None)
+            if self.strategy.rerank and callable(warm):
+                warm()
+        except Exception:
+            logger.exception("local_kb: warm-up failed; searches will report the error")
 
     # -- retrieval ---------------------------------------------------------------------
 
     def _deps_for(self, index: SearchIndex) -> RetrievalDeps:
         """RetrievalDeps without an LLM, whatever the injected deps carry."""
         base = self.deps.retrieval
+        assert base is not None
         return RetrievalDeps(
             index=index,
             llm=None,
@@ -166,6 +193,7 @@ class LocalKBClient:
         )
 
     def _retrieve(self, req: SearchRequest, topic: str | None) -> list[ScoredChunk]:
+        assert self.deps.retrieval is not None
         index: SearchIndex = self.deps.retrieval.index
         if topic is not None or req.year_from is not None:
             index = _FilteredIndex(index, topic, req.year_from)
@@ -184,11 +212,9 @@ class LocalKBClient:
 
     def _paper_id(self, raw: str) -> str | None:
         pid = arxiv_paper_id(raw) or local_paper_id(raw)
-        if pid is None:
-            with self._lock:
-                if raw not in self._warned:
-                    self._warned.add(raw)
-                    logger.warning("local_kb: paper %r has no usable id; dropped", raw)
+        if pid is None and raw not in self._warned:  # runs under self._lock (search)
+            self._warned.add(raw)
+            logger.warning("local_kb: paper %r has no usable id; dropped", raw)
         return pid
 
     def _to_response(self, req: SearchRequest, hits: list[ScoredChunk]) -> SearchResponse:
@@ -236,7 +262,12 @@ class LocalKBClient:
     # -- SourceClient ------------------------------------------------------------------
 
     def search(self, req: SearchRequest) -> SearchResponse:
-        """Never raises: retrieval or index failures come back as ``SearchResponse.error``."""
+        """Never raises: retrieval or index failures come back as ``SearchResponse.error``
+        (traceback logged server-side, message generic). Serialised per instance."""
+        with self._lock:
+            return self._search(req)
+
+    def _search(self, req: SearchRequest) -> SearchResponse:
         try:
             if self.deps.retrieval is None:
                 return _error(req, "not_found", "local knowledge base is not available")
