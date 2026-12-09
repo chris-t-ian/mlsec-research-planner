@@ -11,7 +11,7 @@ import contract_factories as f
 import pytest
 from pydantic import BaseModel, SecretStr
 
-from mlsec_planner.agent.planner import builder, critic_checks, nodes, routing
+from mlsec_planner.agent.planner import critic_checks, nodes, routing
 from mlsec_planner.agent.planner.deps import (
     BudgetGuardDeps,
     CriticDeps,
@@ -26,6 +26,7 @@ from mlsec_planner.agent.planner.deps import (
     PlannerDeps,
     WriterDeps,
 )
+from mlsec_planner.agent.planner.llm_client import LLMClientDeps, ToolLLMClientDeps
 from mlsec_planner.config import Settings
 from mlsec_planner.contracts import CheckName, quote_matches
 from mlsec_planner.events import NullSink
@@ -45,13 +46,14 @@ class NoLLM:
 
 SETTINGS = Settings(_env_file=None, openrouter_api_key=SecretStr("test-key"))  # type: ignore[call-arg]
 SINK = NullSink()
-LLM = NoLLM()
+LLM = LLMClientDeps.from_settings(SETTINGS, NoLLM(), SETTINGS.models.main)  # type: ignore[arg-type]
+TOOL_LLM = ToolLLMClientDeps.from_settings(SETTINGS, NoLLM(), SETTINGS.models.main)  # type: ignore[arg-type]
 STATE: Any = f.planner_state()
 
 GRAPH_DEPS = GraphDeps(
     planner=PlannerDeps(SETTINGS, LLM, SINK),
     gate1=Gate1Deps(SINK),
-    literature_worker=LiteratureWorkerDeps(SETTINGS, LLM, {}, SINK),
+    literature_worker=LiteratureWorkerDeps(SETTINGS, TOOL_LLM, [], SINK),
     merge=MergeDeps(SETTINGS, SINK),
     judge_context=JudgeContextDeps(SETTINGS, SINK),
     judge=JudgeDeps(SETTINGS, LLM, SINK),
@@ -59,35 +61,20 @@ GRAPH_DEPS = GraphDeps(
     critic=CriticDeps(SETTINGS, LLM, SINK),
     gate2=Gate2Deps(SINK),
     writer=WriterDeps(SETTINGS, SINK),
-    budget_guard=BudgetGuardDeps(SETTINGS, SINK),
+    budget_guard=BudgetGuardDeps(SETTINGS, SINK, TOOL_LLM, LLM),
     checkpointer=None,
 )
 D = GRAPH_DEPS
 
 CALLS: dict[str, Callable[[], object]] = {
     # nodes
-    "planner_node": lambda: nodes.planner_node(STATE, D.planner),
-    "gate1_node": lambda: nodes.gate1_node(STATE, D.gate1),
-    "literature_worker_node": lambda: nodes.literature_worker_node(
-        f.worker_task(), D.literature_worker
-    ),
-    "merge_node": lambda: nodes.merge_node(STATE, D.merge),
-    "build_judge_context": lambda: nodes.build_judge_context(STATE, D.judge_context),
-    "judge_node": lambda: nodes.judge_node(STATE, D.judge),
     "designer_node": lambda: nodes.designer_node(STATE, D.designer),
     "critic_node": lambda: nodes.critic_node(STATE, D.critic),
     "gate2_node": lambda: nodes.gate2_node(STATE, D.gate2),
-    "writer_node": lambda: nodes.writer_node(STATE, D.writer),
-    "budget_guard": lambda: nodes.budget_guard(STATE, D.budget_guard),
     # routing
-    "after_gate1": lambda: routing.after_gate1(STATE),
     "after_merge": lambda: routing.after_merge(STATE),
-    "after_judge": lambda: routing.after_judge(STATE),
     "after_critic": lambda: routing.after_critic(STATE),
     "after_gate2": lambda: routing.after_gate2(STATE),
-    "worker_sends": lambda: routing.worker_sends(STATE),
-    # graph
-    "build_graph": lambda: builder.build_graph(GRAPH_DEPS),
     # critic checks
     "check_quote_match": lambda: critic_checks.check_quote_match(f.assessment(), f.judge_context()),
     "check_baseline": lambda: critic_checks.check_baseline(f.design()),

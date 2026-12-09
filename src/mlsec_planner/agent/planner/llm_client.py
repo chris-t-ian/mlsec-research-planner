@@ -1,4 +1,4 @@
-"""Budget-guarded LLM calls for the planner nodes (skeleton).
+"""Budget-guarded LLM calls for the planner nodes.
 
 Every planner LLM call goes through this module: structured calls through `guarded_call`
 (ChatStructuredLLM.invoke_structured), the literature worker's tool-calling steps through
@@ -17,17 +17,36 @@ Split of responsibilities:
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+import json
+import logging
+import math
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from typing import Protocol
+from functools import lru_cache
+from typing import Any, Protocol
 
+import tiktoken
 from langchain_core.messages import AIMessage, BaseMessage
+from langchain_core.utils.function_calling import convert_to_openai_tool
 from pydantic import BaseModel
 
 from mlsec_planner.config import ModelPrice, Settings
-from mlsec_planner.contracts import LLMCall, PlannerState, WorkerTask
-from mlsec_planner.llm import AttemptHooks, AttemptRefused, LLMCallError
+from mlsec_planner.contracts import LLMCall, PlannerState, RunStatus, WorkerTask, spent_usd
+from mlsec_planner.llm import (
+    AttemptHooks,
+    AttemptRefused,
+    LLMCallError,
+    Role,
+    content_text,
+    get_structured_llm,
+    get_tool_calling_llm,
+)
 from mlsec_planner.models import TokenUsage
+
+logger = logging.getLogger(__name__)
+
+TOKEN_ENCODING = "o200k_base"
+TokenCounter = Callable[[str], int]
 
 
 class BudgetExceeded(AttemptRefused):
@@ -72,6 +91,23 @@ class HookableToolCallingLLM(Protocol):
     ) -> AIMessage: ...
 
 
+@lru_cache(maxsize=1)
+def _encoding() -> tiktoken.Encoding:
+    """Loaded on first use (tiktoken downloads and caches the file once)."""
+    return tiktoken.get_encoding(TOKEN_ENCODING)
+
+
+def token_estimator(factor: float) -> TokenCounter:
+    """Upper-bound prompt-token estimate: o200k_base count x `factor`, rounded up."""
+    if factor < 1.0:
+        raise ValueError("token_estimate_factor must be >= 1 (the guard must not undercount)")
+
+    def count(text: str) -> int:
+        return math.ceil(len(_encoding().encode(text, disallowed_special=())) * factor)
+
+    return count
+
+
 def _price_and_cap(settings: Settings, model: str) -> tuple[ModelPrice, int]:
     max_tokens = settings.llm.max_tokens
     if max_tokens is None:
@@ -85,14 +121,22 @@ class LLMClientDeps:
     model: str  # dated model id from config/settings.yaml
     price: ModelPrice  # settings.models.prices[model]
     max_tokens: int  # output cap sent with the request (llm.max_tokens)
+    count_tokens: TokenCounter  # prompt-token upper bound (token_estimator)
 
     @classmethod
     def from_settings(
         cls, settings: Settings, llm: HookableStructuredLLM, model: str
     ) -> LLMClientDeps:
-        """Price from models.prices, output cap from llm.max_tokens."""
+        """Price from models.prices, output cap from llm.max_tokens, token estimate factor
+        from budget.token_estimate_factor."""
         price, max_tokens = _price_and_cap(settings, model)
-        return cls(llm=llm, model=model, price=price, max_tokens=max_tokens)
+        return cls(
+            llm=llm,
+            model=model,
+            price=price,
+            max_tokens=max_tokens,
+            count_tokens=token_estimator(settings.budget.token_estimate_factor),
+        )
 
 
 @dataclass
@@ -103,13 +147,62 @@ class ToolLLMClientDeps:
     model: str
     price: ModelPrice
     max_tokens: int
+    count_tokens: TokenCounter
+    # JSON of the tool schemas bound to `llm`; sent with every step, so counted every step.
+    tool_schemas_json: str
 
     @classmethod
     def from_settings(
-        cls, settings: Settings, llm: HookableToolCallingLLM, model: str
+        cls,
+        settings: Settings,
+        llm: HookableToolCallingLLM,
+        model: str,
+        tools: Sequence[Any] = (),
     ) -> ToolLLMClientDeps:
+        """`tools` must be the same tools `llm` is bound to."""
         price, max_tokens = _price_and_cap(settings, model)
-        return cls(llm=llm, model=model, price=price, max_tokens=max_tokens)
+        return cls(
+            llm=llm,
+            model=model,
+            price=price,
+            max_tokens=max_tokens,
+            count_tokens=token_estimator(settings.budget.token_estimate_factor),
+            tool_schemas_json=tool_schemas_json(tools),
+        )
+
+
+# --------------------------------------------------------------------------- factories
+# The only place in the planner that builds chat models. Nodes receive the result via deps.
+
+
+def _fallback_settings(settings: Settings, model: str) -> Settings:
+    """`settings`, or a copy without a fallback model if planner.use_fallback_model is off.
+
+    llm.py adds no fallback when the fallback model equals the primary one.
+    """
+    if settings.planner.use_fallback_model:
+        return settings
+    models = settings.models.model_copy(update={"fallback": model})
+    return settings.model_copy(update={"models": models})
+
+
+def structured_client(settings: Settings, role: Role) -> LLMClientDeps:
+    """Guarded structured-output client for the `role` model (planner: main, judge: judge)."""
+    model: str = getattr(settings.models, role)
+    llm = get_structured_llm(role, _fallback_settings(settings, model))
+    return LLMClientDeps.from_settings(settings, llm, model)
+
+
+def tool_client(settings: Settings, role: Role, tools: Sequence[Any]) -> ToolLLMClientDeps:
+    """Guarded tool-calling client for the `role` model, bound to `tools`."""
+    model: str = getattr(settings.models, role)
+    llm = get_tool_calling_llm(role, tools, _fallback_settings(settings, model))
+    return ToolLLMClientDeps.from_settings(settings, llm, model, tools)
+
+
+def tool_schemas_json(tools: Sequence[Any]) -> str:
+    """The tool definitions as the provider receives them (OpenAI function format)."""
+    return json.dumps([convert_to_openai_tool(t) for t in tools], sort_keys=True)
 
 
 def worst_case_cost(prompt_tokens: int, max_tokens: int, price: ModelPrice) -> float:
@@ -117,7 +210,53 @@ def worst_case_cost(prompt_tokens: int, max_tokens: int, price: ModelPrice) -> f
     max_tokens at price.usd_per_1m_out (both per 1M tokens). Retries are not multiplied in:
     each attempt is checked on its own, right before it is sent.
     """
-    raise NotImplementedError
+    return (prompt_tokens * price.usd_per_1m_in + max_tokens * price.usd_per_1m_out) / 1e6
+
+
+def usage_cost(usage: TokenUsage, price: ModelPrice) -> float:
+    """USD of one attempt from its reported usage, at list price (no cache discount)."""
+    return (
+        usage.input_tokens * price.usd_per_1m_in + usage.output_tokens * price.usd_per_1m_out
+    ) / 1e6
+
+
+def _run_guarded[R](
+    invoke: Callable[[AttemptHooks], R],
+    *,
+    spent_before: float,
+    limit: float,
+    attempt_cost: float,
+    node: str,
+    model: str,
+    price: ModelPrice,
+) -> tuple[R, list[LLMCall]]:
+    """Shared per-attempt check and recording of guarded_call / guarded_messages_call."""
+    calls: list[LLMCall] = []
+
+    def before(attempt: int) -> None:
+        spent = spent_before + sum(c.usd for c in calls)
+        if spent + attempt_cost > limit:
+            logger.info("%s: attempt %d refused by the budget guard", node, attempt)
+            raise BudgetExceeded(spent, limit, calls)
+
+    def after(attempt: int, usage: TokenUsage, latency_s: float) -> None:
+        calls.append(
+            LLMCall(
+                node=node,
+                model=model,
+                tokens_in=usage.input_tokens,
+                tokens_out=usage.output_tokens,
+                usd=usage_cost(usage, price),
+                latency_s=max(0.0, latency_s),
+            )
+        )
+
+    try:
+        return invoke(AttemptHooks(before=before, after=after)), calls
+    except BudgetExceeded:
+        raise
+    except LLMCallError as exc:
+        raise GuardedLLMCallError(str(exc), calls) from exc
 
 
 def guarded_call[T: BaseModel](
@@ -140,8 +279,25 @@ def guarded_call[T: BaseModel](
       its reported usage, latency).
     Returns the parsed output and one LLMCall per attempt. An LLMCallError from the wrapper
     is re-raised as GuardedLLMCallError carrying the LLMCalls of all attempts made.
+
+    The prompt-token count includes the JSON schema of `schema`: the wrapper sends it as the
+    function definition of the structured-output call.
     """
-    raise NotImplementedError
+    prompt_tokens = structured_prompt_tokens(deps, schema, system, user)
+
+    def invoke(hooks: AttemptHooks) -> T:
+        out, _usage = deps.llm.invoke_structured(schema, system, user, hooks=hooks)
+        return out
+
+    return _run_guarded(
+        invoke,
+        spent_before=spent_usd(state),
+        limit=state.get("budget_usd", 0.0),
+        attempt_cost=worst_case_cost(prompt_tokens, deps.max_tokens, deps.price),
+        node=node,
+        model=deps.model,
+        price=deps.price,
+    )
 
 
 def guarded_messages_call(
@@ -162,4 +318,71 @@ def guarded_messages_call(
     deps.price) > limit. Returns the AIMessage and one LLMCall per attempt; LLMCallError is
     re-raised as GuardedLLMCallError.
     """
-    raise NotImplementedError
+    prompt_tokens = messages_prompt_tokens(deps, messages)
+
+    def invoke(hooks: AttemptHooks) -> AIMessage:
+        return deps.llm.invoke_messages(messages, hooks=hooks)
+
+    return _run_guarded(
+        invoke,
+        spent_before=spent_usd,
+        limit=task.budget_usd_remaining,
+        attempt_cost=worst_case_cost(prompt_tokens, deps.max_tokens, deps.price),
+        node=node,
+        model=deps.model,
+        price=deps.price,
+    )
+
+
+def structured_prompt_tokens(
+    deps: LLMClientDeps, schema: type[BaseModel], system: str, user: str
+) -> int:
+    """Prompt-token estimate of one structured call: system, user and the output schema
+    (sent as the function definition). Used by guarded_call and by budget_guard."""
+    schema_json = json.dumps(convert_to_openai_tool(schema), sort_keys=True)
+    return deps.count_tokens("\n".join((system, user, schema_json)))
+
+
+def messages_prompt_tokens(deps: ToolLLMClientDeps, messages: Sequence[BaseMessage]) -> int:
+    """Prompt-token estimate of one tool-calling step: messages plus bound tool schemas."""
+    return deps.count_tokens(_messages_text(messages) + "\n" + deps.tool_schemas_json)
+
+
+def _messages_text(messages: Sequence[BaseMessage]) -> str:
+    """Everything of `messages` that is sent as prompt text: contents and tool calls."""
+    parts: list[str] = []
+    for m in messages:
+        parts.append(content_text(m.content))
+        if isinstance(m, AIMessage) and m.tool_calls:
+            parts.append(json.dumps(m.tool_calls, sort_keys=True, default=str))
+    return "\n".join(parts)
+
+
+# --------------------------------------------------------------------------- node boundary
+
+StateUpdate = dict[str, Any]
+
+
+def guarded_node_call[T: BaseModel](
+    state: PlannerState,
+    deps: LLMClientDeps,
+    node: str,
+    schema: type[T],
+    system: str,
+    user: str,
+) -> tuple[T | None, StateUpdate]:
+    """`guarded_call` for use inside a node: never raises across the node boundary.
+
+    Returns (output, update). `update` always carries the LLMCalls of every attempt made.
+    On BudgetExceeded the output is None and the update sets status BUDGET_EXHAUSTED; on an
+    LLM failure after retries it is None and the update sets status FAILED. The node returns
+    the update as is (plus its own keys) so the graph can route to the writer.
+    """
+    try:
+        out, calls = guarded_call(state, deps, node, schema, system, user)
+    except BudgetExceeded as exc:
+        return None, {"llm_calls": exc.llm_calls, "status": RunStatus.BUDGET_EXHAUSTED}
+    except GuardedLLMCallError as exc:
+        logger.warning("%s: LLM call failed: %s", node, exc)
+        return None, {"llm_calls": exc.llm_calls, "status": RunStatus.FAILED}
+    return out, {"llm_calls": calls}

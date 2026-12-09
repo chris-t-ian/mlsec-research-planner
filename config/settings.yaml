@@ -143,9 +143,16 @@ planner:
   judge_max_papers: 25  # PLACEHOLDER, Chris sets on Day 3+
   judge_max_passages_per_paper: 3  # PLACEHOLDER, Chris sets on Day 3+
   lit_top_k: 10  # PLACEHOLDER, Chris sets on Day 3+
+  use_fallback_model: true  # false for the bake-off: LLMCalls name the model that answered
 
 # Literature sources of the research planner (Stream B). Loaded into config.SourcesConfig.
 sources:
   local_kb:
     strategy: hybrid      # dense + BM25 + RRF; strategies with LLM stages are refused
     topic_filter: false   # filter by SearchRequest.topic, fallback to unfiltered if < k hits
+
+# Budget guard of the research planner (agent/planner/llm_client.py). Loaded into
+# config.BudgetConfig (required section, no defaults).
+budget:
+  # Prompt-token estimate = tiktoken o200k_base count x this factor (models use other tokenizers).
+  token_estimate_factor: 1.25

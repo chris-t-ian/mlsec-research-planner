@@ -264,6 +264,9 @@ class PlannerConfig(BaseModel):
     judge_max_papers: int = Field(ge=1, le=50)
     judge_max_passages_per_paper: int = Field(ge=1, le=10)
     lit_top_k: int = Field(ge=1, le=25)
+    # False: no fallback model, so every LLMCall is attributed to the model that answered
+    # (llm.py prices a fallback answer at the primary model's price). Bake-off: false.
+    use_fallback_model: bool
 
 
 class LocalKBSourceConfig(BaseModel):
@@ -281,6 +284,15 @@ class SourcesConfig(BaseModel):
     """Literature sources of the research planner (Stream B, tools/sources/)."""
 
     local_kb: LocalKBSourceConfig = LocalKBSourceConfig()
+
+
+class BudgetConfig(BaseModel):
+    """Budget guard of the planner graph (agent/planner/llm_client.py). Required section of
+    settings.yaml, no code defaults."""
+
+    # Prompt-token upper bound = tiktoken o200k_base count x this factor. The configured
+    # models use other tokenizers; the factor covers the difference. Never below 1.
+    token_estimate_factor: float = Field(ge=1.0, le=4.0)
 
 
 class Settings(BaseSettings):
@@ -319,6 +331,7 @@ class Settings(BaseSettings):
     logging: LoggingConfig = LoggingConfig()
     planner: PlannerConfig
     sources: SourcesConfig = SourcesConfig()
+    budget: BudgetConfig
 
     @classmethod
     def settings_customise_sources(
