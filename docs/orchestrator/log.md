@@ -147,3 +147,17 @@
 - Delegated stream-a: Part 0 fixes, Part 1 judge-failure diagnosis + persist cause, Part 2 A2.2
   saturation loop (Chris thresholds: >=3 new papers to continue, max 3 rounds).
 - MERGED stream-b round 2: 934220d. Main: 1224 passed, 3 skipped, 6 deselected, 13 xfailed.
+- stream-a returned eb06dda (escaping fixes), c88b9a6 (e2e `failures` + D28 diagnosis),
+  5aad85c (saturation loop, D29); 1237 passed, 3 skipped, 12 xfailed. Diagnosis: the 3 identical
+  judge calls are ChatStructuredLLM (llm.py) retrying a _ParseFailure with a byte-identical
+  request at temperature 0; exact schema violation not recoverable (raw output/parsing_error
+  not stored). Cost finding + retry-policy question -> Chris. settings.yaml has
+  saturation_min_new_papers: 2 vs Chris's 3 -> shared file, needs Chris's OK to change on main.
+  Reviewer started on 5176ae9..stream-a.
+- Chris approved: settings.yaml planner.saturation_min_new_papers 3, max_lit_rounds 3 (placeholder
+  comments replaced). Chris decided parse-failure policy: 1 retry with parsing error appended
+  (field + message, no raw text), then fail; log parsing_error; HTTP retries unchanged; stream-a
+  implements in llm.py.
+- Review stream-a 5176ae9..5aad85c: FIX FIRST. report_markdown.py:23 _SPECIAL lacks * _ ~ & ->
+  quotes not rendered verbatim. Lows: nodes.py:400 new-paper count by len diff (fails safe);
+  FailureCollector keeps all llm_client warnings (300 chars, redacted).
