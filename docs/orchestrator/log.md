@@ -186,3 +186,7 @@
 - Chris fixed contracts.py formatting (7726bc7). Main green: 1267 passed.
 - MERGED stream-a designer (307dee1 + 2cdd23e): e9035fa. Main: 1287 passed, 3 skipped,
   6 deselected, 11 xfailed. Fast-forwarded stream-a; delegated Gate 2 (specs/2026-12-09-stream-a-gate2.md).
+- stream-a Gate 2 returned 9f6be32 (D32; interim critic stand-in, CRITIC_IMPLEMENTED=False); 1311 passed, 8 xfailed. Note for A2.4: real critic must increment revisions when routing back. Reviewer started.
+- Review Gate 2 9f6be32: MERGE (1311 passed). Follow-ups: gate error echoes extra-key names
+  (pre-existing, both gates, nodes.py:248); no test for budget stop/designer failure on a
+  revision round; A2.4 critic must increment revisions.
