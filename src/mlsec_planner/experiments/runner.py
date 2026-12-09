@@ -20,7 +20,9 @@ import yaml
 
 from mlsec_planner.config import PROJECT_ROOT
 from mlsec_planner.contracts import ExperimentConfig
+from mlsec_planner.experiments.backdoor_poisoning import run_backdoor_poisoning
 from mlsec_planner.experiments.mia_gen_lra import run_mia_gen_lra
+from mlsec_planner.experiments.sae_feature_suppression import run_sae_feature_suppression
 
 logger = logging.getLogger(__name__)
 
@@ -47,7 +49,15 @@ class RunnerDeps:
 
 
 def default_deps() -> RunnerDeps:
-    return RunnerDeps(templates={"mia_gen_lra": run_mia_gen_lra})
+    # Stubs are registered so every template has an entry; run() still refuses
+    # templates whose config class has RUNNABLE = False.
+    return RunnerDeps(
+        templates={
+            "mia_gen_lra": run_mia_gen_lra,
+            "sae_feature_suppression": run_sae_feature_suppression,
+            "backdoor_poisoning": run_backdoor_poisoning,
+        }
+    )
 
 
 def git_state(cwd: Path = PROJECT_ROOT) -> str:
