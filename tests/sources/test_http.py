@@ -5,6 +5,7 @@ Offline: httpx.MockTransport with scripted responses; sleep and randomness are f
 
 from __future__ import annotations
 
+import itertools
 import random
 from collections.abc import Iterator
 from pathlib import Path
@@ -274,3 +275,82 @@ def test_parse_retry_after() -> None:
     when = "Wed, 21 Oct 2015 07:28:00 GMT"  # 1445412480
     assert parse_retry_after(when, now=lambda: 1445412480 - 30) == pytest.approx(30.0)
     assert parse_retry_after(when, now=lambda: 1445412480 + 30) == 0.0
+
+
+# --------------------------------------------------------------------------- 429 patience
+
+
+def test_retry_after_at_the_cap_is_honoured_not_exceeded(env: Any) -> None:
+    e = env(status(429, **{"Retry-After": "60"}), ok())  # CFG.max_retry_after_s == 60
+    assert isinstance(e.get(), Fetched)
+    assert 60.0 in e.sleeps and max(e.sleeps) == 60.0
+
+
+def test_retry_after_replaces_jitter_backoff(env: Any) -> None:
+    e = env(status(429, **{"Retry-After": "3"}), status(429), ok())
+    assert isinstance(e.get(), Fetched)
+    assert 3.0 in e.sleeps  # header wins over the jitter cap (2.0)
+    assert 2.0 not in e.sleeps
+    assert 4.0 in e.sleeps  # no header: full-jitter upper bound for attempt 2 (MaxRng)
+
+
+def test_every_retry_goes_through_the_shared_limiter(env: Any) -> None:
+    e = env(status(429), status(429), ok())
+    acquired: list[int] = []
+    original = e.limiter.acquire
+    e.limiter.acquire = lambda: (acquired.append(1), original())  # type: ignore[method-assign]
+    assert isinstance(e.get(), Fetched)
+    assert len(e.script.requests) == 3
+    assert len(acquired) == 3  # first attempt and both retries
+
+
+def test_retries_respect_min_interval_and_concurrency(tmp_path: Path) -> None:
+    clock = [0.0]
+    limiter_sleeps: list[float] = []
+
+    def sleep(s: float) -> None:  # shared fake time for limiter and backoff
+        limiter_sleeps.append(s)
+        clock[0] += s
+
+    script = Script(status(429), status(429), ok())
+    starts: list[float] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        starts.append(clock[0])
+        return script(request)
+
+    limiter = RateLimiter(5.0, 1, clock=lambda: clock[0], sleep=sleep)
+    cfg = CFG.model_copy(update={"backoff_base_s": 1.0, "backoff_max_s": 1.0})
+    with httpx.Client(transport=httpx.MockTransport(handler)) as http:
+        fetcher = HttpFetcher(
+            Source.SEMANTIC_SCHOLAR,
+            cfg,
+            http,
+            limiter,
+            ResponseCache(tmp_path / "c.sqlite3"),
+            demo_mode=False,
+            cache_ttl_s=None,
+            runtime=HttpRuntime(sleep=sleep, rng=MaxRng(), now=lambda: clock[0]),
+        )
+        assert isinstance(fetcher.get(URL, {"query": "q"}), Fetched)
+    # backoff is only 1 s, yet consecutive request starts are >= min_interval_s apart
+    assert all(b - a >= 5.0 for a, b in itertools.pairwise(starts))
+    assert len(starts) == 3
+
+
+def test_retry_after_above_cap_fails_fast_but_defers_the_limiter(env: Any) -> None:
+    e = env(status(429, **{"Retry-After": "90"}))  # cap 60 -> defer 90 (<= 2 x cap)
+    deferred: list[float] = []
+    e.limiter.defer = deferred.append  # type: ignore[method-assign]
+    res = e.get()
+    assert isinstance(res, ToolError) and res.kind == "rate_limited" and res.retryable
+    assert len(e.script.requests) == 1 and e.sleeps == []
+    assert deferred == [90.0]
+
+
+def test_deferral_above_cap_is_itself_capped(env: Any) -> None:
+    e = env(status(429, **{"Retry-After": "3600"}))
+    deferred: list[float] = []
+    e.limiter.defer = deferred.append  # type: ignore[method-assign]
+    assert isinstance(e.get(), ToolError)
+    assert deferred == [120.0]  # 2 x max_retry_after_s

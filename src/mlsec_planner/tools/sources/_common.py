@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import logging
 from abc import ABC, abstractmethod
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import ClassVar
 
@@ -165,11 +165,16 @@ class HttpSourceClient(ABC):
         return SearchResponse(source=self.name, request=req, error=err)
 
     def search(self, req: SearchRequest) -> SearchResponse:
+        return self._run(req, self.request)
+
+    def _run(
+        self, req: SearchRequest, build_request: Callable[[SearchRequest], HttpRequest]
+    ) -> SearchResponse:
         try:
             pre = self.precheck(req)
             if pre is not None:
                 return self._fail(req, pre[0], pre[1], retryable=False)
-            r = self.request(req)
+            r = build_request(req)
             fetched = self.fetcher.get(
                 r.url,
                 r.params,

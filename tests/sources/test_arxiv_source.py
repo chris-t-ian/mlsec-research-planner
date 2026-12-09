@@ -92,7 +92,7 @@ def test_search_query_year_from() -> None:
 
 
 def test_request_params(make_infra: Any) -> None:
-    c, rec = client_for(make_infra, feed())
+    c, rec = client_for(make_infra, feed(entry()))
     c.search(req(max_results=7))
     (r,) = rec.requests
     assert str(r.url).startswith("https://export.arxiv.org/api/query?")
@@ -111,6 +111,121 @@ def test_query_without_words_is_a_parse_error_without_request(make_infra: Any) -
     resp = c.search(req(query="!!! ???"))
     assert resp.error is not None and resp.error.kind == "parse"
     assert rec.requests == []
+
+
+# --------------------------------------------------------------------------- relaxed retry
+
+
+def two_stage(make_infra: Any, strict_body: str, relaxed_body: str, **kw: Any) -> Any:
+    def respond(r: httpx.Request) -> httpx.Response:
+        q = r.url.params["search_query"]
+        return httpx.Response(200, text=relaxed_body if " OR " in q else strict_body)
+
+    infra, rec = make_infra(respond, **kw)
+    return ArxivClient(http_deps(infra, Source.ARXIV)), rec, infra
+
+
+def test_relaxed_query_is_or_of_the_same_terms() -> None:
+    q = build_search_query("membership inference synthetic images", 2021, relaxed=True)
+    assert q == (
+        "(all:membership OR all:inference OR all:synthetic OR all:images)"
+        " AND submittedDate:[202101010000 TO 209912312359]"
+    )
+
+
+def test_zero_result_and_query_triggers_exactly_one_relaxed_request(make_infra: Any) -> None:
+    c, rec, _ = two_stage(make_infra, feed(), feed(entry()))
+    resp = c.search(req())
+    assert resp.error is None and len(resp.papers) == 1
+    assert [" OR " in r.url.params["search_query"] for r in rec.requests] == [False, True]
+    assert all(r.url.params["sortBy"] == "relevance" for r in rec.requests)
+
+
+def test_relaxed_zero_result_is_not_retried_again(make_infra: Any) -> None:
+    c, rec, _ = two_stage(make_infra, feed(), feed())
+    resp = c.search(req())
+    assert resp.error is None and resp.papers == []
+    assert len(rec.requests) == 2
+
+
+def test_non_empty_and_query_triggers_no_relaxed_request(make_infra: Any) -> None:
+    c, rec, _ = two_stage(make_infra, feed(entry()), feed())
+    assert len(c.search(req()).papers) == 1
+    assert len(rec.requests) == 1 and " OR " not in rec.requests[0].url.params["search_query"]
+
+
+def test_single_term_and_failed_queries_are_not_relaxed(make_infra: Any) -> None:
+    c, rec, _ = two_stage(make_infra, feed(), feed(entry()))
+    c.search(req(query="backdoor"))
+    assert len(rec.requests) == 1
+    c2, rec2 = client_for(make_infra, "busy", status=503)
+    assert c2.search(req()).error is not None
+    assert all(" OR " not in r.url.params["search_query"] for r in rec2.requests)
+
+
+def test_relaxed_query_omits_generic_words_but_strict_keeps_them() -> None:
+    query = "model extraction via side channels in transformer APIs"
+    relaxed = build_search_query(query, None, relaxed=True)
+    assert relaxed == ("all:extraction OR all:side OR all:channels OR all:transformer OR all:apis")
+    assert "all:model AND all:extraction AND all:via" in build_search_query(query, None)
+    for w in ("via", "model", "against", "using", "attack", "data", "approach", "study"):
+        assert build_search_query(f"{w} probing", None, relaxed=True) == "all:probing"
+
+
+def test_relaxed_request_failure_returns_the_strict_empty_result(make_infra: Any) -> None:
+    def respond(r: httpx.Request) -> httpx.Response:
+        if " OR " in r.url.params["search_query"]:
+            raise httpx.ReadTimeout("slow", request=r)
+        return httpx.Response(200, text=feed())
+
+    infra, rec = make_infra(respond)
+    c = ArxivClient(http_deps(infra, Source.ARXIV))
+    resp = c.search(req())
+    assert resp.error is None and resp.papers == []
+    assert any(" OR " in r.url.params["search_query"] for r in rec.requests)
+
+
+def test_demo_mode_with_only_the_strict_query_cached_is_empty_not_an_error(
+    make_infra: Any,
+) -> None:
+    def respond(r: httpx.Request) -> httpx.Response:
+        if " OR " in r.url.params["search_query"]:
+            return httpx.Response(503, text="busy")  # never cached
+        return httpx.Response(200, text=feed())
+
+    infra, rec = make_infra(respond)
+    c = ArxivClient(http_deps(infra, Source.ARXIV))
+    assert c.search(req()).error is None  # live: strict cached, relaxed failed
+    c.fetcher.demo_mode = True
+    n = len(rec.requests)
+    resp = c.search(req())
+    assert resp.error is None and resp.papers == []
+    assert len(rec.requests) == n  # demo mode: no request
+
+
+def test_relaxed_request_also_waits_three_seconds(make_infra: Any) -> None:
+    sleeps: list[float] = []
+    c, rec, infra = two_stage(make_infra, feed(), feed(entry()))
+    infra.limiters[Source.ARXIV]._sleep = sleeps.append
+    c.search(req())
+    assert len(rec.requests) == 2 and sleeps == [3.0]
+
+
+def test_demo_mode_serves_both_queries_from_cache(make_infra: Any) -> None:
+    c, rec, _ = two_stage(make_infra, feed(), feed(entry()))
+    live = c.search(req())
+    assert len(rec.requests) == 2 and not live.from_cache
+    # same infra switched to demo mode: both cache entries are served, no request
+    c.fetcher.demo_mode = True
+    again = c.search(req())
+    assert again.error is None and len(again.papers) == 1 and again.from_cache
+    assert len(rec.requests) == 2
+
+
+def test_cache_keys_differ_for_strict_and_relaxed(make_infra: Any) -> None:
+    c, _, infra = two_stage(make_infra, feed(), feed(entry()))
+    c.search(req())
+    assert len(infra.cache) == 2
 
 
 # --------------------------------------------------------------------------- parsing
@@ -179,7 +294,7 @@ def test_untrusted_text_is_sanitised(make_infra: Any) -> None:
 
 
 def test_rate_rule_cannot_be_configured_away(make_infra: Any) -> None:
-    infra, _ = make_infra(lambda r: httpx.Response(200, text=feed()))
+    infra, _ = make_infra(lambda r: httpx.Response(200, text=feed(entry())))
     lim = ArxivClient(http_deps(infra, Source.ARXIV)).fetcher.limiter
     assert lim is infra.limiters[Source.ARXIV]
     assert lim.min_interval_s >= 3.0 and lim.max_concurrent == 1
@@ -187,7 +302,7 @@ def test_rate_rule_cannot_be_configured_away(make_infra: Any) -> None:
 
 def test_consecutive_requests_are_three_seconds_apart(make_infra: Any) -> None:
     sleeps: list[float] = []
-    infra, rec = make_infra(lambda r: httpx.Response(200, text=feed()))
+    infra, rec = make_infra(lambda r: httpx.Response(200, text=feed(entry())))
     lim = infra.limiters[Source.ARXIV]
     lim._sleep = sleeps.append  # frozen clock (0.0): every wait is visible
     c = ArxivClient(http_deps(infra, Source.ARXIV))

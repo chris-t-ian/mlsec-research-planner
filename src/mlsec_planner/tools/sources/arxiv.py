@@ -16,11 +16,12 @@ Response: Atom feed; <id> is http://arxiv.org/abs/<id>[vN] (version stripped her
 
 from __future__ import annotations
 
+import logging
 import re
 from typing import ClassVar
 from xml.etree import ElementTree as ET
 
-from mlsec_planner.contracts import SearchRequest, Source
+from mlsec_planner.contracts import SearchRequest, SearchResponse, Source
 from mlsec_planner.tools.sources._common import HttpRequest, HttpSourceClient, ParseError, Record
 from mlsec_planner.tools.sources._http import ErrorKind
 from mlsec_planner.tools.sources.ids import arxiv_paper_id, doi_paper_id
@@ -33,17 +34,46 @@ MAX_TERMS = 8
 _DROP = frozenset(
     {"and", "or", "andnot", "not", "to", "the", "a", "an", "of", "for", "in", "on", "with", "by"}
 )
+# Generic words dropped only from the relaxed OR query: in an OR they match nearly every
+# security paper and swamp the informative terms. The strict AND query keeps them.
+_RELAXED_DROP = frozenset(
+    {
+        "via",
+        "against",
+        "using",
+        "use",
+        "based",
+        "model",
+        "models",
+        "data",
+        "attack",
+        "attacks",
+        "method",
+        "approach",
+        "study",
+    }
+)
 _TERM = re.compile(r"[A-Za-z0-9][A-Za-z0-9\-]*")
+logger = logging.getLogger(__name__)
+logger.debug("arXiv relaxed OR query drops generic words: %s", sorted(_RELAXED_DROP))
 
 
-def build_search_query(query: str, year_from: int | None) -> str:
+def query_terms(query: str, relaxed: bool = False) -> list[str]:
+    """Distinct lower-case search words of `query` (syntax words dropped), at most MAX_TERMS.
+    `relaxed=True` also drops the generic words of _RELAXED_DROP (OR query only)."""
+    drop = _DROP | _RELAXED_DROP if relaxed else _DROP
+    terms = [t for t in _TERM.findall(query) if t.lower() not in drop]
+    return list(dict.fromkeys(t.lower() for t in terms))[:MAX_TERMS]
+
+
+def build_search_query(query: str, year_from: int | None, relaxed: bool = False) -> str:
     """`all:t1 AND all:t2 ...` from the words of `query` (no quotes, brackets, field prefixes
-    or boolean operators survive), plus a submittedDate range for `year_from`."""
-    terms = [t for t in _TERM.findall(query) if t.lower() not in _DROP]
-    terms = list(dict.fromkeys(t.lower() for t in terms))[:MAX_TERMS]
+    or boolean operators survive), plus a submittedDate range for `year_from`.
+    `relaxed=True` joins the terms with OR instead (the zero-result retry, see ArxivClient)."""
+    terms = query_terms(query, relaxed)
     if not terms:
         raise ValueError("query has no searchable words")
-    q = " AND ".join(f"all:{t}" for t in terms)
+    q = (" OR " if relaxed else " AND ").join(f"all:{t}" for t in terms)
     if year_from is not None:
         q = f"({q}) AND submittedDate:[{year_from}01010000 TO 209912312359]"
     return q
@@ -106,9 +136,36 @@ class ArxivClient(HttpSourceClient):
             return "parse", str(exc)
         return None
 
+    def search(self, req: SearchRequest) -> SearchResponse:
+        """Strict AND query first; if it finds nothing, exactly one relaxed (OR) query, still
+        sorted by relevance, so papers matching most terms rank first. Deterministic; each
+        request passes the shared 3 s limiter. Errors and single-term queries are not retried."""
+        resp = self._run(req, self.request)
+        if (
+            resp.error is None
+            and not resp.papers
+            and len(query_terms(req.query)) > 1
+            and query_terms(req.query, relaxed=True)
+        ):
+            relaxed = self._run(req, self.relaxed_request)
+            if relaxed.error is None:
+                return relaxed
+            # the strict query succeeded with 0 papers: that stays the answer
+            logger.warning(
+                "arXiv relaxed query failed (%s), returning the strict empty result",
+                relaxed.error.kind,
+            )
+        return resp
+
     def request(self, req: SearchRequest) -> HttpRequest:
+        return self._request(req, relaxed=False)
+
+    def relaxed_request(self, req: SearchRequest) -> HttpRequest:
+        return self._request(req, relaxed=True)
+
+    def _request(self, req: SearchRequest, *, relaxed: bool) -> HttpRequest:
         params: dict[str, str | int] = {
-            "search_query": build_search_query(req.query, req.year_from),
+            "search_query": build_search_query(req.query, req.year_from, relaxed),
             "start": 0,
             "max_results": req.max_results,
             "sortBy": "relevance",
