@@ -11,7 +11,7 @@ import contract_factories as f
 import pytest
 from pydantic import BaseModel, SecretStr
 
-from mlsec_planner.agent.planner import builder, critic_checks, nodes, routing
+from mlsec_planner.agent.planner import critic_checks, nodes, routing
 from mlsec_planner.agent.planner.deps import (
     BudgetGuardDeps,
     CriticDeps,
@@ -68,7 +68,6 @@ D = GRAPH_DEPS
 
 CALLS: dict[str, Callable[[], object]] = {
     # nodes
-    "gate1_node": lambda: nodes.gate1_node(STATE, D.gate1),
     "literature_worker_node": lambda: nodes.literature_worker_node(
         f.worker_task(), D.literature_worker
     ),
@@ -78,17 +77,13 @@ CALLS: dict[str, Callable[[], object]] = {
     "designer_node": lambda: nodes.designer_node(STATE, D.designer),
     "critic_node": lambda: nodes.critic_node(STATE, D.critic),
     "gate2_node": lambda: nodes.gate2_node(STATE, D.gate2),
-    "writer_node": lambda: nodes.writer_node(STATE, D.writer),
     "budget_guard": lambda: nodes.budget_guard(STATE, D.budget_guard),
     # routing
-    "after_gate1": lambda: routing.after_gate1(STATE),
     "after_merge": lambda: routing.after_merge(STATE),
-    "after_judge": lambda: routing.after_judge(STATE),
     "after_critic": lambda: routing.after_critic(STATE),
     "after_gate2": lambda: routing.after_gate2(STATE),
     "worker_sends": lambda: routing.worker_sends(STATE),
     # graph
-    "build_graph": lambda: builder.build_graph(GRAPH_DEPS),
     # critic checks
     "check_quote_match": lambda: critic_checks.check_quote_match(f.assessment(), f.judge_context()),
     "check_baseline": lambda: critic_checks.check_baseline(f.design()),

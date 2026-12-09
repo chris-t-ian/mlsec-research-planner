@@ -1,23 +1,99 @@
-"""Graph assembly (skeleton).
+"""Graph assembly.
 
-Planner -> Gate 1 -> literature workers (Send fan-out, max 3) -> merge -> judge context ->
-judge -> designer -> critic -> Gate 2 -> writer. The budget_guard node runs before each
-phase and routes to the writer when the phase would not fit (graceful); every LLM attempt
-inside a node is additionally checked by llm_client (hard stop).
+Target: Planner -> Gate 1 -> literature workers (Send fan-out, max 3) -> merge -> judge
+context -> judge -> designer -> critic -> Gate 2 -> writer, with budget_guard before each
+phase. This session wires Planner -> Gate 1 -> workers -> merge -> judge context -> judge
+-> writer; designer, critic and Gate 2 come next session (routes to them go to the writer).
 """
 
 from __future__ import annotations
 
+from functools import partial
 from typing import Any
 
+from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
+from langgraph.types import Send
 
+from mlsec_planner.agent.planner import nodes, routing
 from mlsec_planner.agent.planner.deps import GraphDeps
-from mlsec_planner.contracts import PlannerState
+from mlsec_planner.config import Settings
+from mlsec_planner.contracts import PlannerState, RunStatus
+
+
+def _after_gate1(state: PlannerState) -> str | list[Send]:
+    target = routing.after_gate1(state)
+    return routing.worker_sends(state) if target == "literature_worker" else target
 
 
 def build_graph(deps: GraphDeps) -> CompiledStateGraph[PlannerState, Any, Any, Any]:
     """Wire the nodes (each bound to its deps), the routing functions and worker_sends into
     a StateGraph(PlannerState) and compile it with deps.checkpointer.
+
+    The checkpointer is required (Gate 1 interrupts) and must come from
+    checkpoint.make_checkpointer, which carries the allow-listed serializer.
     """
-    raise NotImplementedError
+    if deps.checkpointer is None:
+        raise ValueError("build_graph needs a checkpointer (checkpoint.make_checkpointer)")
+    g = StateGraph(PlannerState)
+    g.add_node("planner", partial(nodes.planner_node, deps=deps.planner))
+    g.add_node("gate1", partial(nodes.gate1_node, deps=deps.gate1))
+    g.add_node(
+        "literature_worker",
+        partial(nodes.literature_worker_node, deps=deps.literature_worker),
+    )
+    g.add_node("merge", partial(nodes.merge_node, deps=deps.merge))
+    g.add_node(
+        "build_judge_context",
+        partial(nodes.build_judge_context, deps=deps.judge_context),
+    )
+    g.add_node("judge", partial(nodes.judge_node, deps=deps.judge))
+    g.add_node("writer", partial(nodes.writer_node, deps=deps.writer))
+
+    g.add_edge(START, "planner")
+    g.add_conditional_edges("planner", routing.after_planner, ["gate1", "writer"])
+    g.add_conditional_edges("gate1", _after_gate1, ["planner", "literature_worker", "writer"])
+    g.add_edge("literature_worker", "merge")
+    g.add_edge("merge", "build_judge_context")
+    g.add_edge("build_judge_context", "judge")
+    g.add_conditional_edges("judge", routing.after_judge, ["gate1", "writer"])
+    g.add_edge("writer", END)
+    return g.compile(checkpointer=deps.checkpointer)
+
+
+def initial_state(
+    settings: Settings,
+    *,
+    run_id: str,
+    idea: str,
+    budget_usd: float | None = None,
+    demo_mode: bool = False,
+) -> PlannerState:
+    """Input of a new run. `budget_usd` defaults to planner.run_budget_usd and may not
+    exceed it (that value is the per-run cap)."""
+    cap = settings.planner.run_budget_usd
+    budget = cap if budget_usd is None else budget_usd
+    if not 0 < budget <= cap:
+        raise ValueError(f"budget_usd must be in (0, {cap}] (planner.run_budget_usd)")
+    return PlannerState(
+        run_id=run_id,
+        idea=idea,
+        demo_mode=demo_mode,
+        budget_usd=budget,
+        plans=[],
+        pivots=0,
+        gate1=None,
+        lit_round=0,
+        findings=[],
+        literature=None,
+        judge_context=None,
+        assessment=None,
+        design=None,
+        critic=None,
+        revisions=0,
+        gate2=None,
+        llm_calls=[],
+        errors=[],
+        status=RunStatus.RUNNING,
+        report=None,
+    )

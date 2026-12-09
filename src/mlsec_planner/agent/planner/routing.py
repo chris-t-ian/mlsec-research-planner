@@ -10,16 +10,30 @@ from typing import Literal
 
 from langgraph.types import Send
 
-from mlsec_planner.contracts import PlannerState
+from mlsec_planner.agent.planner.views import current_assessment, is_running
+from mlsec_planner.contracts import PlannerState, Verdict, current_plan
+
+
+def after_planner(state: PlannerState) -> Literal["gate1", "writer"]:
+    """A plan was made -> gate1; budget exhausted or LLM failure -> writer."""
+    return "gate1" if is_running(state) and current_plan(state) is not None else "writer"
 
 
 def after_gate1(
     state: PlannerState,
 ) -> Literal["planner", "literature_worker", "designer", "writer"]:
     """continue on the first pass -> literature_worker; continue after ALREADY_DONE ->
-    designer (replication); refine -> planner (pivot); stop -> writer.
+    designer (replication; until the designer exists: writer); refine -> planner; stop ->
+    writer.
     """
-    raise NotImplementedError
+    decision = state.get("gate1")
+    if decision is None or decision.action == "stop" or not is_running(state):
+        return "writer"
+    if decision.action == "refine":
+        return "planner"
+    if current_assessment(state) is not None:
+        return "writer"  # "design anyway": designer is next session's scope
+    return "literature_worker"
 
 
 def after_merge(state: PlannerState) -> Literal["literature_worker", "build_judge_context"]:
@@ -27,9 +41,17 @@ def after_merge(state: PlannerState) -> Literal["literature_worker", "build_judg
     raise NotImplementedError
 
 
-def after_judge(state: PlannerState) -> Literal["gate1", "designer"]:
-    """ALREADY_DONE -> gate1; PARTIALLY_DONE and NO_PRIOR_WORK_FOUND -> designer."""
-    raise NotImplementedError
+def after_judge(state: PlannerState) -> Literal["gate1", "designer", "writer"]:
+    """ALREADY_DONE -> gate1 (also with no pivots left: "continue" must stay reachable);
+    PARTIALLY_DONE and NO_PRIOR_WORK_FOUND -> designer (until it exists: writer).
+    No assessment, or a final status (budget, failure) -> writer.
+    """
+    assessment = current_assessment(state)
+    if not is_running(state) or assessment is None:
+        return "writer"
+    if assessment.judgement.verdict == Verdict.ALREADY_DONE:
+        return "gate1"
+    return "writer"  # designer is next session's scope
 
 
 def after_critic(state: PlannerState) -> Literal["designer", "gate2"]:

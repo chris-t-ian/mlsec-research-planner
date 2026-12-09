@@ -5,7 +5,11 @@ Progress is reported only through `deps.sink`.
 
 from __future__ import annotations
 
+import logging
 from typing import Any
+
+from langgraph.types import interrupt
+from pydantic import ValidationError
 
 from mlsec_planner.agent.planner.deps import (
     BudgetGuardDeps,
@@ -23,14 +27,22 @@ from mlsec_planner.agent.planner.deps import (
 from mlsec_planner.agent.planner.llm_client import guarded_node_call
 from mlsec_planner.agent.planner.prompt_files import load_prompt, render_prompt
 from mlsec_planner.agent.planner.spotlight import new_boundary, untrusted_block
+from mlsec_planner.agent.planner.views import assessment_for, is_running
 from mlsec_planner.contracts import (
-    NoveltyAssessment,
+    MAX_PIVOTS,
+    Gate1Decision,
+    Gate1Request,
     PlannerState,
     PlanOut,
     ResearchPlan,
+    ResearchReport,
+    RunStatus,
     WorkerTask,
     current_plan,
+    spent_usd,
 )
+
+logger = logging.getLogger(__name__)
 
 StateUpdate = dict[str, Any]
 
@@ -72,17 +84,9 @@ def planner_node(state: PlannerState, deps: PlannerDeps) -> StateUpdate:
     return {**update, "plans": [plan]}
 
 
-def _verdict_for(state: PlannerState, plan: ResearchPlan | None) -> NoveltyAssessment | None:
-    """The assessment made for `plan`, if any (an older pivot's assessment does not count)."""
-    assessment = state.get("assessment")
-    if plan is None or assessment is None or assessment.pivot != plan.pivot:
-        return None
-    return assessment
-
-
 def _avoid_paper_ids(state: PlannerState, previous: ResearchPlan | None) -> list[str]:
     ids = list(previous.avoid_paper_ids) if previous else []
-    assessment = _verdict_for(state, previous)
+    assessment = assessment_for(state, previous)
     if assessment is not None:
         ids += [cw.paper_id for cw in assessment.judgement.closest_work]
     return list(dict.fromkeys(ids))
@@ -91,7 +95,7 @@ def _avoid_paper_ids(state: PlannerState, previous: ResearchPlan | None) -> list
 def _planner_user_message(idea: str, state: PlannerState, previous: ResearchPlan | None) -> str:
     """prompts/planner_user.md; on a pivot with a verdict, the closest prior work and open
     gaps go in as spotlighted untrusted data (prompts/planner_prior_work.md)."""
-    assessment = _verdict_for(state, previous)
+    assessment = assessment_for(state, previous)
     if assessment is None:
         return render_prompt("planner_user", idea=idea, prior_work="")
     boundary = new_boundary()
@@ -116,14 +120,78 @@ def _planner_user_message(idea: str, state: PlannerState, previous: ResearchPlan
     return render_prompt("planner_user", idea=idea, prior_work=prior_work)
 
 
-def gate1_node(state: PlannerState, deps: Gate1Deps) -> StateUpdate:
-    """HITL Gate 1: interrupt() with a Gate1Request (current plan, the assessment after an
-    ALREADY_DONE verdict, pivots left) and resume with a Gate1Decision.
+NO_PIVOTS_LEFT = (
+    "No pivots left: refine is not available after this verdict. "
+    "Choose continue (design anyway) or stop."
+)
+_MAX_ERROR_CHARS = 500
 
-    Returns {"gate1": decision}; on "refine" also increments `pivots` (max MAX_PIVOTS);
-    on "stop" sets status STOPPED_BY_USER.
+
+def gate1_node(state: PlannerState, deps: Gate1Deps) -> StateUpdate:
+    """HITL Gate 1: interrupt() with a Gate1Request (current plan, the assessment for that
+    plan after an ALREADY_DONE verdict, pivots left) and resume with a Gate1Decision.
+
+    A rejected resume value (fails Gate1Decision validation, or refine after a verdict with
+    no pivots left) re-interrupts with the same request plus `error`; it never routes.
+    - continue: {"gate1"}; with edited_plan also a new plan (same pivot) replacing the
+      current one, topic included. No pivot.
+    - refine: {"gate1"}; `pivots` + 1 only after a verdict (a refine at the first Gate 1 of
+      a plan is a re-plan, not a pivot).
+    - stop: {"gate1", status STOPPED_BY_USER}.
     """
-    raise NotImplementedError
+    plan = current_plan(state)
+    if plan is None:  # routing never sends a run without a plan here
+        raise RuntimeError("gate1_node needs a plan")
+    assessment = assessment_for(state, plan)
+    pivots = state.get("pivots", 0)
+    request = Gate1Request(plan=plan, assessment=assessment, pivots_left=MAX_PIVOTS - pivots)
+    deps.sink.step_started("gate1", "Gate 1", request.model_dump(mode="json"))
+
+    while True:
+        decision, error = _parse_gate1(interrupt(request), request)
+        if decision is not None:
+            break
+        logger.info("gate1: resume value rejected: %s", error)
+        request = Gate1Request(
+            plan=plan,
+            assessment=assessment,
+            pivots_left=request.pivots_left,
+            error=error,
+        )
+
+    update: StateUpdate = {"gate1": decision}
+    if decision.action == "continue" and decision.edited_plan is not None:
+        update["plans"] = [plan.model_copy(update={"plan": decision.edited_plan})]
+    elif decision.action == "refine" and assessment is not None:
+        update["pivots"] = pivots + 1
+    elif decision.action == "stop":
+        update["status"] = RunStatus.STOPPED_BY_USER
+    deps.sink.step_finished("gate1", decision.model_dump(mode="json"))
+    return update
+
+
+def _parse_gate1(raw: Any, request: Gate1Request) -> tuple[Gate1Decision | None, str | None]:
+    """(decision, None) if `raw` is acceptable for `request`, else (None, error message)."""
+    if isinstance(raw, Gate1Decision):
+        decision = raw
+    else:
+        try:
+            decision = Gate1Decision.model_validate(raw)
+        except ValidationError as exc:
+            return None, _validation_message(exc)
+    if decision.action == "refine" and request.assessment is not None and request.pivots_left == 0:
+        return None, NO_PIVOTS_LEFT
+    return decision, None
+
+
+def _validation_message(exc: ValidationError) -> str:
+    """Field paths and messages only: never the submitted values."""
+    parts = []
+    for err in exc.errors()[:3]:
+        loc = ".".join(str(x) for x in err["loc"]) or "decision"
+        parts.append(f"{loc}: {err['msg']}")
+    msg = "Invalid Gate 1 decision: " + "; ".join(parts)
+    return msg[: _MAX_ERROR_CHARS - 1] + "…" if len(msg) > _MAX_ERROR_CHARS else msg
 
 
 def literature_worker_node(task: WorkerTask, deps: LiteratureWorkerDeps) -> StateUpdate:
@@ -194,17 +262,39 @@ def gate2_node(state: PlannerState, deps: Gate2Deps) -> StateUpdate:
     raise NotImplementedError
 
 
+_STATUS_WARNINGS = {
+    RunStatus.BUDGET_EXHAUSTED: "Run budget exhausted: this is a partial report.",
+    RunStatus.FAILED: "An LLM call failed after retries: this is a partial report.",
+}
+
+
 def writer_node(state: PlannerState, deps: WriterDeps) -> StateUpdate:
     """Deterministic writer, no LLM and no WriterOut model.
 
     Assembles the ResearchReport from state (plans, assessment, design, critic, cost and
-    call count from llm_calls, warnings) and renders it to Markdown with a fixed template.
-    The verdict text is NoveltyAssessment.label, never reworded. The Markdown is not stored
-    in PlannerState: it is a pure function of `report` and can be re-rendered at any time.
+    call count from llm_calls, warnings). A run that reaches the writer still RUNNING is
+    COMPLETED; any other status is kept. The verdict text is NoveltyAssessment.label, never
+    reworded. Markdown rendering is not implemented yet (next session).
 
     Returns {"report": ResearchReport, "status": final status}.
     """
-    raise NotImplementedError
+    deps.sink.step_started("writer", "Writer", None)
+    status = RunStatus.COMPLETED if is_running(state) else state["status"]
+    warnings = [w for s, w in _STATUS_WARNINGS.items() if s == status]
+    report = ResearchReport(
+        run_id=state["run_id"],
+        status=status,
+        idea=state["idea"],
+        plans=state.get("plans", []),
+        assessment=state.get("assessment"),
+        design=state.get("design"),
+        critic=state.get("critic"),
+        cost_usd=spent_usd(state),
+        n_llm_calls=len(state.get("llm_calls", [])),
+        warnings=warnings,
+    )
+    deps.sink.step_finished("writer", report.model_dump(mode="json"), {"status": str(status)})
+    return {"report": report, "status": status}
 
 
 def budget_guard(state: PlannerState, deps: BudgetGuardDeps) -> StateUpdate:
