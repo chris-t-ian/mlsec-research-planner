@@ -182,3 +182,4 @@
 - Review A2.3 307dee1: FIX FIRST. designer_config.py:34 tool advertised as parent name vs parser expects <Name>LLM -> every real config call fails (fake test hides it); nodes.py:836 design budget fails open if designer_llm None. Sent back to stream-a. Run #5 (dev-03, all 4 sources) running.
 - stream-a fix 2cdd23e (tool title = subclass name, test via convert_to_openai_tool; design budget raises if designer_llm None); 1285 passed. Re-review started.
 - Re-review 2cdd23e: MERGE (1285 passed; nit deps.py:111 docstring). Merge HELD: main lint red (contracts.py ruff format, Chris-owned).
+- e2e dev-03 run #5 (runs/e2e/20261209-173851.json): partially_done UNVERIFIED (judge stitched quotes with '...', retry did not fix; judge_retry.md is a DRAFT stub); expected 2412.09565 not cited; OpenAlex ok 3/3; S2 8/8 429. Cost $0.0228. Paid runs 5 of 5: CAP REACHED. Session total $0.0688.
