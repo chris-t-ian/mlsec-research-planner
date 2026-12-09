@@ -190,3 +190,5 @@
 - Review Gate 2 9f6be32: MERGE (1311 passed). Follow-ups: gate error echoes extra-key names
   (pre-existing, both gates, nodes.py:248); no test for budget stop/designer failure on a
   revision round; A2.4 critic must increment revisions.
+- MERGED Gate 2: 59f9444. Main: 1311 passed, 3 skipped, 6 deselected, 8 xfailed.
+- Delegated stream-a gate follow-ups (specs/2026-12-09-stream-a-gate-followups.md).
