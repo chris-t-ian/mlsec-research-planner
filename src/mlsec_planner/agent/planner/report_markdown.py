@@ -21,13 +21,34 @@ from mlsec_planner.contracts import (
 )
 
 _SPECIAL = re.compile(r"([\\`\[\]<>])")
+_AUTOLINK_SCHEME = re.compile(r"://")
+_AUTOLINK_WWW = re.compile(r"(?i)(www)\.")
+_LEADING_BLOCK = re.compile(r"^(?:([#>|=+*-])|(\d{1,9})([.)]))")
 
 
 def escape_md(text: str) -> str:
     """Escape backslash, backtick, square brackets and angle brackets; flatten newlines so
-    untrusted text cannot start a heading, list or fence of its own."""
+    untrusted text cannot start a heading, list or fence of its own. A leading block
+    character ("# ", "---", "1. ", "|", ">") is escaped, and GFM extended autolinks
+    (scheme://, www., e-mail addresses) are broken up so no link is created."""
     flat = " ".join(text.split())
-    return _SPECIAL.sub(r"\\\1", flat)
+    flat = _SPECIAL.sub(r"\\\1", flat)
+    flat = _AUTOLINK_SCHEME.sub(r"\\://", flat)
+    flat = _AUTOLINK_WWW.sub(r"\1\\.", flat)
+    flat = flat.replace("@", "\\@")
+    return _LEADING_BLOCK.sub(
+        lambda m: f"\\{m.group(1)}" if m.group(1) else f"{m.group(2)}\\{m.group(3)}", flat
+    )
+
+
+def _code(text: str) -> str:
+    """Inline code span with a delimiter longer than any backtick run; padded with spaces
+    only when the text starts or ends with a backtick."""
+    flat = " ".join(text.split())
+    longest = max((len(m) for m in re.findall(r"`+", flat)), default=0)
+    d = "`" * (longest + 1)
+    pad = " " if flat.startswith("`") or flat.endswith("`") else ""
+    return f"{d}{pad}{flat}{pad}{d}"
 
 
 def _fence(body: str, lang: str) -> list[str]:
@@ -43,7 +64,7 @@ def _bullets(items: list[str]) -> list[str]:
 def _quote_lines(a: NoveltyAssessment, q: QuoteOut) -> str:
     failed = any(f.passage_id == q.passage_id and f.quote == q.quote for f in a.failed_quotes)
     mark = "NO MATCH" if failed else "MATCH"
-    return f'  - `{q.passage_id}` {mark}: "{escape_md(q.quote)}"'
+    return f'  - {_code(q.passage_id)} {mark}: "{escape_md(q.quote)}"'
 
 
 def _assessment(a: NoveltyAssessment) -> list[str]:
@@ -63,7 +84,7 @@ def _assessment(a: NoveltyAssessment) -> list[str]:
         out += ["none", ""]
     for cw in a.judgement.closest_work:
         out += [
-            f"- `{cw.paper_id}`",
+            f"- {_code(cw.paper_id)}",
             f"  - Overlap: {escape_md(cw.overlap)}",
             f"  - Difference: {escape_md(cw.difference)}",
             "  - Quotes:",

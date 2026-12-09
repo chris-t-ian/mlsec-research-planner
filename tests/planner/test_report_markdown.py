@@ -97,3 +97,38 @@ def test_yaml_fence_longer_than_backticks_inside() -> None:
 
     lines = _fence("a: ```x```\n", "yaml")
     assert lines[0] == "````yaml" and lines[-1] == "````"
+
+
+def test_code_spans_cannot_be_broken_out_of() -> None:
+    from mlsec_planner.agent.planner.report_markdown import _code
+
+    evil_id = "doi:10.1234/a`<img/src=x/onerror=alert(1)>"
+    evil_pid = "arxiv:1#`` x`"
+    assert _code(evil_id) == "``doi:10.1234/a`<img/src=x/onerror=alert(1)>``"
+    cw = f.closest_work_data(
+        paper_id=evil_id, quotes=[{"passage_id": evil_pid, "quote": f.QUOTE_A}]
+    )
+    out = f.novelty_out(closest_work=[cw])
+    md = render_report_markdown(f.research_report(assessment=f.assessment(judgement=out)))
+    assert f"- {_code(evil_id)}" in md
+    assert f"{_code(evil_pid)} MATCH" in md
+    assert _code(evil_pid) == "``` arxiv:1#`` x` ```"
+
+
+def test_leading_block_characters_are_escaped() -> None:
+    for text in ("# h", "---", "1. x", "|a|b|", "> q", "- i", "2) x", "=== "):
+        out = escape_md(text)
+        assert out.startswith("\\") or out[1:2] == "\\", (text, out)
+    out = f.novelty_out(reasoning="# Heading\n---")
+    md = render_report_markdown(
+        f.research_report(idea="# Big", assessment=f.assessment(judgement=out))
+    )
+    lines = md.splitlines()
+    assert "\\# Big" in lines
+    assert "\\# Heading ---" in lines
+
+
+def test_autolinks_are_neutralised() -> None:
+    out = escape_md("see https://evil.example/x and www.evil.example or a@b.example")
+    assert "https://" not in out and "www." not in out and "@" not in out.replace("\\@", "")
+    assert "https\\://evil" in out and "www\\.evil" in out
