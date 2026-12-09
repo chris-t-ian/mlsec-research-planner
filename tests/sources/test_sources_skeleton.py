@@ -57,7 +57,7 @@ def test_clients_satisfy_protocol(http_deps: HttpSourceDeps) -> None:
 
 
 @NOT_IMPLEMENTED
-@pytest.mark.parametrize("index", range(4), ids=[s.value for s in Source])
+@pytest.mark.parametrize("index", range(1, 4), ids=[s.value for s in list(Source)[1:]])
 def test_search_not_implemented(http_deps: HttpSourceDeps, index: int) -> None:
     _clients(http_deps)[index].search(f.search_request())
 

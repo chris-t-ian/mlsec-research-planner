@@ -143,3 +143,9 @@ planner:
   judge_max_papers: 25  # PLACEHOLDER, Chris sets on Day 3+
   judge_max_passages_per_paper: 3  # PLACEHOLDER, Chris sets on Day 3+
   lit_top_k: 10  # PLACEHOLDER, Chris sets on Day 3+
+
+# Literature sources of the research planner (Stream B). Loaded into config.SourcesConfig.
+sources:
+  local_kb:
+    strategy: hybrid      # dense + BM25 + RRF; strategies with LLM stages are refused
+    topic_filter: false   # filter by SearchRequest.topic, fallback to unfiltered if < k hits
