@@ -50,3 +50,20 @@
   Interaction with stream-b; suspected cause cli.main() configure_logging("INFO") leaking global
   logging state into later tests. REVERTED: 9c2eb03 (git revert -m 1). Main green again:
   1123 passed, 3 skipped, 17 xfailed. ESCALATED (failed merge) with re-merge plan.
+- Committed orchestrator docs on main: 9831827. Rebased (fast-forward) stream-a to 9831827.
+- Delegated stream-c merge-fix (specs/2026-12-09-stream-c-merge-fix.md): merge 64fad17 into
+  stream-c (not main, which holds the revert), fix logging leak + 4 reviewer follow-ups.
+- Delegated stream-a queue 3 (specs/2026-12-09-stream-a-source-wiring.md). 2 agents running.
+- Re-merge plan for stream-c (needs Chris): on main `git revert 9c2eb03` (reapply), then
+  `git merge --no-ff stream-c`, then tests.
+- Chris approved the re-merge plan for stream-c: revert the revert 9c2eb03, then merge.
+- stream-a returned: 7faaa13 (wiring.py build_graph_deps, e2e --sources, infra closed in
+  finally), 4188408 (scripts/openrouter_usage.py). 1136 passed, 3 skipped, 17 xfailed. D22, D23.
+- stream-c fix returned: e7278c8 (merge 64fad17), 2687211 (root cause confirmed:
+  cli.main configure_logging -> root INFO leaks), ae135da, d0df42e, a87406b, c341ad2.
+  1162 passed, 3 skipped, 13 xfailed. 2 existing tests changed per spec 2b. No decision-log
+  entry for this fix yet.
+- Reviewers started on both (parallel).
+- Review stream-a (7faaa13, 4188408): MERGE. 1136 passed, 3 skipped, 17 xfailed; no conflicts
+  with stream-c. Minors: wiring.py:84-103 sqlite leak if GraphDeps ctor fails; usage script
+  prints ConfigError text as is; e2e main does not catch RuntimeError/sqlite errors (pre-existing).
