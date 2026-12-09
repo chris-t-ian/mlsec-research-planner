@@ -171,7 +171,7 @@ sources:
     max_retries: 6          # bound 8; worst case see docs/decisions/stream-B.md
     backoff_base_s: 2
     backoff_max_s: 30
-    max_retry_after_s: 20
+    max_retry_after_s: 60
   openalex:               # API key required (OPENALEX_API_KEY)
     base_url: https://api.openalex.org
     min_interval_s: 0.2
