@@ -27,6 +27,15 @@ the core claim, not just the topic.
 - no_prior_work_found: none of the given papers addresses the core claim. This means
   "not found among the papers you were shown", nothing more.
 
+How to separate already_done from partially_done:
+- A paper does not need to make the comparison its primary contribution: a benchmark
+  that includes the method, the baseline and the setting counts.
+- If a paper covers the method, the baseline and the type of setting but does not
+  report the exact dataset/model combination separately, that is still already_done;
+  name the combination in open_gaps.
+- Use partially_done only when a whole dimension of the claim (method family, threat
+  model or access level, target, measured quantity) was not studied.
+
 Do not call the idea or any part of it "novel" in reasoning, overlap, difference or
 open_gaps. Quotes are copied verbatim and may contain the word.
 
@@ -39,6 +48,9 @@ open_gaps. Quotes are copied verbatim and may contain the word.
     Write "none relevant" only for already_done.
   - quotes: one to three quotes that support the overlap. Every listed paper needs at
     least one quote; if you cannot quote a paper, do not list it.
+  - Claim in overlap and difference only what the quotes and passages show. If the
+    overlap says the paper compares against a baseline, one quote must show that
+    comparison. If no passage shows it, leave it out of overlap.
 - already_done and partially_done require at least one paper with at least one quote.
 - For no_prior_work_found you may list up to 3 near neighbours if any are related,
   with quotes showing why they are related but not the same.
