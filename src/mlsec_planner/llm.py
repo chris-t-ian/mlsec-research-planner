@@ -13,12 +13,11 @@ from langchain_core.language_models import LanguageModelInput
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
 from langchain_core.runnables import Runnable
 from langchain_openai import ChatOpenAI
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 from tenacity import (
     RetryError,
     Retrying,
     retry_if_exception,
-    retry_if_exception_type,
     stop_after_attempt,
     wait_exponential,
 )
@@ -36,7 +35,19 @@ class LLMConfigError(RuntimeError):
 
 
 class LLMCallError(RuntimeError):
-    """An LLM call failed after retries. The message never contains secrets or prompts."""
+    """An LLM call failed after retries. The message never contains secrets or prompts.
+
+    `parsing_error` (set when the last failure was a parse failure) is the failing field(s)
+    and validation message, truncated, never raw model output.
+    """
+
+    def __init__(self, message: str = "", parsing_error: str | None = None) -> None:
+        super().__init__(message)
+        self.parsing_error = parsing_error
+
+
+def _parsing_error_of(exc: BaseException | None) -> str | None:
+    return exc.detail if isinstance(exc, _ParseFailure) else None
 
 
 class AttemptRefused(Exception):
@@ -119,13 +130,67 @@ class StructuredLLM(Protocol):
         ...
 
 
+PARSE_DETAIL_MAX_CHARS = 300
+_PARSE_FIELD_MAX = 3
+
+
 class _ParseFailure(Exception):
-    """The model answered, but not with a valid instance of the schema."""
+    """The model answered, but not with a valid instance of the schema.
+
+    str() is "<schema>: <detail>"; detail names the failing field(s) and the validation
+    message, truncated, and never the model's raw output (decision log D30).
+    """
+
+    def __init__(self, schema_name: str, detail: str = "") -> None:
+        self.schema_name = schema_name
+        self.detail = detail
+        super().__init__(f"{schema_name}: {detail}" if detail else schema_name)
 
 
-# Transient errors worth retrying ourselves (on top of the client's own retries).
-_RETRYABLE = (
-    _ParseFailure,
+def parse_detail(parsing_error: object) -> str:
+    """Failing field(s) and validation message of a parsing error, without any model text.
+
+    A pydantic ValidationError contributes loc + msg only (never `input` or the raw JSON);
+    any other exception only its class name, because parser errors embed the completion.
+    """
+    if parsing_error is None:
+        return "no valid tool call in the answer"
+    if isinstance(parsing_error, ValidationError):
+        parts = []
+        for err in parsing_error.errors(include_input=False, include_url=False)[:_PARSE_FIELD_MAX]:
+            field = ".".join(str(x) for x in err.get("loc", ())) or "output"
+            parts.append(f"{field}: {' '.join(str(err.get('msg', '')).split())[:120]}")
+        text = "; ".join(parts)
+    else:
+        text = f"unparseable answer ({type(parsing_error).__name__})"
+    return text[:PARSE_DETAIL_MAX_CHARS]
+
+
+def _feedback(failure: _ParseFailure) -> HumanMessage:
+    return HumanMessage(
+        content=(
+            f"Your previous answer was rejected: {failure.detail or 'invalid format'}. "
+            f"Answer again and fix exactly these problems (schema {failure.schema_name})."
+        )
+    )
+
+
+class _ParseRetryPolicy:
+    """Parse failures: exactly one retry (with feedback); HTTP-level errors: up to the limit."""
+
+    def __init__(self) -> None:
+        self.parse_failures = 0
+
+    def __call__(self, state: Any) -> bool:
+        exc = state.outcome.exception() if state.outcome else None
+        if isinstance(exc, _ParseFailure):
+            self.parse_failures += 1
+            return self.parse_failures == 1
+        return isinstance(exc, _TRANSIENT)
+
+
+# Transient HTTP-level errors worth retrying ourselves (on top of the client's own retries).
+_TRANSIENT = (
     openai.APIConnectionError,
     openai.APITimeoutError,
     openai.RateLimitError,
@@ -170,7 +235,8 @@ class ChatStructuredLLM:
         runnable = self._model.with_structured_output(  # type: ignore[attr-defined]
             schema, method="function_calling", include_raw=True
         )
-        messages = [SystemMessage(content=system), HumanMessage(content=user)]
+        base: list[BaseMessage] = [SystemMessage(content=system), HumanMessage(content=user)]
+        feedback: list[BaseMessage] = []
         usage = TokenUsage()
         attempt = 0
 
@@ -182,7 +248,7 @@ class ChatStructuredLLM:
             attempt_usage = TokenUsage()
             start = time.monotonic()
             try:
-                out = runnable.invoke(messages)
+                out = runnable.invoke([*base, *feedback])
                 attempt_usage = usage_from_message(out.get("raw"))
                 usage = usage + attempt_usage
             finally:
@@ -190,13 +256,15 @@ class ChatStructuredLLM:
                     hooks.after(attempt, attempt_usage, time.monotonic() - start)
             parsed = out.get("parsed")
             if out.get("parsing_error") is not None or not isinstance(parsed, schema):
-                raise _ParseFailure(schema.__name__)
+                failure = _ParseFailure(schema.__name__, parse_detail(out.get("parsing_error")))
+                feedback[:] = [_feedback(failure)]
+                raise failure
             return parsed
 
         retrying = Retrying(
             stop=stop_after_attempt(self._max_attempts),
             wait=wait_exponential(multiplier=self._backoff_s, max=20),
-            retry=retry_if_exception_type(_RETRYABLE),
+            retry=_ParseRetryPolicy(),
             reraise=False,
         )
         try:
@@ -206,7 +274,13 @@ class ChatStructuredLLM:
         except RetryError as exc:
             cause = exc.last_attempt.exception()
             name = type(cause).__name__ if cause else "unknown"
-            raise LLMCallError(f"LLM call for {schema.__name__} failed ({name})") from cause
+            raise LLMCallError(
+                f"LLM call for {schema.__name__} failed ({name})", _parsing_error_of(cause)
+            ) from cause
+        except _ParseFailure as exc:  # the single feedback retry also failed
+            raise LLMCallError(
+                f"LLM call for {schema.__name__} failed (_ParseFailure)", exc.detail
+            ) from exc
         except Exception as exc:  # non-retryable (auth, bad request, ...)
             raise LLMCallError(
                 f"LLM call for {schema.__name__} failed ({type(exc).__name__})"
@@ -250,6 +324,7 @@ class ChatToolCallingLLM:
     ) -> AIMessage:
         """`hooks` (optional) wraps every attempt; see AttemptHooks."""
         attempt = 0
+        feedback: list[BaseMessage] = []
 
         def _once() -> AIMessage:
             nonlocal attempt
@@ -259,19 +334,21 @@ class ChatToolCallingLLM:
             attempt_usage = TokenUsage()
             start = time.monotonic()
             try:
-                out = self._model.invoke(list(messages))
+                out = self._model.invoke([*messages, *feedback])
                 attempt_usage = usage_from_message(out)
             finally:
                 if hooks is not None:
                     hooks.after(attempt, attempt_usage, time.monotonic() - start)
             if not isinstance(out, AIMessage):
-                raise _ParseFailure("AIMessage")
+                failure = _ParseFailure("AIMessage", "the answer was not an assistant message")
+                feedback[:] = [_feedback(failure)]
+                raise failure
             return out
 
         retrying = Retrying(
             stop=stop_after_attempt(self._max_attempts),
             wait=wait_exponential(multiplier=self._backoff_s, max=20),
-            retry=retry_if_exception_type(_RETRYABLE),
+            retry=_ParseRetryPolicy(),
             reraise=False,
         )
         try:
@@ -281,7 +358,11 @@ class ChatToolCallingLLM:
         except RetryError as exc:
             cause = exc.last_attempt.exception()
             name = type(cause).__name__ if cause else "unknown"
-            raise LLMCallError(f"Tool-calling LLM call failed ({name})") from cause
+            raise LLMCallError(
+                f"Tool-calling LLM call failed ({name})", _parsing_error_of(cause)
+            ) from cause
+        except _ParseFailure as exc:
+            raise LLMCallError("Tool-calling LLM call failed (_ParseFailure)", exc.detail) from exc
         except Exception as exc:  # non-retryable (auth, bad request, ...)
             raise LLMCallError(f"Tool-calling LLM call failed ({type(exc).__name__})") from exc
 
@@ -397,7 +478,7 @@ class ChatStreamingLLM:
             stop=stop_after_attempt(self._max_attempts),
             wait=wait_exponential(multiplier=self._backoff_s, max=20),
             retry=retry_if_exception(
-                lambda e: not emitted and isinstance(e, (*_RETRYABLE, _EmptyResponse))
+                lambda e: not emitted and isinstance(e, (*_TRANSIENT, _EmptyResponse))
             ),
             reraise=False,
         )

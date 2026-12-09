@@ -95,10 +95,10 @@ def test_budget_below_one_attempt_sends_nothing() -> None:
 
 
 def test_llm_failure_sets_failed() -> None:
-    update, _ = run(first_pass_state(), [pf.unparseable_reply()] * 3)
+    update, _ = run(first_pass_state(), [pf.unparseable_reply()] * 2)
     assert "plans" not in update
     assert update["status"] == RunStatus.FAILED
-    assert len(update["llm_calls"]) == 3
+    assert len(update["llm_calls"]) == 2  # one feedback retry (D30)
 
 
 def test_pivot_with_refined_idea_avoids_closest_work() -> None:
