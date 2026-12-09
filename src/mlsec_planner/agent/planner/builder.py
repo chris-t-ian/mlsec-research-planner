@@ -3,8 +3,9 @@
 Target: Planner -> Gate 1 -> literature workers (Send fan-out, max 3) -> merge -> judge
 context -> judge -> designer -> critic -> Gate 2 -> writer, with budget_guard before each
 phase. This session wires Planner -> Gate 1 -> budget_literature -> workers -> merge ->
-judge context -> budget_judge -> judge -> writer; designer, critic and Gate 2 come next
-session (routes to them go to the writer).
+judge context -> budget_judge -> judge -> writer. With planner.design_enabled: judge ->
+budget_design -> designer -> critic (interim code stand-in, no findings) -> Gate 2 ->
+budget_design (revise) | writer.
 """
 
 from __future__ import annotations
@@ -45,6 +46,17 @@ def _after_budget_design(state: PlannerState) -> str:
     return "designer" if routing.after_budget_guard(state) == "continue" else "writer"
 
 
+def _after_designer(state: PlannerState) -> str:
+    """A design was made -> critic (interim stand-in); a stop or failure -> writer."""
+    return "critic" if is_running(state) and state.get("design") is not None else "writer"
+
+
+def _after_gate2(state: PlannerState) -> str:
+    """A revision goes through the budget guard again before the designer runs."""
+    target = routing.after_gate2(state)
+    return "budget_design" if target == "designer" else target
+
+
 def build_graph(deps: GraphDeps) -> CompiledStateGraph[PlannerState, Any, Any, Any]:
     """Wire the nodes (each bound to its deps), the routing functions and worker_sends into
     a StateGraph(PlannerState) and compile it with deps.checkpointer.
@@ -74,7 +86,9 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph[PlannerState, Any, Any, A
     design = deps.designer.settings.planner.design_enabled
     if design and guard.designer_llm is None:
         raise ValueError("planner.design_enabled needs BudgetGuardDeps.designer_llm")
-    if design:  # critic and Gate 2 are wired later: designer -> writer for now
+    if design:  # interim: designer -> critic stand-in -> gate2 (D32)
+        g.add_node("critic", nodes.critic_interim_node)
+        g.add_node("gate2", partial(nodes.gate2_node, deps=deps.gate2))
         g.add_node("budget_design", partial(nodes.budget_guard, deps=guard, phase="design"))
         g.add_node("designer", partial(nodes.designer_node, deps=deps.designer))
 
@@ -120,7 +134,9 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph[PlannerState, Any, Any, A
     if design:
         g.add_conditional_edges("judge", _after_judge_design, ["gate1", "budget_design", "writer"])
         g.add_conditional_edges("budget_design", _after_budget_design, ["designer", "writer"])
-        g.add_edge("designer", "writer")
+        g.add_conditional_edges("designer", _after_designer, ["critic", "writer"])
+        g.add_edge("critic", "gate2")
+        g.add_conditional_edges("gate2", _after_gate2, ["budget_design", "writer"])
     else:
         g.add_conditional_edges("judge", routing.after_judge, ["gate1", "writer"])
     g.add_edge("writer", END)
