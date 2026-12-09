@@ -2,21 +2,21 @@
 # Model IDs are OpenRouter model slugs (https://openrouter.ai/models).
 
 models:
-  main: deepseek/deepseek-v4-flash-0731
+  main: deepseek/deepseek-v4.1-flash-20260910
   judge: google/gemini-3.1-flash-lite-20260507
   fallback: openai/gpt-oss-120b
   # Additional models offered in the UI model setting (main and fallback are always offered).
   selectable: []
   # Query rewriter for retrieval-only tuning (eval/tune_retrieval.py); judge if unset.
-  retrieval_tuning: deepseek/deepseek-v4-flash-0731
+  retrieval_tuning: deepseek/deepseek-v4.1-flash-20260910
   # Scores outputs of main (writer, novelty judge); must be a different model family than main.
   eval_judge: google/gemini-3.1-flash-lite-20260507
   # USD per 1M input / output tokens, for the planner's budget guard. Startup check: every
   # model ID configured above has an entry here.
   prices:
-    deepseek/deepseek-v4-flash-0731:  # list price as of 2026-12-07
-      usd_per_1m_in: 0.065
-      usd_per_1m_out: 0.18
+    deepseek/deepseek-v4.1-flash-20260910:  # list price as of 2026-12-09
+      usd_per_1m_in: 0.12
+      usd_per_1m_out: 0.48
     google/gemini-3.1-flash-lite-20260507:  # list price as of 2026-12-07
       usd_per_1m_in: 0.275
       usd_per_1m_out: 1.65
