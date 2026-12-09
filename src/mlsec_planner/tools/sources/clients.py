@@ -1,6 +1,6 @@
-"""Source clients (skeletons). Each external call goes through a wrapper with timeout,
-tenacity retries (exponential backoff with jitter), the shared RateLimiter, the
-ResponseCache, and a typed ToolError instead of an exception.
+"""Source clients. Each external call goes through HttpFetcher (tools.sources._http):
+timeout, tenacity retries (exponential backoff with full jitter), the shared RateLimiter,
+the ResponseCache, and a typed ToolError instead of an exception.
 """
 
 from __future__ import annotations
@@ -8,13 +8,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import ClassVar
 
-import httpx
-
 from mlsec_planner.config import Settings
 from mlsec_planner.contracts import SearchRequest, SearchResponse, Source
-from mlsec_planner.tools.sources.cache import ResponseCache
+from mlsec_planner.tools.sources._http import HttpFetcher
 from mlsec_planner.tools.sources.local_kb import LocalKBClient, LocalKBDeps
-from mlsec_planner.tools.sources.rate_limit import RateLimiter
 
 __all__ = [
     "ArxivClient",
@@ -28,14 +25,14 @@ __all__ = [
 
 @dataclass
 class HttpSourceDeps:
-    """Shared by the HTTP sources. `api_key` is optional (S2_API_KEY for Semantic Scholar)."""
+    """What an HTTP source client needs. `fetcher` wraps the shared per-source RateLimiter,
+    the ResponseCache and demo mode (built by tools.sources.factory). `api_key` is optional
+    (SEMANTIC_SCHOLAR_API_KEY; OPENALEX_API_KEY is required by OpenAlex).
+    """
 
     settings: Settings
-    http: httpx.Client
-    limiter: RateLimiter
-    cache: ResponseCache
+    fetcher: HttpFetcher
     api_key: str | None = None
-    demo_mode: bool = False  # serve from cache only, never touch the network
 
 
 class ArxivClient:

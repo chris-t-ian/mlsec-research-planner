@@ -149,3 +149,34 @@ sources:
   local_kb:
     strategy: hybrid      # dense + BM25 + RRF; strategies with LLM stages are refused
     topic_filter: false   # filter by SearchRequest.topic, fallback to unfiltered if < k hits
+  demo_mode: false       # cache only, zero network calls; a miss is a ToolError
+  cache_ttl_h: 168        # live mode reuses cached raw responses younger than this
+  cache_file: sources.sqlite3   # under paths.cache_dir
+  user_agent: mlsec-research-planner/0.1
+  arxiv:                  # API terms: <= 1 request / 3 s, single connection (validated)
+    base_url: https://export.arxiv.org/api/query
+    min_interval_s: 3.0
+    max_concurrent: 1
+    timeout_s: 30
+    max_retries: 3
+    backoff_base_s: 3
+    backoff_max_s: 30
+    max_retry_after_s: 60
+  semantic_scholar:       # unauthenticated shared pool: ~1 request/s, <= 3 concurrent
+    base_url: https://api.semanticscholar.org/graph/v1
+    min_interval_s: 1.0
+    max_concurrent: 3
+    timeout_s: 30
+    max_retries: 4
+    backoff_base_s: 2
+    backoff_max_s: 30
+    max_retry_after_s: 60
+  openalex:               # API key required (OPENALEX_API_KEY)
+    base_url: https://api.openalex.org
+    min_interval_s: 0.2
+    max_concurrent: 3
+    timeout_s: 30
+    max_retries: 3
+    backoff_base_s: 1
+    backoff_max_s: 30
+    max_retry_after_s: 60

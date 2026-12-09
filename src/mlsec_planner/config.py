@@ -277,10 +277,60 @@ class LocalKBSourceConfig(BaseModel):
     topic_filter: bool = False
 
 
+class HttpSourceConfig(BaseModel):
+    """One external literature API (tools.sources._http.HttpFetcher)."""
+
+    base_url: str
+    # Shared per-source limiter: at most one request start every min_interval_s, at most
+    # max_concurrent requests in flight (across all literature workers).
+    min_interval_s: float = Field(ge=0)
+    max_concurrent: int = Field(ge=1, le=10)
+    timeout_s: float = Field(default=30.0, gt=0)
+    # Retries after the first attempt, on 429 / 5xx / timeouts / connection errors.
+    max_retries: int = Field(default=3, ge=0, le=8)
+    # Exponential backoff with full jitter: uniform(0, min(backoff_max_s, base * 2**n)).
+    backoff_base_s: float = Field(default=2.0, ge=0)
+    backoff_max_s: float = Field(default=30.0, ge=0)
+    # A Retry-After longer than this is not waited for: the call fails as rate_limited.
+    max_retry_after_s: float = Field(default=60.0, ge=0)
+
+
+class ArxivSourceConfig(HttpSourceConfig):
+    # arXiv API terms: at most one request every 3 seconds, a single connection at a time.
+    base_url: str = "https://export.arxiv.org/api/query"
+    min_interval_s: float = Field(default=3.0, ge=3.0)
+    max_concurrent: int = Field(default=1, ge=1, le=1)
+
+
+class SemanticScholarSourceConfig(HttpSourceConfig):
+    # Unauthenticated shared pool: about 1 request/s, never more than 3 concurrent.
+    base_url: str = "https://api.semanticscholar.org/graph/v1"
+    min_interval_s: float = Field(default=1.0, ge=1.0)
+    max_concurrent: int = Field(default=3, ge=1, le=3)
+
+
+class OpenAlexSourceConfig(HttpSourceConfig):
+    base_url: str = "https://api.openalex.org"
+    min_interval_s: float = Field(default=0.2, ge=0.1)
+    max_concurrent: int = Field(default=3, ge=1, le=5)
+
+
 class SourcesConfig(BaseModel):
     """Literature sources of the research planner (Stream B, tools/sources/)."""
 
     local_kb: LocalKBSourceConfig = LocalKBSourceConfig()
+    # Serve every HTTP source from the response cache only: a miss is a ToolError, and no
+    # request ever reaches the network. Required for the offline demo.
+    demo_mode: bool = False
+    # Cached raw responses younger than this are reused in live mode (demo mode ignores age).
+    cache_ttl_h: float = Field(default=168.0, ge=0)
+    # SQLite file under paths.cache_dir.
+    cache_file: str = Field(default="sources.sqlite3", pattern=r"^[A-Za-z0-9_.\-]+$")
+    # Sent as User-Agent. Generic on purpose: no personal contact data.
+    user_agent: str = "mlsec-research-planner/0.1"
+    arxiv: ArxivSourceConfig = ArxivSourceConfig()
+    semantic_scholar: SemanticScholarSourceConfig = SemanticScholarSourceConfig()
+    openalex: OpenAlexSourceConfig = OpenAlexSourceConfig()
 
 
 class Settings(BaseSettings):

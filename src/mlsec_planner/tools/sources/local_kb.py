@@ -47,7 +47,7 @@ FilterMode = Literal["off", "filtered", "fallback_unfiltered"]
 @dataclass
 class LocalKBDeps:
     settings: Settings
-    retrieval: RetrievalDeps
+    retrieval: RetrievalDeps | None  # None: search answers with a ToolError (no index)
 
 
 class LocalKBConfigError(ValueError):
@@ -157,6 +157,7 @@ class LocalKBClient:
     def _deps_for(self, index: SearchIndex) -> RetrievalDeps:
         """RetrievalDeps without an LLM, whatever the injected deps carry."""
         base = self.deps.retrieval
+        assert base is not None
         return RetrievalDeps(
             index=index,
             llm=None,
@@ -166,6 +167,7 @@ class LocalKBClient:
         )
 
     def _retrieve(self, req: SearchRequest, topic: str | None) -> list[ScoredChunk]:
+        assert self.deps.retrieval is not None
         index: SearchIndex = self.deps.retrieval.index
         if topic is not None or req.year_from is not None:
             index = _FilteredIndex(index, topic, req.year_from)

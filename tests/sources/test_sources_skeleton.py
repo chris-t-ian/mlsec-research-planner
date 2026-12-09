@@ -1,10 +1,10 @@
-"""Stream B skeletons: called with valid contract objects, must raise NotImplementedError
-until implemented (strict xfail). No network: the httpx client is never used.
+"""Stream B skeletons still open: the HTTP clients' search must raise NotImplementedError
+until implemented (strict xfail). No network: the transport fails every request.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from pathlib import Path
 
 import contract_factories as f
@@ -15,16 +15,7 @@ from pydantic import SecretStr
 from mlsec_planner.config import Settings
 from mlsec_planner.contracts import Source
 from mlsec_planner.tools.sources.base import SourceClient
-from mlsec_planner.tools.sources.cache import ResponseCache
-from mlsec_planner.tools.sources.clients import (
-    ArxivClient,
-    HttpSourceDeps,
-    LocalKBClient,
-    LocalKBDeps,
-    OpenAlexClient,
-    SemanticScholarClient,
-)
-from mlsec_planner.tools.sources.rate_limit import RateLimiter
+from mlsec_planner.tools.sources.factory import SourceInfra, build_infra, build_source_clients
 
 NOT_IMPLEMENTED = pytest.mark.xfail(strict=True, raises=NotImplementedError)
 SETTINGS = Settings(_env_file=None, openrouter_api_key=SecretStr("test-key"))  # type: ignore[call-arg]
@@ -35,42 +26,25 @@ def _no_network(request: httpx.Request) -> httpx.Response:
 
 
 @pytest.fixture
-def http_deps(tmp_path: Path) -> Iterator[HttpSourceDeps]:
-    with httpx.Client(transport=httpx.MockTransport(_no_network)) as client:
-        yield HttpSourceDeps(
-            settings=SETTINGS,
-            http=client,
-            limiter=RateLimiter(min_interval_s=1.0, max_concurrent=3),
-            cache=ResponseCache(tmp_path / "cache"),
-        )
+def infra(tmp_path: Path) -> Iterator[SourceInfra]:
+    paths = SETTINGS.paths.model_copy(update={"cache_dir": tmp_path / "cache"})
+    settings = SETTINGS.model_copy(update={"paths": paths})
+    infra = build_infra(settings, transport=httpx.MockTransport(_no_network))
+    yield infra
+    infra.close()
 
 
-def _clients(deps: HttpSourceDeps) -> list[SourceClient]:
-    local = LocalKBClient(LocalKBDeps(settings=SETTINGS, retrieval=None))  # type: ignore[arg-type]
-    return [local, ArxivClient(deps), SemanticScholarClient(deps), OpenAlexClient(deps)]
+def _clients(infra: SourceInfra) -> list[SourceClient]:
+    return list(build_source_clients(infra, retrieval=None).values())
 
 
-def test_clients_satisfy_protocol(http_deps: HttpSourceDeps) -> None:
-    clients = _clients(http_deps)
+def test_clients_satisfy_protocol(infra: SourceInfra) -> None:
+    clients = _clients(infra)
     assert all(isinstance(c, SourceClient) for c in clients)
     assert [c.name for c in clients] == list(Source)
 
 
 @NOT_IMPLEMENTED
 @pytest.mark.parametrize("index", range(1, 4), ids=[s.value for s in list(Source)[1:]])
-def test_search_not_implemented(http_deps: HttpSourceDeps, index: int) -> None:
-    _clients(http_deps)[index].search(f.search_request())
-
-
-CALLS: dict[str, Callable[[Path], object]] = {
-    "rate_limiter_acquire": lambda p: RateLimiter(3.0, 1).acquire(),
-    "rate_limiter_release": lambda p: RateLimiter(3.0, 1).release(),
-    "cache_get": lambda p: ResponseCache(p).get(Source.ARXIV, f.search_request()),
-    "cache_put": lambda p: ResponseCache(p).put(f.search_response()),
-}
-
-
-@NOT_IMPLEMENTED
-@pytest.mark.parametrize("name", sorted(CALLS))
-def test_skeleton_not_implemented(name: str, tmp_path: Path) -> None:
-    CALLS[name](tmp_path / "cache")
+def test_search_not_implemented(infra: SourceInfra, index: int) -> None:
+    _clients(infra)[index].search(f.search_request())

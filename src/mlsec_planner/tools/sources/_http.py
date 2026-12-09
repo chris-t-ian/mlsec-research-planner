@@ -1,0 +1,222 @@
+"""Shared HTTP plumbing of the literature sources: rate limit, retries, cache, demo mode.
+
+Every request of an HTTP source goes through :meth:`HttpFetcher.get`:
+
+1. Cache lookup (demo mode: any age, a miss is a ToolError and nothing is sent).
+2. The shared per-source RateLimiter (interval + concurrency).
+3. tenacity retries on 429, 5xx, timeouts and connection errors: exponential backoff with
+   full jitter, ``uniform(0, min(backoff_max_s, backoff_base_s * 2**n))``; a Retry-After
+   header (seconds or HTTP date) is honoured instead, and also defers the shared limiter.
+4. Success is cached as the raw body. Every failure becomes a ToolError, never an exception.
+
+Clock, sleep, randomness and the HTTP transport are injectable, so tests are offline and fast.
+"""
+
+from __future__ import annotations
+
+import logging
+import random
+import time
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
+from datetime import UTC
+from email.utils import parsedate_to_datetime
+from typing import Literal
+
+import httpx
+from tenacity import RetryCallState, Retrying, retry_if_exception_type, stop_after_attempt
+
+from mlsec_planner.config import HttpSourceConfig
+from mlsec_planner.contracts import Source, ToolError
+from mlsec_planner.tools.sources.cache import Params, ResponseCache, normalise_request
+from mlsec_planner.tools.sources.rate_limit import RateLimiter
+
+logger = logging.getLogger(__name__)
+
+ErrorKind = Literal["rate_limited", "timeout", "http", "parse", "not_found", "budget"]
+DEMO_MISS = "not cached in demo mode"
+
+
+@dataclass(frozen=True)
+class Fetched:
+    """A successful response body (live or from the cache)."""
+
+    body: str
+    from_cache: bool
+    headers: Mapping[str, str] = field(default_factory=dict)  # empty for cache hits
+
+
+class _Retryable(Exception):
+    def __init__(self, kind: ErrorKind, message: str, retry_after: float | None = None) -> None:
+        super().__init__(message)
+        self.kind = kind
+        self.message = message
+        self.retry_after = retry_after
+
+
+class _Fatal(Exception):
+    def __init__(self, kind: ErrorKind, message: str, retryable: bool = False) -> None:
+        super().__init__(message)
+        self.kind = kind
+        self.message = message
+        self.retryable = retryable
+
+
+def parse_retry_after(value: str | None, now: Callable[[], float] = time.time) -> float | None:
+    """Seconds to wait from a Retry-After header (delta-seconds or HTTP date); None if absent
+    or unparsable."""
+    if not value:
+        return None
+    value = value.strip()
+    try:
+        return max(0.0, float(value))
+    except ValueError:
+        pass
+    try:
+        when = parsedate_to_datetime(value)
+    except (TypeError, ValueError, IndexError):
+        return None
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=UTC)
+    return max(0.0, when.timestamp() - now())
+
+
+@dataclass
+class HttpRuntime:
+    """Injectable side effects (tests replace them)."""
+
+    sleep: Callable[[float], None] = time.sleep
+    rng: random.Random = field(default_factory=random.Random)
+    now: Callable[[], float] = time.time
+
+
+class HttpFetcher:
+    """GET requests to one source with limiter, retries, cache and demo mode."""
+
+    def __init__(
+        self,
+        source: Source,
+        cfg: HttpSourceConfig,
+        http: httpx.Client,
+        limiter: RateLimiter,
+        cache: ResponseCache,
+        *,
+        demo_mode: bool,
+        cache_ttl_s: float | None,
+        runtime: HttpRuntime | None = None,
+    ) -> None:
+        self.source = source
+        self.cfg = cfg
+        self.http = http
+        self.limiter = limiter
+        self.cache = cache
+        self.demo_mode = demo_mode
+        self.cache_ttl_s = cache_ttl_s
+        self.rt = runtime or HttpRuntime()
+
+    # -- helpers -----------------------------------------------------------------------
+
+    def error(self, kind: ErrorKind, message: str, retryable: bool, query: str | None) -> ToolError:
+        return ToolError(
+            source=self.source,
+            kind=kind,
+            retryable=retryable,
+            message=message[:500],
+            query=query[:300] if query else None,
+        )
+
+    def _wait(self, state: RetryCallState) -> float:
+        exc = state.outcome.exception() if state.outcome else None
+        if isinstance(exc, _Retryable) and exc.retry_after is not None:
+            return exc.retry_after
+        n = state.attempt_number - 1
+        cap = min(self.cfg.backoff_max_s, self.cfg.backoff_base_s * (2**n))
+        return self.rt.rng.uniform(0, cap)
+
+    def _attempt(self, url: str, params: Params, headers: Mapping[str, str]) -> httpx.Response:
+        with self.limiter.slot():
+            try:
+                resp = self.http.get(
+                    url, params=dict(params), headers=dict(headers), timeout=self.cfg.timeout_s
+                )
+            except httpx.TimeoutException as exc:
+                raise _Retryable("timeout", f"{self.source.value} timed out") from exc
+            except httpx.TransportError as exc:
+                raise _Retryable("http", f"{self.source.value} connection failed") from exc
+        status = resp.status_code
+        if status == 429 or status >= 500:
+            retry_after = parse_retry_after(resp.headers.get("Retry-After"), self.rt.now)
+            if retry_after is not None:
+                if retry_after > self.cfg.max_retry_after_s:
+                    raise _Fatal(
+                        "rate_limited",
+                        f"{self.source.value} asked to retry after {retry_after:.0f} s",
+                        retryable=True,
+                    )
+                self.limiter.defer(retry_after)
+            kind: ErrorKind = "rate_limited" if status == 429 else "http"
+            raise _Retryable(kind, f"{self.source.value} returned HTTP {status}", retry_after)
+        if status == 404:
+            raise _Fatal("not_found", f"{self.source.value} returned HTTP 404")
+        if status >= 400:
+            raise _Fatal("http", f"{self.source.value} returned HTTP {status}")
+        return resp
+
+    # -- public ------------------------------------------------------------------------
+
+    def get(
+        self,
+        url: str,
+        params: Params,
+        *,
+        query: str | None = None,
+        headers: Mapping[str, str] | None = None,
+    ) -> Fetched | ToolError:
+        """GET ``url`` with ``params``; never raises. ``query`` is the user query for the
+        ToolError. Secrets belong in ``params`` (stripped from the cache key) or ``headers``
+        (never cached), never in ``url``."""
+        if "?" in url:
+            raise ValueError("pass query parameters via params, not in the url")
+        key = ResponseCache.key(self.source, "GET", url, params)
+        try:
+            hit = self.cache.get(
+                self.source, key, max_age_s=None if self.demo_mode else self.cache_ttl_s
+            )
+        except Exception:
+            logger.exception("%s: cache read failed", self.source.value)
+            hit = None
+        if hit is not None:
+            return Fetched(body=hit.body, from_cache=True)
+        if self.demo_mode:
+            return self.error("not_found", DEMO_MISS, retryable=False, query=query)
+
+        retrying = Retrying(
+            retry=retry_if_exception_type(_Retryable),
+            stop=stop_after_attempt(self.cfg.max_retries + 1),
+            wait=self._wait,
+            sleep=self.rt.sleep,
+            reraise=True,
+        )
+        try:
+            resp = retrying(self._attempt, url, params, headers or {})
+        except _Retryable as exc:
+            logger.warning("%s: giving up after retries: %s", self.source.value, exc.message)
+            return self.error(exc.kind, exc.message, retryable=True, query=query)
+        except _Fatal as exc:
+            logger.warning("%s: %s", self.source.value, exc.message)
+            return self.error(exc.kind, exc.message, retryable=exc.retryable, query=query)
+        except Exception:
+            logger.exception("%s: request failed", self.source.value)
+            return self.error("http", f"{self.source.value} request failed", False, query)
+
+        body = resp.text
+        try:
+            self.cache.put(
+                self.source, key, normalise_request("GET", url, params), body, resp.status_code
+            )
+        except Exception:
+            logger.exception("%s: cache write failed", self.source.value)
+        return Fetched(body=body, from_cache=False, headers=dict(resp.headers))
+
+
+__all__ = ["DEMO_MISS", "Fetched", "HttpFetcher", "HttpRuntime", "parse_retry_after"]
