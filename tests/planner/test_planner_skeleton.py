@@ -26,6 +26,7 @@ from mlsec_planner.agent.planner.deps import (
     PlannerDeps,
     WriterDeps,
 )
+from mlsec_planner.agent.planner.llm_client import LLMClientDeps, ToolLLMClientDeps
 from mlsec_planner.config import Settings
 from mlsec_planner.contracts import CheckName, quote_matches
 from mlsec_planner.events import NullSink
@@ -45,13 +46,14 @@ class NoLLM:
 
 SETTINGS = Settings(_env_file=None, openrouter_api_key=SecretStr("test-key"))  # type: ignore[call-arg]
 SINK = NullSink()
-LLM = NoLLM()
+LLM = LLMClientDeps.from_settings(SETTINGS, NoLLM(), SETTINGS.models.main)  # type: ignore[arg-type]
+TOOL_LLM = ToolLLMClientDeps.from_settings(SETTINGS, NoLLM(), SETTINGS.models.main)  # type: ignore[arg-type]
 STATE: Any = f.planner_state()
 
 GRAPH_DEPS = GraphDeps(
     planner=PlannerDeps(SETTINGS, LLM, SINK),
     gate1=Gate1Deps(SINK),
-    literature_worker=LiteratureWorkerDeps(SETTINGS, LLM, {}, SINK),
+    literature_worker=LiteratureWorkerDeps(SETTINGS, TOOL_LLM, {}, SINK),
     merge=MergeDeps(SETTINGS, SINK),
     judge_context=JudgeContextDeps(SETTINGS, SINK),
     judge=JudgeDeps(SETTINGS, LLM, SINK),

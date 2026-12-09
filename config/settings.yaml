@@ -149,3 +149,9 @@ sources:
   local_kb:
     strategy: hybrid      # dense + BM25 + RRF; strategies with LLM stages are refused
     topic_filter: false   # filter by SearchRequest.topic, fallback to unfiltered if < k hits
+
+# Budget guard of the research planner (agent/planner/llm_client.py). Loaded into
+# config.BudgetConfig (required section, no defaults).
+budget:
+  # Prompt-token estimate = tiktoken o200k_base count x this factor (models use other tokenizers).
+  token_estimate_factor: 1.25

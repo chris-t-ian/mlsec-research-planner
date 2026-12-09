@@ -283,6 +283,15 @@ class SourcesConfig(BaseModel):
     local_kb: LocalKBSourceConfig = LocalKBSourceConfig()
 
 
+class BudgetConfig(BaseModel):
+    """Budget guard of the planner graph (agent/planner/llm_client.py). Required section of
+    settings.yaml, no code defaults."""
+
+    # Prompt-token upper bound = tiktoken o200k_base count x this factor. The configured
+    # models use other tokenizers; the factor covers the difference. Never below 1.
+    token_estimate_factor: float = Field(ge=1.0, le=4.0)
+
+
 class Settings(BaseSettings):
     """Merged settings. Priority: init kwargs > environment > .env > settings.yaml."""
 
@@ -319,6 +328,7 @@ class Settings(BaseSettings):
     logging: LoggingConfig = LoggingConfig()
     planner: PlannerConfig
     sources: SourcesConfig = SourcesConfig()
+    budget: BudgetConfig
 
     @classmethod
     def settings_customise_sources(

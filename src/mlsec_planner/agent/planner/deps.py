@@ -2,6 +2,10 @@
 
 Nodes receive everything they talk to (LLMs, source clients, settings, the event sink)
 through these objects. No module-level clients.
+
+LLMs are only ever held as LLMClientDeps / ToolLLMClientDeps, never as a raw chat model:
+every attempt then goes through llm_client.guarded_call / guarded_messages_call and the
+budget guard (tests/planner/test_budget_guard_nodes.py enforces this).
 """
 
 from __future__ import annotations
@@ -11,17 +15,17 @@ from dataclasses import dataclass
 
 from langgraph.checkpoint.base import BaseCheckpointSaver
 
+from mlsec_planner.agent.planner.llm_client import LLMClientDeps, ToolLLMClientDeps
 from mlsec_planner.config import Settings
 from mlsec_planner.contracts import Source
 from mlsec_planner.events import EventSink
-from mlsec_planner.llm import StructuredLLM, ToolCallingLLM
 from mlsec_planner.tools.sources.base import SourceClient
 
 
 @dataclass
 class PlannerDeps:
     settings: Settings
-    llm: StructuredLLM  # returns PlanOut
+    llm: LLMClientDeps  # returns PlanOut
     sink: EventSink
 
 
@@ -33,7 +37,7 @@ class Gate1Deps:
 @dataclass
 class LiteratureWorkerDeps:
     settings: Settings
-    llm: ToolCallingLLM  # chooses search calls; arguments validated as SearchRequest
+    llm: ToolLLMClientDeps  # chooses search calls; arguments validated as SearchRequest
     sources: Mapping[Source, SourceClient]
     sink: EventSink
 
@@ -53,21 +57,21 @@ class JudgeContextDeps:
 @dataclass
 class JudgeDeps:
     settings: Settings
-    llm: StructuredLLM  # returns NoveltyOut
+    llm: LLMClientDeps  # returns NoveltyOut
     sink: EventSink
 
 
 @dataclass
 class DesignerDeps:
     settings: Settings
-    llm: StructuredLLM  # returns DesignOut, then the template's config
+    llm: LLMClientDeps  # returns DesignOut, then the template's config
     sink: EventSink
 
 
 @dataclass
 class CriticDeps:
     settings: Settings
-    llm: StructuredLLM  # overclaiming check only; a different model family than the workers
+    llm: LLMClientDeps  # overclaiming check only; a different model family than the workers
     sink: EventSink
 
 
