@@ -81,7 +81,7 @@ def search_then_stop(query: str = "membership inference tabular") -> Any:
 
 def worker(respond: Any, source: Any, **task_over: Any) -> tuple[dict[str, Any], pf.RespondingChat]:
     llm, chat = pf.responding_tool_llm_deps(respond)
-    deps = LiteratureWorkerDeps(SETTINGS, llm, [source], SINK)
+    deps = LiteratureWorkerDeps(SETTINGS, llm, [source], SINK, prompts=pf.PROMPTS)
     return nodes.literature_worker_node(f.worker_task(**task_over), deps), chat
 
 
@@ -355,17 +355,19 @@ def test_planner_to_writer_end_to_end(tmp_path: Path) -> None:
     source = ok_source((f.PAPER_A, f.TEXT_A), (f.PAPER_B, f.TEXT_B))
     saver = make_checkpointer(tmp_path / "cp.sqlite")
     deps = GraphDeps(
-        planner=PlannerDeps(SETTINGS, planner, SINK),
+        planner=PlannerDeps(SETTINGS, planner, SINK, prompts=pf.PROMPTS),
         gate1=Gate1Deps(SINK),
-        literature_worker=LiteratureWorkerDeps(SETTINGS, worker_llm, [source], SINK),
+        literature_worker=LiteratureWorkerDeps(
+            SETTINGS, worker_llm, [source], SINK, prompts=pf.PROMPTS
+        ),
         merge=MergeDeps(SETTINGS, SINK),
         judge_context=JudgeContextDeps(SETTINGS, SINK),
-        judge=JudgeDeps(SETTINGS, judge, SINK),
+        judge=JudgeDeps(SETTINGS, judge, SINK, prompts=pf.PROMPTS),
         designer=DesignerDeps(SETTINGS, judge, SINK),
         critic=CriticDeps(SETTINGS, judge, SINK),
         gate2=Gate2Deps(SINK),
         writer=WriterDeps(SETTINGS, SINK),
-        budget_guard=BudgetGuardDeps(SETTINGS, SINK, worker_llm, judge),
+        budget_guard=BudgetGuardDeps(SETTINGS, SINK, worker_llm, judge, prompts=pf.PROMPTS),
         checkpointer=saver,
     )
     graph = build_graph(deps)

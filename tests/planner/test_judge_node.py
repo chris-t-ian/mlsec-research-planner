@@ -15,7 +15,6 @@ from pydantic import SecretStr
 
 from mlsec_planner.agent.planner import nodes
 from mlsec_planner.agent.planner.deps import JudgeDeps
-from mlsec_planner.agent.planner.prompt_files import load_prompt
 from mlsec_planner.config import Settings
 from mlsec_planner.contracts import (
     NoveltyOut,
@@ -62,7 +61,7 @@ def extra_papers(n: int) -> list[Any]:
 
 def run(state: dict[str, Any], steps: list[Any]) -> tuple[dict[str, Any], pf.ScriptedChat]:
     llm, chat = pf.llm_deps(steps)
-    return nodes.judge_node(state, JudgeDeps(SETTINGS, llm, NullSink())), chat  # type: ignore[arg-type]
+    return nodes.judge_node(state, JudgeDeps(SETTINGS, llm, NullSink(), prompts=pf.PROMPTS)), chat  # type: ignore[arg-type]
 
 
 GOOD = (f.PASSAGE_A, f.QUOTE_A)
@@ -82,7 +81,7 @@ def test_exact_match_verified_without_retry() -> None:
 def test_prompt_spotlights_every_passage() -> None:
     _, chat = run(judge_state(), [pf.structured_reply(judgement(GOOD))])
     system, user = chat.requests[0]
-    assert system.content == load_prompt("judge")
+    assert system.content == pf.PROMPTS.load("judge")
     text = str(user.content)
     assert text.count("<<SRC-") == 2 and text.count("<<END-") == 2
     assert f'passage_id="{f.PASSAGE_A}"' in text and f'passage_id="{f.PASSAGE_B}"' in text

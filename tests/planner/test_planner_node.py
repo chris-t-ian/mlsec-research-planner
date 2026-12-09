@@ -47,7 +47,9 @@ def already_done(pivot: int = 0) -> NoveltyAssessment:
 
 def run(state: dict[str, Any], steps: list[Any]) -> tuple[dict[str, Any], pf.ScriptedChat]:
     llm, chat = pf.llm_deps(steps)
-    update = nodes.planner_node(state, PlannerDeps(SETTINGS, llm, RecordingSink()))  # type: ignore[arg-type]
+    update = nodes.planner_node(
+        state, PlannerDeps(SETTINGS, llm, RecordingSink(), prompts=pf.PROMPTS)
+    )  # type: ignore[arg-type]
     return update, chat
 
 
@@ -69,7 +71,7 @@ def test_first_pass_builds_plan_from_llm_output() -> None:
     [request] = chat.requests
     system, user = request
     assert isinstance(system, SystemMessage) and isinstance(user, HumanMessage)
-    assert system.content == load_prompt("planner")
+    assert system.content == pf.PROMPTS.load("planner")
     assert IDEA in str(user.content)
     assert "<<SRC-" not in str(user.content)  # nothing untrusted on a first pass
 

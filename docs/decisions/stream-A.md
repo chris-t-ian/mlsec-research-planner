@@ -137,3 +137,10 @@ session prompts, not here.
 - Options: (1) one helper `llm_client.fits_budget(spent, cost, limit)`: round(usd * 1_000_000) of (spent + cost) <= that of limit, used by `_run_guarded` (guarded_call / guarded_messages_call) and `nodes.budget_guard`; (2) round each term separately; (3) an epsilon tolerance.
 - Choice: (1).
 - Reason: Chris's instruction (integer micro-dollars, one helper). Summing before rounding means a limit computed as spent + estimate always maps to the same integer; (2) can disagree by one at half-micro boundaries; (3) is a threshold. The worker budget split in `routing.worker_sends` is a division, not a comparison, and stays in floats.
+
+### D19: Prompt injection point for tests
+- Date: 2026-12-09
+- Question: How do tests avoid the shipped prompts/ that Chris edits?
+- Options: (1) `prompt_files.PromptFiles(directory)` held as `prompts` in PlannerDeps, LiteratureWorkerDeps, JudgeDeps and BudgetGuardDeps (default: shipped prompts/); messages.* take it as an argument; tests pass `planner_fakes.PROMPTS` over `tests/planner/fixtures/prompts/`; (2) an autouse fixture monkeypatching `PROMPTS_DIR`.
+- Choice: (1).
+- Reason: CLAUDE.md wants dependencies injected via Deps, no globals; (2) misses deps built at import time. All planner tests now use fixture prompts. Kept on the shipped files, interface only: they exist and accept the placeholders the code passes (`test_planner_prompt_files_exist`, `test_real_planner_templates_have_their_placeholders`, `test_shipped_templates_accept_what_the_code_passes`). Dropping a placeholder should fail a test; rewording never does. Module functions `load_prompt` / `render_prompt` remain as wrappers over the shipped directory.

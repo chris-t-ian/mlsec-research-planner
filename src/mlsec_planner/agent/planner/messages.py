@@ -9,12 +9,14 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from mlsec_planner.agent.planner.prompt_files import load_prompt, render_prompt
+from mlsec_planner.agent.planner.prompt_files import PromptFiles
 from mlsec_planner.agent.planner.spotlight import new_boundary, untrusted_block
 from mlsec_planner.contracts import JudgeContext, ResearchPlan, SubQuestion
 
 
-def judge_prompt(plan: ResearchPlan, context: JudgeContext) -> tuple[str, str]:
+def judge_prompt(
+    prompts: PromptFiles, plan: ResearchPlan, context: JudgeContext
+) -> tuple[str, str]:
     """(system, user) of the novelty judge. Passages are spotlighted with their ids; the
     text keeps its wording, so quotes copied from it match the stored Passage.text."""
     boundary = new_boundary()
@@ -36,22 +38,22 @@ def judge_prompt(plan: ResearchPlan, context: JudgeContext) -> tuple[str, str]:
         for p in context.passages
     )
     sub_questions = "\n".join(f"{q.id}: {q.question}" for q in plan.plan.sub_questions)
-    user = render_prompt(
+    user = prompts.render(
         "judge_user", idea=plan.idea, sub_questions=sub_questions, passages=passages
     )
-    return load_prompt("judge"), user
+    return prompts.load("judge"), user
 
 
-def judge_retry_message(user: str, problems: Sequence[str]) -> str:
+def judge_retry_message(prompts: PromptFiles, user: str, problems: Sequence[str]) -> str:
     """The first user message plus the reasons the previous answer was rejected. The
     problems quote the judge's own output, which may echo retrieved text: spotlighted."""
     block = untrusted_block(new_boundary(), {"kind": "rejected_answer"}, "\n".join(problems))
-    return user + "\n\n" + render_prompt("judge_retry", problems=block)
+    return user + "\n\n" + prompts.render("judge_retry", problems=block)
 
 
-def worker_prompt(sub_question: SubQuestion) -> tuple[str, str]:
+def worker_prompt(prompts: PromptFiles, sub_question: SubQuestion) -> tuple[str, str]:
     """(system, first user message) of a literature worker. The sub-question is the plan the
     user approved at Gate 1, not retrieved text, so it is not spotlighted."""
     queries = "\n".join(f"- {q}" for q in sub_question.search_queries)
-    user = render_prompt("worker_user", question=sub_question.question, search_queries=queries)
-    return load_prompt("worker"), user
+    user = prompts.render("worker_user", question=sub_question.question, search_queries=queries)
+    return prompts.load("worker"), user

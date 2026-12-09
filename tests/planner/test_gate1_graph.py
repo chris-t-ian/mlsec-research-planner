@@ -62,17 +62,19 @@ def graph_deps(planner_steps: list[Any], checkpointer: SqliteSaver | None) -> Gr
     unused, _ = pf.llm_deps([])
     unused_tools, _ = pf.tool_llm_deps([])
     return GraphDeps(
-        planner=PlannerDeps(SETTINGS, planner, SINK),
+        planner=PlannerDeps(SETTINGS, planner, SINK, prompts=pf.PROMPTS),
         gate1=Gate1Deps(SINK),
-        literature_worker=LiteratureWorkerDeps(SETTINGS, unused_tools, [], SINK),
+        literature_worker=LiteratureWorkerDeps(
+            SETTINGS, unused_tools, [], SINK, prompts=pf.PROMPTS
+        ),
         merge=MergeDeps(SETTINGS, SINK),
         judge_context=JudgeContextDeps(SETTINGS, SINK),
-        judge=JudgeDeps(SETTINGS, unused, SINK),
+        judge=JudgeDeps(SETTINGS, unused, SINK, prompts=pf.PROMPTS),
         designer=DesignerDeps(SETTINGS, unused, SINK),
         critic=CriticDeps(SETTINGS, unused, SINK),
         gate2=Gate2Deps(SINK),
         writer=WriterDeps(SETTINGS, SINK),
-        budget_guard=BudgetGuardDeps(SETTINGS, SINK, unused_tools, unused),
+        budget_guard=BudgetGuardDeps(SETTINGS, SINK, unused_tools, unused, prompts=pf.PROMPTS),
         checkpointer=checkpointer,
     )
 

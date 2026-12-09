@@ -47,7 +47,11 @@ STEPS = SETTINGS.planner.worker_max_tool_calls
 def guard_deps() -> tuple[BudgetGuardDeps, pf.ScriptedChat, pf.ScriptedChat]:
     worker, worker_chat = pf.tool_llm_deps([], tool_schemas_json='[{"name": "search"}]')
     judge, judge_chat = pf.llm_deps([])
-    return BudgetGuardDeps(SETTINGS, SINK, worker, judge), worker_chat, judge_chat
+    return (
+        BudgetGuardDeps(SETTINGS, SINK, worker, judge, prompts=pf.PROMPTS),
+        worker_chat,
+        judge_chat,
+    )
 
 
 def guard_state(**over: Any) -> dict[str, Any]:
@@ -69,7 +73,7 @@ def literature_estimate(deps: BudgetGuardDeps) -> float:
     w = deps.worker_llm
     total = 0.0
     for q in f.research_plan().plan.sub_questions:
-        system, user = worker_prompt(q)
+        system, user = worker_prompt(pf.PROMPTS, q)
         msgs = [SystemMessage(content=system), HumanMessage(content=user)]
         total += STEPS * worst_case_cost(messages_prompt_tokens(w, msgs), w.max_tokens, w.price)
     return total
@@ -97,7 +101,7 @@ def test_literature_estimate_caps_workers_at_three() -> None:
 def test_judge_estimate_is_attempt_plus_retry_on_real_context() -> None:
     deps, _, _ = guard_deps()
     j = deps.judge_llm
-    system, user = judge_prompt(f.research_plan(), f.judge_context())
+    system, user = judge_prompt(pf.PROMPTS, f.research_plan(), f.judge_context())
     one = worst_case_cost(
         structured_prompt_tokens(j, NoveltyOut, system, user), j.max_tokens, j.price
     )
@@ -132,17 +136,17 @@ def graph_deps(
     worker, worker_chat = pf.tool_llm_deps([])
     judge, judge_chat = pf.llm_deps([])
     deps = GraphDeps(
-        planner=PlannerDeps(SETTINGS, planner, SINK),
+        planner=PlannerDeps(SETTINGS, planner, SINK, prompts=pf.PROMPTS),
         gate1=Gate1Deps(SINK),
-        literature_worker=LiteratureWorkerDeps(SETTINGS, worker, [], SINK),
+        literature_worker=LiteratureWorkerDeps(SETTINGS, worker, [], SINK, prompts=pf.PROMPTS),
         merge=MergeDeps(SETTINGS, SINK),
         judge_context=JudgeContextDeps(SETTINGS, SINK),
-        judge=JudgeDeps(SETTINGS, judge, SINK),
+        judge=JudgeDeps(SETTINGS, judge, SINK, prompts=pf.PROMPTS),
         designer=DesignerDeps(SETTINGS, judge, SINK),
         critic=CriticDeps(SETTINGS, judge, SINK),
         gate2=Gate2Deps(SINK),
         writer=WriterDeps(SETTINGS, SINK),
-        budget_guard=BudgetGuardDeps(SETTINGS, SINK, worker, judge),
+        budget_guard=BudgetGuardDeps(SETTINGS, SINK, worker, judge, prompts=pf.PROMPTS),
         checkpointer=checkpointer,
     )
     return deps, worker_chat, judge_chat

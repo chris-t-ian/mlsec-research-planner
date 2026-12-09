@@ -1,0 +1,2 @@
+Previous verdict: {verdict}
+{blocks}

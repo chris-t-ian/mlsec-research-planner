@@ -47,7 +47,7 @@ from mlsec_planner.agent.planner.messages import (
     judge_retry_message,
     worker_prompt,
 )
-from mlsec_planner.agent.planner.prompt_files import load_prompt, render_prompt
+from mlsec_planner.agent.planner.prompt_files import PromptFiles
 from mlsec_planner.agent.planner.spotlight import new_boundary, untrusted_block
 from mlsec_planner.agent.planner.views import assessment_for, is_running
 from mlsec_planner.agent.planner.worker_tools import (
@@ -120,9 +120,9 @@ def planner_node(state: PlannerState, deps: PlannerDeps) -> StateUpdate:
         deps.sink.step_finished("planner", plan.plan.model_dump(), {"llm": False})
         return {"plans": [plan]}
 
-    user = _planner_user_message(idea, state, previous)
+    user = _planner_user_message(deps.prompts, idea, state, previous)
     out, update = guarded_node_call(
-        state, deps.llm, "planner", PlanOut, load_prompt("planner"), user
+        state, deps.llm, "planner", PlanOut, deps.prompts.load("planner"), user
     )
     if out is None:
         deps.sink.step_finished("planner", None, {"status": str(update.get("status"))})
@@ -140,12 +140,14 @@ def _avoid_paper_ids(state: PlannerState, previous: ResearchPlan | None) -> list
     return list(dict.fromkeys(ids))
 
 
-def _planner_user_message(idea: str, state: PlannerState, previous: ResearchPlan | None) -> str:
+def _planner_user_message(
+    prompts: PromptFiles, idea: str, state: PlannerState, previous: ResearchPlan | None
+) -> str:
     """prompts/planner_user.md; on a pivot with a verdict, the closest prior work and open
     gaps go in as spotlighted untrusted data (prompts/planner_prior_work.md)."""
     assessment = assessment_for(state, previous)
     if assessment is None:
-        return render_prompt("planner_user", idea=idea, prior_work="")
+        return prompts.render("planner_user", idea=idea, prior_work="")
     boundary = new_boundary()
     context = state.get("judge_context")
     titles = {p.paper_id: p.title for p in context.papers} if context else {}
@@ -160,12 +162,12 @@ def _planner_user_message(idea: str, state: PlannerState, previous: ResearchPlan
     if assessment.judgement.open_gaps:
         gaps = "\n".join(f"- {g}" for g in assessment.judgement.open_gaps)
         blocks.append(untrusted_block(boundary, {"kind": "open_gaps"}, gaps))
-    prior_work = render_prompt(
+    prior_work = prompts.render(
         "planner_prior_work",
         verdict=assessment.judgement.verdict.value,
         blocks="\n".join(blocks),
     )
-    return render_prompt("planner_user", idea=idea, prior_work=prior_work)
+    return prompts.render("planner_user", idea=idea, prior_work=prior_work)
 
 
 NO_PIVOTS_LEFT = (
@@ -260,7 +262,7 @@ def literature_worker_node(task: WorkerTask, deps: LiteratureWorkerDeps) -> Stat
     sources = {tool_name(s): s for s in deps.sources}
     exclude = {normalize_paper_id(i) for i in task.exclude_paper_ids}
     cap = deps.settings.planner.lit_top_k
-    system, user = worker_prompt(q)
+    system, user = worker_prompt(deps.prompts, q)
     messages: list[BaseMessage] = [SystemMessage(content=system), HumanMessage(content=user)]
     calls: list[LLMCall] = []
     papers: list[PaperRef] = []
@@ -478,7 +480,7 @@ def judge_node(state: PlannerState, deps: JudgeDeps) -> StateUpdate:
         "Novelty judge",
         {"papers": len(context.papers), "passages": len(context.passages)},
     )
-    system, user = judge_prompt(plan, context)
+    system, user = judge_prompt(deps.prompts, plan, context)
     out, update = guarded_node_call(state, deps.llm, "judge", NoveltyOut, system, user)
     calls: list[LLMCall] = list(update["llm_calls"])
     if out is None:
@@ -488,7 +490,7 @@ def judge_node(state: PlannerState, deps: JudgeDeps) -> StateUpdate:
     status: RunStatus | None = None
     if check.problems:
         retry_state = {**state, "llm_calls": [*state.get("llm_calls", []), *calls]}
-        retry_user = judge_retry_message(user, check.problems)
+        retry_user = judge_retry_message(deps.prompts, user, check.problems)
         out2, update2 = guarded_node_call(
             retry_state,  # type: ignore[arg-type]
             deps.llm,
@@ -685,7 +687,7 @@ def phase_estimate_usd(state: PlannerState, deps: BudgetGuardDeps, phase: Guarde
         w = deps.worker_llm
         total = 0.0
         for q in plan.plan.sub_questions[:MAX_WORKERS]:
-            system, user = worker_prompt(q)
+            system, user = worker_prompt(deps.prompts, q)
             messages = [SystemMessage(content=system), HumanMessage(content=user)]
             step = worst_case_cost(messages_prompt_tokens(w, messages), w.max_tokens, w.price)
             total += deps.settings.planner.worker_max_tool_calls * step
@@ -694,6 +696,6 @@ def phase_estimate_usd(state: PlannerState, deps: BudgetGuardDeps, phase: Guarde
     if context is None:
         return 0.0
     j = deps.judge_llm
-    system, user = judge_prompt(plan, context)
+    system, user = judge_prompt(deps.prompts, plan, context)
     tokens = structured_prompt_tokens(j, NoveltyOut, system, user)
     return (1 + MAX_JUDGE_RETRIES) * worst_case_cost(tokens, j.max_tokens, j.price)
