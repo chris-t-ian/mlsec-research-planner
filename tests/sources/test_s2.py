@@ -9,11 +9,12 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 import httpx
 import pytest
-from http_fakes import json_response, recorded
+from http_fakes import json_response, recorded, recorded_params
 from pydantic import SecretStr
 
 from mlsec_planner.contracts import PAPER_ID_RE, SearchRequest, Source
@@ -203,8 +204,9 @@ def test_uses_the_shared_limiter(make_infra: Any) -> None:
 # --------------------------------------------------------------------------- recorded
 
 
-def test_recorded_fixture_parses(make_infra: Any) -> None:
-    body = recorded("s2_search.json")
+@pytest.mark.parametrize("path", recorded_params("s2_search"))
+def test_recorded_fixture_parses(make_infra: Any, path: Path | None) -> None:
+    body = recorded(path)
     c, _ = client_for(make_infra, lambda r: httpx.Response(200, text=body))
     resp = c.search(req(max_results=25))
     assert resp.error is None and resp.papers

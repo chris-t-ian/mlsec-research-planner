@@ -8,11 +8,12 @@ real shape (in particular how arXiv appears in a work); hand-built tests stay fo
 from __future__ import annotations
 
 import logging
+from pathlib import Path
 from typing import Any
 
 import httpx
 import pytest
-from http_fakes import json_response, recorded
+from http_fakes import json_response, recorded, recorded_params
 from pydantic import SecretStr
 
 from mlsec_planner.contracts import SearchRequest, Source
@@ -219,8 +220,9 @@ def test_demo_mode_makes_no_request(make_infra: Any) -> None:
 # --------------------------------------------------------------------------- recorded
 
 
-def test_recorded_fixture_parses(make_infra: Any) -> None:
-    body = recorded("openalex_search.json")
+@pytest.mark.parametrize("path", recorded_params("openalex_search"))
+def test_recorded_fixture_parses(make_infra: Any, path: Path | None) -> None:
+    body = recorded(path)
     c, _ = client_for(make_infra, lambda r: httpx.Response(200, text=body))
     resp = c.search(req(max_results=25))
     assert resp.error is None and resp.papers

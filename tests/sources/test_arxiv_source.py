@@ -8,11 +8,12 @@ the real feed; the hand-built tests stay for edge cases.
 from __future__ import annotations
 
 import re
+from pathlib import Path
 from typing import Any
 
 import httpx
 import pytest
-from http_fakes import recorded
+from http_fakes import recorded, recorded_params
 
 from mlsec_planner.contracts import SearchRequest, Source
 from mlsec_planner.tools.sources import arxiv
@@ -214,8 +215,9 @@ def test_demo_mode_makes_no_request(make_infra: Any) -> None:
 # --------------------------------------------------------------------------- recorded
 
 
-def test_recorded_fixture_parses(make_infra: Any) -> None:
-    body = recorded("arxiv_search.xml")
+@pytest.mark.parametrize("path", recorded_params("arxiv_search"))
+def test_recorded_fixture_parses(make_infra: Any, path: Path | None) -> None:
+    body = recorded(path)
     c, _ = client_for(make_infra, body)
     resp = c.search(req(max_results=25))
     assert resp.error is None and resp.papers
