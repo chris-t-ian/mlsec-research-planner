@@ -5,7 +5,7 @@ from __future__ import annotations
 import inspect
 
 import pytest
-from contract_factories import gate1_request, one_of_each, plan_out
+from contract_factories import gate1_request, gate2_request, one_of_each, plan_out
 from pydantic import BaseModel, ValidationError
 
 from mlsec_planner import contracts
@@ -53,6 +53,16 @@ def test_gate1_request_error_max_length() -> None:
     assert gate1_request(error="x" * 500).error == "x" * 500
     with pytest.raises(ValidationError, match="at most 500 characters"):
         gate1_request(error="x" * 501)
+
+
+def test_gate2_request_error_defaults_to_none() -> None:
+    assert gate2_request().error is None
+
+
+def test_gate2_request_error_max_length() -> None:
+    assert gate2_request(error="x" * 500).error == "x" * 500
+    with pytest.raises(ValidationError, match="at most 500 characters"):
+        gate2_request(error="x" * 501)
 
 
 def test_gate2_revise_without_feedback_rejected() -> None:

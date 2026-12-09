@@ -5,6 +5,8 @@ v0.3.0: ruff-clean (line length 100), CHECKPOINT_TYPES allow-list for the LangGr
 v1.0.0: hyphen-insensitive quote matching, generator_epochs up to Synthcity defaults. FROZEN.
 v1.0.1: Gate1Request.error (rejected resume value); ResearchPlan comment fixed (one entry per
         Gate 1 round, not per pivot).
+v1.0.2: quote matching ignores `$` math delimiters; Gate2Request.error (rejected resume value);
+        Gate1Request.error docstring names "refine after a verdict with pivots_left == 0".
 Do not add `from __future__ import annotations`: the checkpoint coverage test resolves
 PlannerState with get_type_hints().
 
@@ -46,7 +48,7 @@ from pydantic import (
     model_validator,
 )
 
-CONTRACTS_VERSION = "1.0.1"
+CONTRACTS_VERSION = "1.0.2"
 
 # ---------------------------------------------------------------------------
 # Constants that define correctness (tunables such as top_k live in settings.yaml)
@@ -144,7 +146,9 @@ def normalize_for_quote_match(text: str) -> str:
     dashes, join words split at a line break, then drop ALL hyphens. Dropping every hyphen
     (on both sides) makes "data-driven" match a passage with "data-\ndriven" (which joins
     to "datadriven"); the cost is that "non-member" also matches "nonmember", which is fine
-    for a verbatim check. Then collapse whitespace and casefold.
+    for a verbatim check. Then drop every `$` (v1.0.2): LaTeX sources keep `$...$` math
+    delimiters and quoting LLMs often drop them; the cost is that "$5" matches "5". Then
+    collapse whitespace and casefold.
     """
     t = unicodedata.normalize("NFKC", text)
     t = t.translate(
@@ -165,6 +169,7 @@ def normalize_for_quote_match(text: str) -> str:
     )
     t = _LINEBREAK_HYPHEN.sub("", t)
     t = t.replace("-", "")
+    t = t.replace("$", "")
     return _WS.sub(" ", t).strip().casefold()
 
 
@@ -771,11 +776,19 @@ class CriticReport(StrictModel):
 
 
 class Gate2Request(StrictModel):
+    """Shown after the Critic.
+
+    `error` is set when the previous resume value was rejected: a revise with
+    revisions_left == 0, or a resume value that fails Gate2Decision validation. Field names
+    and messages only, never submitted values (same rule as Gate1Request.error).
+    """
     kind: Literal["gate2"] = "gate2"
     assessment: NoveltyAssessment
     design: ExperimentDesign
     critic: CriticReport
     revisions_left: int = Field(ge=0, le=MAX_REVISIONS)
+    error: str | None = Field(default=None, max_length=500)
+
 
 
 # ---------------------------------------------------------------------------
