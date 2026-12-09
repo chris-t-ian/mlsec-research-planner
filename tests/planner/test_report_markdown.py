@@ -6,6 +6,7 @@ import re
 from typing import Any
 
 import contract_factories as f
+import pytest
 
 from mlsec_planner.agent.planner.report_markdown import escape_md, render_report_markdown
 from mlsec_planner.contracts import Source, Verdict
@@ -132,3 +133,16 @@ def test_autolinks_are_neutralised() -> None:
     out = escape_md("see https://evil.example/x and www.evil.example or a@b.example")
     assert "https://" not in out and "www." not in out and "@" not in out.replace("\\@", "")
     assert "https\\://evil" in out and "www\\.evil" in out
+
+
+def test_emphasis_strikethrough_and_entities_keep_their_visible_characters() -> None:
+    cases = ["x*y*z", "_a_", "~~s~~", "a &amp; b &#x41;"]
+    escaped = [escape_md(c) for c in cases]
+    assert escaped == ["x\\*y\\*z", "\\_a\\_", "\\~\\~s\\~\\~", "a \\&amp; b \\&#x41;"]
+    md_mod = pytest.importorskip("markdown_it")
+    md = md_mod.MarkdownIt("gfm-like", {"linkify": False})
+    for raw, esc in zip(cases, escaped, strict=True):
+        html = md.render(esc)
+        assert "<em>" not in html and "<strong>" not in html and "<s>" not in html
+        visible = re.sub(r"<[^>]+>", "", html).strip().replace("&amp;", "&")
+        assert visible == raw

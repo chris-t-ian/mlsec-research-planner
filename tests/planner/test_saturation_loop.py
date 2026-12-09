@@ -125,6 +125,21 @@ def test_merge_counts_new_papers_across_rounds_after_dedupe() -> None:
         assert len(merged.papers) == 3
 
 
+def test_merge_counts_canonical_ids_when_a_new_record_merges_two_old_papers() -> None:
+    # round 0 has two distinct papers; the round-1 record links both (dedupe merges them),
+    # so the merged list shrinks: len(papers) - len(before) would be -1, new papers are 0.
+    r0 = f.findings(round=0, papers=[f.paper(f.PAPER_A), f.paper(f.PAPER_B)], passages=[])
+    bridge = f.paper("local:bridge", alt_ids=[f.PAPER_A, f.PAPER_B])
+    r1 = f.findings(round=1, papers=[bridge], passages=[])
+    out = nodes.merge_node(
+        f.planner_state(plans=[f.research_plan()], findings=[r0, r1]),
+        MergeDeps(settings(1), RecordingSink()),
+    )
+    merged = out["literature"]
+    assert len(merged.papers) == 1
+    assert merged.new_papers_last_round == 0 and merged.saturated is True
+
+
 # --------------------------------------------------------------------------- graph
 
 

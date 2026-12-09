@@ -397,7 +397,14 @@ def merge_node(state: PlannerState, deps: MergeDeps) -> StateUpdate:
     last = rounds[-1] if rounds else 0
     papers, passages = dedupe(current)
     before, _ = dedupe([f for f in current if f.round < last])
-    new_last = len(papers) - len(before)
+    # New = canonical papers none of whose ids appeared in an earlier round (a dedupe merge
+    # of an old and a new record is not new, and the count can never go negative).
+    seen = {normalize_paper_id(i) for p in before for i in (p.paper_id, *p.alt_ids)}
+    new_last = sum(
+        1
+        for p in papers
+        if not seen.intersection(normalize_paper_id(i) for i in (p.paper_id, *p.alt_ids))
+    )
     order = {s: i for i, s in enumerate(Source)}
     failed = sorted({e.source for f in current for e in f.errors}, key=order.__getitem__)
     sources_ok = sorted(

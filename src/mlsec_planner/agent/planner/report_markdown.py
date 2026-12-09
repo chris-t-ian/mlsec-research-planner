@@ -20,17 +20,18 @@ from mlsec_planner.contracts import (
     ResearchReport,
 )
 
-_SPECIAL = re.compile(r"([\\`\[\]<>])")
+_SPECIAL = re.compile(r"([\\`\[\]<>*_~&])")
 _AUTOLINK_SCHEME = re.compile(r"://")
 _AUTOLINK_WWW = re.compile(r"(?i)(www)\.")
 _LEADING_BLOCK = re.compile(r"^(?:([#>|=+*-])|(\d{1,9})([.)]))")
 
 
 def escape_md(text: str) -> str:
-    """Escape backslash, backtick, square brackets and angle brackets; flatten newlines so
-    untrusted text cannot start a heading, list or fence of its own. A leading block
-    character ("# ", "---", "1. ", "|", ">") is escaped, and GFM extended autolinks
-    (scheme://, www., e-mail addresses) are broken up so no link is created."""
+    """Escape backslash, backtick, square brackets, angle brackets, `*`, `_`, `~`
+    and `&`; flatten newlines so untrusted text cannot start a heading, list or fence of
+    its own. A leading block character ("# ", "---", "1. ", "|", ">") is escaped,
+    and GFM extended autolinks (scheme://, www., e-mail addresses) are broken up so no
+    link is created."""
     flat = " ".join(text.split())
     flat = _SPECIAL.sub(r"\\\1", flat)
     flat = _AUTOLINK_SCHEME.sub(r"\\://", flat)
