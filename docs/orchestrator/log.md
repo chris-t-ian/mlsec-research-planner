@@ -192,3 +192,6 @@
   revision round; A2.4 critic must increment revisions.
 - MERGED Gate 2: 59f9444. Main: 1311 passed, 3 skipped, 6 deselected, 8 xfailed.
 - Delegated stream-a gate follow-ups (specs/2026-12-09-stream-a-gate-followups.md).
+- Review 46c0f2a (gate hygiene, D33): MERGE (1318 passed). For Chris: after a revise that ends
+  in budget stop/failure, the report shows the unrevised revision-0 design with only the generic
+  partial-report warning.
