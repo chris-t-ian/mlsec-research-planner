@@ -87,6 +87,20 @@ def test_seed_failure_writes_partial_and_reraises(tmp_path: Path) -> None:
     assert not list((tmp_path / "r").glob("*.tmp"))
 
 
+def test_interrupt_writes_status_and_reraises(tmp_path: Path) -> None:
+    def interrupted(config: object, seed: int) -> dict[str, float]:
+        if seed == 1:
+            raise KeyboardInterrupt
+        return {"auc": 0.6}
+
+    with pytest.raises(KeyboardInterrupt):
+        run(f.mia_config(), tmp_path / "r", RunnerDeps(templates={"mia_gen_lra": interrupted}))
+    metrics = json.loads((tmp_path / "r" / "metrics.json").read_text())
+    assert metrics["status"] == "interrupted"
+    assert list(metrics["metrics"]) == ["0"]
+    assert "seed 1" in metrics["error"]
+
+
 @pytest.mark.parametrize("bad", [float("nan"), "x", None])
 def test_bad_metric_values_fail_the_seed(tmp_path: Path, bad: object) -> None:
     def fn(config: object, seed: int) -> dict[str, float]:

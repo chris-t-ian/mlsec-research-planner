@@ -113,7 +113,8 @@ def run(config: ExperimentConfig, out_dir: Path, deps: RunnerDeps | None = None)
     git_hash. Refuses an existing non-empty `out_dir`. Returns `out_dir`.
 
     Raises RunnerError (SeedFailedError if a seed raised; partial outputs stay on disk with
-    status "failed").
+    status "failed"; on KeyboardInterrupt/SystemExit status "interrupted" and the
+    exception propagates).
     """
     deps = deps or default_deps()
     if not type(config).RUNNABLE:
@@ -143,6 +144,13 @@ def run(config: ExperimentConfig, out_dir: Path, deps: RunnerDeps | None = None)
             logger.error("run %s: seed %d failed: %s", config.experiment_id, seed, cause)
             _write_metrics(out_dir, "failed", per_seed, f"seed {seed}: {cause}")
             raise SeedFailedError(seed, cause) from exc
+        except BaseException as exc:
+            # KeyboardInterrupt, SystemExit, ...: leave a status behind, then propagate.
+            logger.warning(
+                "run %s: seed %d interrupted (%s)", config.experiment_id, seed, type(exc).__name__
+            )
+            _write_metrics(out_dir, "interrupted", per_seed, f"seed {seed}: {type(exc).__name__}")
+            raise
         logger.info("run %s: seed %d done", config.experiment_id, seed)
     _write_metrics(out_dir, "complete", per_seed, None)
     return out_dir
