@@ -4,14 +4,18 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import contract_factories as f
 import pytest
 from langchain_core.runnables import RunnableWithFallbacks
 from pydantic import SecretStr
 
 from mlsec_planner.agent.planner import prompt_files
+from mlsec_planner.agent.planner.deps import BudgetGuardDeps
 from mlsec_planner.agent.planner.llm_client import structured_client, tool_client
+from mlsec_planner.agent.planner.messages import judge_prompt, judge_retry_message, worker_prompt
 from mlsec_planner.agent.planner.prompt_files import (
     DRAFT_MARKER,
+    PromptFiles,
     load_prompt,
     prompt_path,
     render_prompt,
@@ -58,6 +62,27 @@ def test_real_planner_templates_have_their_placeholders() -> None:
     assert "IDEA-TEXT" in user and "PRIOR-WORK" in user
     prior = render_prompt("planner_prior_work", verdict="already_done", blocks="BLOCKS")
     assert "already_done" in prior and "BLOCKS" in prior
+
+
+def test_shipped_templates_accept_what_the_code_passes() -> None:
+    """Interface only (file exists, placeholders present), never the wording Chris edits."""
+    shipped = PromptFiles()
+    system, user = judge_prompt(shipped, f.research_plan(), f.judge_context())
+    assert system and f.TEXT_A in user and f.research_plan().idea in user
+    assert "PROBLEM-X" in judge_retry_message(shipped, user, ["PROBLEM-X"])
+    q = f.sub_question()
+    system, user = worker_prompt(shipped, q)
+    assert system and q.question in user
+
+
+def test_prompt_files_injection_point(tmp_path: Path) -> None:
+    (tmp_path / "worker.md").write_text("SYS\n", encoding="utf-8")
+    (tmp_path / "worker_user.md").write_text("Q={question} S={search_queries}\n", encoding="utf-8")
+    q = f.sub_question()
+    system, user = worker_prompt(PromptFiles(tmp_path), q)
+    assert system == "SYS" and user == f"Q={q.question} S=- " + "\n- ".join(q.search_queries)
+    assert PromptFiles().directory == prompt_files.PROMPTS_DIR  # default: shipped prompts
+    assert BudgetGuardDeps.__dataclass_fields__["prompts"].default_factory is PromptFiles
 
 
 def _settings(use_fallback: bool) -> Settings:

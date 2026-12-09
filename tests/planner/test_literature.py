@@ -81,7 +81,7 @@ def search_then_stop(query: str = "membership inference tabular") -> Any:
 
 def worker(respond: Any, source: Any, **task_over: Any) -> tuple[dict[str, Any], pf.RespondingChat]:
     llm, chat = pf.responding_tool_llm_deps(respond)
-    deps = LiteratureWorkerDeps(SETTINGS, llm, [source], SINK)
+    deps = LiteratureWorkerDeps(SETTINGS, llm, [source], SINK, prompts=pf.PROMPTS)
     return nodes.literature_worker_node(f.worker_task(**task_over), deps), chat
 
 
@@ -355,17 +355,19 @@ def test_planner_to_writer_end_to_end(tmp_path: Path) -> None:
     source = ok_source((f.PAPER_A, f.TEXT_A), (f.PAPER_B, f.TEXT_B))
     saver = make_checkpointer(tmp_path / "cp.sqlite")
     deps = GraphDeps(
-        planner=PlannerDeps(SETTINGS, planner, SINK),
+        planner=PlannerDeps(SETTINGS, planner, SINK, prompts=pf.PROMPTS),
         gate1=Gate1Deps(SINK),
-        literature_worker=LiteratureWorkerDeps(SETTINGS, worker_llm, [source], SINK),
+        literature_worker=LiteratureWorkerDeps(
+            SETTINGS, worker_llm, [source], SINK, prompts=pf.PROMPTS
+        ),
         merge=MergeDeps(SETTINGS, SINK),
         judge_context=JudgeContextDeps(SETTINGS, SINK),
-        judge=JudgeDeps(SETTINGS, judge, SINK),
+        judge=JudgeDeps(SETTINGS, judge, SINK, prompts=pf.PROMPTS),
         designer=DesignerDeps(SETTINGS, judge, SINK),
         critic=CriticDeps(SETTINGS, judge, SINK),
         gate2=Gate2Deps(SINK),
         writer=WriterDeps(SETTINGS, SINK),
-        budget_guard=BudgetGuardDeps(SETTINGS, SINK, worker_llm, judge),
+        budget_guard=BudgetGuardDeps(SETTINGS, SINK, worker_llm, judge, prompts=pf.PROMPTS),
         checkpointer=saver,
     )
     graph = build_graph(deps)
@@ -388,3 +390,32 @@ def test_planner_to_writer_end_to_end(tmp_path: Path) -> None:
     assert report.n_llm_calls == 1 + 4 + 1
     assert report.cost_usd == pytest.approx(sum(c.usd for c in final["llm_calls"]))
     saver.conn.close()
+
+
+def test_merge_source_with_one_failed_query_is_only_failed() -> None:
+    """local_kb answered one worker and failed for another: unavailable, never also ok."""
+    ok = f.findings(sub_question_id="q1", sources_ok=[Source.LOCAL_KB])
+    broken = f.findings(
+        sub_question_id="q2",
+        papers=[],
+        passages=[],
+        sources_ok=[Source.LOCAL_KB, Source.SEMANTIC_SCHOLAR],
+        errors=[f.tool_error(source=Source.LOCAL_KB)],
+    )
+    out = nodes.merge_node(
+        f.planner_state(plans=[f.research_plan()], findings=[ok, broken]),
+        MergeDeps(SETTINGS, SINK),
+    )
+    lit = out["literature"]
+    assert lit.sources_failed == [Source.LOCAL_KB]
+    assert lit.sources_ok == [Source.SEMANTIC_SCHOLAR]
+    assert not set(lit.sources_ok) & set(lit.sources_failed)
+
+
+def test_merge_only_source_failed_once_gives_no_ok_sources() -> None:
+    one = f.findings(sources_ok=[Source.LOCAL_KB], errors=[f.tool_error(source=Source.LOCAL_KB)])
+    out = nodes.merge_node(
+        f.planner_state(plans=[f.research_plan()], findings=[one]), MergeDeps(SETTINGS, SINK)
+    )
+    lit = out["literature"]
+    assert (lit.sources_ok, lit.sources_failed) == ([], [Source.LOCAL_KB])

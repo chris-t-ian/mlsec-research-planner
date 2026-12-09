@@ -89,7 +89,7 @@ session prompts, not here.
 - Choice: (1). Source error messages are never shown to the LLM (only kind/retryable); invalid arguments are reported as field paths + messages only.
 - Reason: keeps SearchRequest as the exact argument schema; no prose labels in code; error bodies may carry untrusted response text.
 
-### D12: ok vs failed sources
+### D12 (superseded by D20): ok vs failed sources
 - Date: 2026-12-09
 - Question: A source that failed on one search and succeeded on another: ok, failed, or both?
 - Options: (1) both lists (failed = any error); (2) failed only if it never succeeded.
@@ -130,3 +130,31 @@ session prompts, not here.
 - Options: (1) LocalKBClient over `RetrievalDeps.from_settings` (it builds a judge client that LocalKBClient strips, so no LLM call from retrieval); `--auto-gate1 approve` = `continue` at every Gate 1, else asked on the terminal; checkpoints in `runs/e2e/<ts>.checkpoints.sqlite` next to the JSON; (2) hand-built RetrievalDeps without an LLM.
 - Choice: (1).
 - Reason: reuses the one factory for the index/reranker; Stream B's `_deps_for` guarantees llm=None; `runs/` is git-ignored.
+
+### D18: Money comparisons in micro-dollars
+- Date: 2026-12-09
+- Question: Float sums made an exactly fitting phase look over budget ((0.01 + 0.011326) - 0.01 < 0.011326). How do budget checks compare money?
+- Options: (1) one helper `llm_client.fits_budget(spent, cost, limit)`: round(usd * 1_000_000) of (spent + cost) <= that of limit, used by `_run_guarded` (guarded_call / guarded_messages_call) and `nodes.budget_guard`; (2) round each term separately; (3) an epsilon tolerance.
+- Choice: (1).
+- Reason: Chris's instruction (integer micro-dollars, one helper). Summing before rounding means a limit computed as spent + estimate always maps to the same integer; (2) can disagree by one at half-micro boundaries; (3) is a threshold. The worker budget split in `routing.worker_sends` is a division, not a comparison, and stays in floats.
+
+### D19: Prompt injection point for tests
+- Date: 2026-12-09
+- Question: How do tests avoid the shipped prompts/ that Chris edits?
+- Options: (1) `prompt_files.PromptFiles(directory)` held as `prompts` in PlannerDeps, LiteratureWorkerDeps, JudgeDeps and BudgetGuardDeps (default: shipped prompts/); messages.* take it as an argument; tests pass `planner_fakes.PROMPTS` over `tests/planner/fixtures/prompts/`; (2) an autouse fixture monkeypatching `PROMPTS_DIR`.
+- Choice: (1).
+- Reason: CLAUDE.md wants dependencies injected via Deps, no globals; (2) misses deps built at import time. All planner tests now use fixture prompts. Kept on the shipped files, interface only: they exist and accept the placeholders the code passes (`test_planner_prompt_files_exist`, `test_real_planner_templates_have_their_placeholders`, `test_shipped_templates_accept_what_the_code_passes`). Dropping a placeholder should fail a test; rewording never does. Module functions `load_prompt` / `render_prompt` remain as wrappers over the shipped directory.
+
+### D20: ok and failed sources are disjoint (replaces D12)
+- Date: 2026-12-09
+- Question: Chris: a source with at least one failed query goes only into sources_failed (the label read "sources: local_kb; unavailable: local_kb").
+- Options: (1) merge computes failed = any ToolError for the source in this pivot, ok = successful sources minus failed; workers keep recording raw per-worker `sources_ok` and `errors`; (2) also filter inside each worker.
+- Choice: (1).
+- Reason: the label, the confidence cap and the report read MergedLiterature only; a worker's LiteratureFindings stays a faithful record of what it saw, and the merge is the single place that decides the run-level status.
+
+### D21: Why a node ended FAILED (no contract change)
+- Date: 2026-12-09
+- Question: Where does the reason for a FAILED node go, without changing contracts.py?
+- Options: (1) an outcome/error field on LLMCall; (2) logger.warning in `guarded_node_call`.
+- Choice: (2). LLMCall has no such field (node, model, tokens, usd, latency, from_cache) and PlannerState has no warnings key.
+- Reason: Chris's instruction. The warning names node, model, the root cause's exception class (the provider error under LLMCallError / GuardedLLMCallError) and its message, whitespace-collapsed, truncated to 300 chars and passed through `redact_secrets` (sk-… keys, Bearer tokens, api_key/authorization/token=…). The e2e script configures logging at settings.logging.level (INFO), so it shows on stderr. The reason is not in the report or the checkpoint; that needs a contract field (proposed: PlannerState.warnings). Literature workers that stop on an LLM failure still log only (D15).

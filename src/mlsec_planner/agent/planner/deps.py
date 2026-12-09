@@ -11,11 +11,12 @@ budget guard (tests/planner/test_budget_guard_nodes.py enforces this).
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from langgraph.checkpoint.base import BaseCheckpointSaver
 
 from mlsec_planner.agent.planner.llm_client import LLMClientDeps, ToolLLMClientDeps
+from mlsec_planner.agent.planner.prompt_files import PromptFiles
 from mlsec_planner.config import Settings
 from mlsec_planner.events import EventSink
 from mlsec_planner.tools.sources.base import SourceClient
@@ -26,6 +27,7 @@ class PlannerDeps:
     settings: Settings
     llm: LLMClientDeps  # returns PlanOut
     sink: EventSink
+    prompts: PromptFiles = field(default_factory=PromptFiles)  # tests inject fixtures
 
 
 @dataclass
@@ -39,6 +41,7 @@ class LiteratureWorkerDeps:
     llm: ToolLLMClientDeps  # chooses search calls; arguments validated as SearchRequest
     sources: Sequence[SourceClient]  # Stream B clients; one search tool each (worker_tools)
     sink: EventSink
+    prompts: PromptFiles = field(default_factory=PromptFiles)  # tests inject fixtures
 
 
 @dataclass
@@ -58,6 +61,7 @@ class JudgeDeps:
     settings: Settings
     llm: LLMClientDeps  # returns NoveltyOut
     sink: EventSink
+    prompts: PromptFiles = field(default_factory=PromptFiles)  # tests inject fixtures
 
 
 @dataclass
@@ -91,12 +95,13 @@ class WriterDeps:
 class BudgetGuardDeps:
     """The guard never calls an LLM: it reads price, output cap, token estimator and tool
     schemas of the clients the next phase will use (the same objects as in
-    LiteratureWorkerDeps / JudgeDeps)."""
+    LiteratureWorkerDeps / JudgeDeps), and builds the prompts from the same PromptFiles."""
 
     settings: Settings  # planner.worker_max_tool_calls
     sink: EventSink
     worker_llm: ToolLLMClientDeps
     judge_llm: LLMClientDeps
+    prompts: PromptFiles = field(default_factory=PromptFiles)  # tests inject fixtures
 
 
 @dataclass

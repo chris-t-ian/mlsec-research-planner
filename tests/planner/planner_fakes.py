@@ -7,6 +7,7 @@ loops of ChatStructuredLLM / ChatToolCallingLLM (and their AttemptHooks) run unc
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
+from pathlib import Path
 from typing import Any
 
 from langchain_core.callbacks import CallbackManagerForLLMRun
@@ -16,12 +17,16 @@ from langchain_core.outputs import ChatGeneration, ChatResult
 from pydantic import BaseModel, Field, PrivateAttr
 
 from mlsec_planner.agent.planner.llm_client import LLMClientDeps, ToolLLMClientDeps
+from mlsec_planner.agent.planner.prompt_files import PromptFiles
 from mlsec_planner.config import ModelPrice
 from mlsec_planner.llm import ChatStructuredLLM, ChatToolCallingLLM
 
 PRICE = ModelPrice(usd_per_1m_in=1.0, usd_per_1m_out=4.0)
 MODEL = "test/model-20260101"
 Step = AIMessage | Exception
+
+# Fixture prompts: tests never depend on the shipped prompts/ that Chris edits.
+PROMPTS = PromptFiles(Path(__file__).resolve().parent / "fixtures" / "prompts")
 
 
 def usage(tokens_in: int, tokens_out: int) -> dict[str, int]:

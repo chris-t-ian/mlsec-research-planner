@@ -8,6 +8,7 @@ from collections.abc import Callable
 from typing import Any
 
 import contract_factories as f
+import planner_fakes as pf
 import pytest
 from pydantic import BaseModel, SecretStr
 
@@ -51,17 +52,17 @@ TOOL_LLM = ToolLLMClientDeps.from_settings(SETTINGS, NoLLM(), SETTINGS.models.ma
 STATE: Any = f.planner_state()
 
 GRAPH_DEPS = GraphDeps(
-    planner=PlannerDeps(SETTINGS, LLM, SINK),
+    planner=PlannerDeps(SETTINGS, LLM, SINK, prompts=pf.PROMPTS),
     gate1=Gate1Deps(SINK),
-    literature_worker=LiteratureWorkerDeps(SETTINGS, TOOL_LLM, [], SINK),
+    literature_worker=LiteratureWorkerDeps(SETTINGS, TOOL_LLM, [], SINK, prompts=pf.PROMPTS),
     merge=MergeDeps(SETTINGS, SINK),
     judge_context=JudgeContextDeps(SETTINGS, SINK),
-    judge=JudgeDeps(SETTINGS, LLM, SINK),
+    judge=JudgeDeps(SETTINGS, LLM, SINK, prompts=pf.PROMPTS),
     designer=DesignerDeps(SETTINGS, LLM, SINK),
     critic=CriticDeps(SETTINGS, LLM, SINK),
     gate2=Gate2Deps(SINK),
     writer=WriterDeps(SETTINGS, SINK),
-    budget_guard=BudgetGuardDeps(SETTINGS, SINK, TOOL_LLM, LLM),
+    budget_guard=BudgetGuardDeps(SETTINGS, SINK, TOOL_LLM, LLM, prompts=pf.PROMPTS),
     checkpointer=None,
 )
 D = GRAPH_DEPS

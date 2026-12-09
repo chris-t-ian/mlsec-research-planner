@@ -20,6 +20,7 @@ from __future__ import annotations
 import json
 import logging
 import math
+import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from functools import lru_cache
@@ -213,6 +214,21 @@ def worst_case_cost(prompt_tokens: int, max_tokens: int, price: ModelPrice) -> f
     return (prompt_tokens * price.usd_per_1m_in + max_tokens * price.usd_per_1m_out) / 1e6
 
 
+MICRO_USD_PER_USD = 1_000_000
+
+
+def micro_usd(usd: float) -> int:
+    """USD as integer micro-dollars: round(usd * 1_000_000). Every budget comparison goes
+    through fits_budget, so float error never turns an exactly fitting cost into a refusal.
+    """
+    return round(usd * MICRO_USD_PER_USD)
+
+
+def fits_budget(spent_usd: float, cost_usd: float, limit_usd: float) -> bool:
+    """spent + cost <= limit, compared in integer micro-dollars (decision log D18)."""
+    return micro_usd(spent_usd + cost_usd) <= micro_usd(limit_usd)
+
+
 def usage_cost(usage: TokenUsage, price: ModelPrice) -> float:
     """USD of one attempt from its reported usage, at list price (no cache discount)."""
     return (
@@ -235,7 +251,7 @@ def _run_guarded[R](
 
     def before(attempt: int) -> None:
         spent = spent_before + sum(c.usd for c in calls)
-        if spent + attempt_cost > limit:
+        if not fits_budget(spent, attempt_cost, limit):
             logger.info("%s: attempt %d refused by the budget guard", node, attempt)
             raise BudgetExceeded(spent, limit, calls)
 
@@ -273,7 +289,8 @@ def guarded_call[T: BaseModel](
     deps.llm.invoke_structured(schema, system, user, hooks=...) with AttemptHooks:
     - before each attempt: spent = contracts.spent_usd(state) + usd of this call's earlier
       attempts; raise BudgetExceeded(spent, limit, llm_calls so far) when
-      spent + worst_case_cost(prompt_tokens, deps.max_tokens, deps.price) > limit. That
+      spent + worst_case_cost(prompt_tokens, deps.max_tokens, deps.price) > limit (in
+      micro-dollars, see fits_budget). That
       attempt is then never sent (a refused first attempt means no request at all).
     - after each attempt: record one LLMCall (node, model, tokens of that attempt, usd from
       its reported usage, latency).
@@ -363,6 +380,34 @@ def _messages_text(messages: Sequence[BaseMessage]) -> str:
 StateUpdate = dict[str, Any]
 
 
+FAILURE_MESSAGE_MAX_CHARS = 300
+
+_SECRET_PATTERNS = (
+    re.compile(r"\bsk-[A-Za-z0-9_\-]{8,}"),  # OpenRouter / OpenAI style keys
+    re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._\-]{8,}"),
+    re.compile(r"(?i)\b(api[_-]?key|authorization|token)(\s*[=:]\s*)[^\s,;&\"']+"),
+)
+
+
+def redact_secrets(text: str) -> str:
+    """Replace anything that looks like an API key or bearer token with [REDACTED]."""
+    text = _SECRET_PATTERNS[0].sub("[REDACTED]", text)
+    text = _SECRET_PATTERNS[1].sub("Bearer [REDACTED]", text)
+    return _SECRET_PATTERNS[2].sub(lambda m: f"{m.group(1)}{m.group(2)}[REDACTED]", text)
+
+
+def failure_reason(exc: BaseException) -> tuple[str, str]:
+    """(exception class, message) of the root cause of an LLM failure after retries, the
+    message redacted and truncated to FAILURE_MESSAGE_MAX_CHARS (decision log D21)."""
+    root = exc
+    while root.__cause__ is not None:
+        root = root.__cause__
+    message = redact_secrets(" ".join(str(root).split()))
+    if len(message) > FAILURE_MESSAGE_MAX_CHARS:
+        message = message[: FAILURE_MESSAGE_MAX_CHARS - 3] + "..."
+    return type(root).__name__, message
+
+
 def guarded_node_call[T: BaseModel](
     state: PlannerState,
     deps: LLMClientDeps,
@@ -375,7 +420,9 @@ def guarded_node_call[T: BaseModel](
 
     Returns (output, update). `update` always carries the LLMCalls of every attempt made.
     On BudgetExceeded the output is None and the update sets status BUDGET_EXHAUSTED; on an
-    LLM failure after retries it is None and the update sets status FAILED. The node returns
+    LLM failure after retries it is None, the update sets status FAILED and the root cause
+    (node, model, exception class, redacted message <= 300 chars) is logged as a warning;
+    LLMCall has no outcome field and PlannerState no warnings key. The node returns
     the update as is (plus its own keys) so the graph can route to the writer.
     """
     try:
@@ -383,6 +430,9 @@ def guarded_node_call[T: BaseModel](
     except BudgetExceeded as exc:
         return None, {"llm_calls": exc.llm_calls, "status": RunStatus.BUDGET_EXHAUSTED}
     except GuardedLLMCallError as exc:
-        logger.warning("%s: LLM call failed: %s", node, exc)
+        cls, message = failure_reason(exc)
+        logger.warning(
+            "%s: LLM call failed after retries (model %s): %s: %s", node, deps.model, cls, message
+        )
         return None, {"llm_calls": exc.llm_calls, "status": RunStatus.FAILED}
     return out, {"llm_calls": calls}
