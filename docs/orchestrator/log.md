@@ -166,3 +166,19 @@
 - Re-review stream-a 5aad85c..5bfe751: MERGE (1248 passed). Max 3 attempts per call; feedback
   only loc+msg; 3->2 test changes are the policy change. Minor follow-up: no test for parse
   failure + 429 combined.
+- MERGED stream-a: 63551f2. Main: 1265 passed, 3 skipped, 6 deselected, 12 xfailed.
+- Fast-forwarded stream-a; started paid e2e dev-01 run #4 (log in scratchpad). Paid runs 4 of 5.
+- Delegated stream-a A2.3 designer (specs/2026-12-09-stream-a-A2-3-designer.md), behind
+  planner.design_enabled=false, DRAFT prompt stubs per Chris.
+- stream-a A2.3 STOPPED: no designer model role in settings (wiring uses models.main). Asking Chris.
+- Chris: designer uses models.main; approved planner.design_enabled flag (one field in config.py PlannerConfig + settings.yaml). Relayed to stream-a, which resumed A2.3.
+- Chris committed contracts 1.0.2 (a7f5068: `$` stripped in quote normalisation,
+  Gate2Request.error) and added OPENALEX_API_KEY to .env. Main: pytest 1267 passed, 3 skipped,
+  12 xfailed, but `just test` RED on lint: ruff format wants blank-line changes in contracts.py
+  (Chris-owned) -> ESCALATED; merges held until fixed. Gate 2 (A2.1 Part 1) unblocked; queued
+  for stream-a after A2.3.
+- stream-a A2.3 returned 307dee1 (designer, D31; flag design_enabled; DRAFT stubs); 1280 passed. Reviewer started.
+- e2e dev-01 run #4 (runs/e2e/20261209-163933.json): partially_done (high), MISS; DCR passage cited+verified; judge ignores v1.1 rule; S2 13/13 429; 3 lit rounds; script $0.02217, actual $0.0095. Analysis appended to docs/proposals/2026-12-09-e2e-dev01-dev03.md. Starting run #5 (last): dev-03, all 4 sources.
+- Review A2.3 307dee1: FIX FIRST. designer_config.py:34 tool advertised as parent name vs parser expects <Name>LLM -> every real config call fails (fake test hides it); nodes.py:836 design budget fails open if designer_llm None. Sent back to stream-a. Run #5 (dev-03, all 4 sources) running.
+- stream-a fix 2cdd23e (tool title = subclass name, test via convert_to_openai_tool; design budget raises if designer_llm None); 1285 passed. Re-review started.
+- Re-review 2cdd23e: MERGE (1285 passed; nit deps.py:111 docstring). Merge HELD: main lint red (contracts.py ruff format, Chris-owned).
