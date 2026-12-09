@@ -67,3 +67,23 @@
 - Review stream-a (7faaa13, 4188408): MERGE. 1136 passed, 3 skipped, 17 xfailed; no conflicts
   with stream-c. Minors: wiring.py:84-103 sqlite leak if GraphDeps ctor fails; usage script
   prints ConfigError text as is; e2e main does not catch RuntimeError/sqlite errors (pre-existing).
+- MERGED stream-a: 77a461f. Main tests: 1136 passed, 3 skipped, 17 xfailed.
+- Review stream-c fix: ESCALATE. runner.py:145-152 logs exc with exc_info=True and run.py now
+  calls configure_logging("INFO") -> real seed failure prints str(exc)+traceback to stderr
+  (contradicts spec 2b / CLAUDE.md). Low: cli.py:36 does not say where details are. Re-merge
+  simulation: conflict-free after reverting 9c2eb03. stream-c merge parked pending Chris.
+- OpenRouter key usage before e2e: usage 15.128915734, limit 20, remaining 4.871084266.
+- Started e2e dev-01 and dev-03 (budget 0.10 each, --sources local_kb,arxiv,semantic_scholar:
+  OpenAlex excluded because the key may not be in .env yet). Paid runs this session: 2 of 5.
+- Fast-forwarded stream-a to 77a461f; delegated queue 6 bake-off script
+  (specs/2026-12-09-stream-a-bakeoff-script.md), not to be run.
+- Chris decided stream-c run errors: friendly stderr line, traceback to runs/<id>/run.log via
+  file handler in experiments package. Delegated (specs/2026-12-09-stream-c-run-log.md).
+  Running: stream-a (bake-off script), stream-c (run.log), e2e dev-01/dev-03.
+- e2e dev-01 (runs/e2e/20261209-140021.json): partially_done (high), expected already_done ->
+  MISS. Cited 2508.21146 (1 verified, 1 failed: LaTeX $ dropped), 2509.18014 (2 verified).
+  sources ok local_kb, arxiv; failed semantic_scholar (3x 429). Cost $0.01725 (script).
+- e2e dev-03 (runs/e2e/20261209-140143.json): partially_done (medium), verdict PASS, but cited
+  2505.16004 only (2 verified); expected 2412.09565 not cited. S2 1x 429. Cost $0.00856.
+- Key usage after: 15.147309802 (delta $0.01839 actual). Paid runs: 2 of 5.
+- Analysis written to docs/proposals/2026-12-09-e2e-dev01-dev03.md; ESCALATED to Chris.
