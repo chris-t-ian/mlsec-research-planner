@@ -12,10 +12,17 @@ from mlsec_planner.agent.planner.prompt_check import (
     SYSTEM_PROMPTS,
     validate_prompts,
 )
-from mlsec_planner.agent.planner.prompt_files import PromptFiles
+from mlsec_planner.agent.planner.prompt_files import PROMPTS_DIR, PromptFiles
 from mlsec_planner.config import ConfigError
 
 SECRET = "SECRET-PROMPT-BODY"
+
+
+def test_every_shipped_prompt_file_is_validated() -> None:
+    """File names only: a new prompt file must be added to SYSTEM_PROMPTS or
+    PROMPT_PLACEHOLDERS, so it cannot skip validation."""
+    stems = {p.stem for p in PROMPTS_DIR.glob("*.md")}
+    assert stems == set(SYSTEM_PROMPTS) | PROMPT_PLACEHOLDERS.keys()
 
 
 @pytest.mark.parametrize("name", sorted(PROMPT_PLACEHOLDERS))

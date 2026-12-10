@@ -3,8 +3,9 @@
 One structured call (OverclaimOut) on CriticDeps.llm. Assessment, design and config derive
 from retrieved text or LLM output and are spotlighted; only the labels of the prompt files are
 instructions. Every item must quote the design verbatim, else the code drops it. A failed or
-budget-skipped check never fails the run: the node adds a marker finding and Gate 2 and the
-report show the matching warning (`critic_warnings`).
+budget-skipped check never fails the run: the node sets CriticReport.overclaim_status
+(contracts 1.0.3, D40) and Gate 2 and the report show the matching warning
+(`critic_warnings`).
 """
 
 from __future__ import annotations
@@ -30,6 +31,7 @@ from mlsec_planner.contracts import (
     LLMCall,
     NoveltyAssessment,
     OverclaimOut,
+    OverclaimStatus,
     PlannerState,
     RunStatus,
     normalize_for_quote_match,
@@ -42,8 +44,6 @@ logger = logging.getLogger(__name__)
 
 FAILED_WARNING = "overclaiming check failed"
 SKIPPED_WARNING = "overclaiming check skipped (budget)"
-# Marker findings carry the warning text as message; critic_warnings reads them back.
-_MARKERS = (FAILED_WARNING, SKIPPED_WARNING)
 
 # One call, one parse retry with feedback (llm.py): the worst case the budget check reserves.
 MAX_ATTEMPTS = 2
@@ -62,29 +62,20 @@ class OverclaimResult:
     findings: list[CriticFinding] = field(default_factory=list)
     calls: list[LLMCall] = field(default_factory=list)
 
+    @property
+    def status(self) -> OverclaimStatus:
+        return {"ok": "ok", "failed": "failed", "skipped": "skipped_budget"}[self.outcome]  # type: ignore[return-value]
+
+
+_STATUS_WARNINGS = {"failed": FAILED_WARNING, "skipped_budget": SKIPPED_WARNING}
+
 
 def critic_warnings(report: CriticReport | None) -> list[str]:
-    """Warnings for Gate 2 and ResearchReport.warnings: the O3 marker findings of the report."""
+    """Warnings for Gate 2 and ResearchReport.warnings, derived from overclaim_status."""
     if report is None:
         return []
-    return [f.message for f in report.findings if is_marker(f)]
-
-
-def is_marker(f: CriticFinding) -> bool:
-    return (
-        f.check == CheckName.OVERCLAIMING and f.origin == "llm" and f.message in _MARKERS
-    )  # real O3 findings start with "O3:"
-
-
-def _marker(message: str) -> CriticFinding:
-    return CriticFinding(
-        check=CheckName.OVERCLAIMING,
-        origin="llm",
-        severity="warning",
-        target="design",
-        message=message,
-        ref=None,
-    )
+    warning = _STATUS_WARNINGS.get(report.overclaim_status)
+    return [warning] if warning else []
 
 
 # ---------------------------------------------------------------------------- prompt
@@ -236,11 +227,3 @@ def run_overclaim_check(
         len(findings),
     )
     return OverclaimResult("ok", findings, calls)
-
-
-def marker_for(result: OverclaimResult) -> CriticFinding | None:
-    if result.outcome == "failed":
-        return _marker(FAILED_WARNING)
-    if result.outcome == "skipped":
-        return _marker(SKIPPED_WARNING)
-    return None

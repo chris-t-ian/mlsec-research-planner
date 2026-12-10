@@ -80,6 +80,7 @@ from mlsec_planner.contracts import (
     MergedLiterature,
     NoveltyAssessment,
     NoveltyOut,
+    OverclaimStatus,
     PaperRef,
     Passage,
     PlannerState,
@@ -726,8 +727,9 @@ def critic_node(
     overclaim.py, D36) and store CriticReport(revision=state revisions, findings).
 
     O3 findings are warnings and never route. If O3 fails or is skipped for budget the run
-    goes on: the report carries a marker finding (overclaim.critic_warnings) and its LLMCalls
-    are returned in "llm_calls".
+    goes on: the report carries overclaim_status ("ok", "failed", "skipped_budget", or
+    "disabled" without an assessment; overclaim.critic_warnings derives the warnings) and the
+    LLMCalls are returned in "llm_calls". Each pass builds its own report and status.
 
     `coefficients` are the ones the designer used (cpu_hours_limit_local for C2).
     When the report needs a redesign and revisions are left, the node increments `revisions`
@@ -752,14 +754,13 @@ def critic_node(
     findings += critic_checks.check_template_runnable(design)
     findings += critic_checks.check_overclaiming(design)
     calls: list[LLMCall] = []
+    o3_status: OverclaimStatus = "disabled"
     if assessment is not None:
         o3 = overclaim.run_overclaim_check(state, deps, assessment, design)
         findings += o3.findings
         calls = o3.calls
-        marker = overclaim.marker_for(o3)
-        if marker is not None:
-            findings.append(marker)
-    report = CriticReport(revision=revisions, findings=findings)
+        o3_status = o3.status
+    report = CriticReport(revision=revisions, findings=findings, overclaim_status=o3_status)
     update: StateUpdate = {"critic": report}
     if calls:
         update["llm_calls"] = calls

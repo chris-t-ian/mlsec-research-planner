@@ -257,6 +257,7 @@ session prompts, not here.
 - Nits: N5 boundary test is parametrized (24575, False), (24576, True) with no override; O1 phrases match `\s+` between words ("first\nto", double spaces); the flag-off test compares the full node and edge sets of the flag-off graph (explicit constants) instead of only the absence of four nodes.
 
 ### D36: O3 in the critic node, failure and budget policy (spec 2026-12-10)
+- Note: the marker-finding carrier is superseded by contracts 1.0.3 (see D40).
 - Date: 2026-12-10
 - Code: `agent/planner/overclaim.py` (prompt assembly, findings, the guarded call); `critic_node` calls it after the deterministic checks. Prompts `critic_overclaim.md` / `critic_overclaim_user.md` through `CriticDeps.prompts` (new field, default shipped prompts; tests inject fixtures). `OVERCLAIM_LLM_IMPLEMENTED` and its pending warning are deleted.
 - Inputs: idea (plain, like the other prompts), assessment (verdict label, open_gaps, overlap and difference per closest paper; no quotes), design (rationale, expected_outcome, falsified_if, threats_to_validity) and config (all fields of the validated config as `key: value`, which holds model, data, sizes, seeds, metrics; "none" without a config) each inside a spotlight block.
@@ -285,3 +286,12 @@ session prompts, not here.
 - Test: tests/planner/test_prompt_check.py renders every shipped template (PromptFiles() defaults), loads every system prompt, and checks the error cases on fixture files. It asserts no wording.
 - O3: the claim minimum is 20 characters AFTER `normalize_for_quote_match` (replaces the "non-empty after normalisation" rule). The upper bound 300 stays on the raw stripped claim: Chris's rule names only the minimum, and the bound limits what the model may return, not what is matched.
 - Runtime catch removed from overclaim.py: a prompt error now raises. Tokenizer failure is not a prompt error and keeps the "overclaiming check failed" marker. Test `test_prompt_build_error_is_a_failed_marker_not_a_raise` became `test_prompt_build_error_raises_not_a_marker`. Marker carrier unchanged.
+
+### D40: O3 on CriticReport.overclaim_status (contracts 1.0.3, 2026-12-10)
+- Date: 2026-12-10
+- The marker finding and `overclaim.is_marker`/`marker_for` are deleted. `critic_node` sets `CriticReport.overclaim_status`: "ok" (O3 ran, findings possibly empty), "failed" (parse or HTTP failure after the retry, tokenizer failure), "skipped_budget", "disabled" (no assessment, so O3 not run). `OverclaimResult.status` maps the internal outcome.
+- `overclaim.critic_warnings(report)` derives the warnings from the status: "failed" gives "overclaiming check failed", "skipped_budget" gives "overclaiming check skipped (budget)". Used for the Gate 2 step_started `warnings` and ResearchReport.warnings.
+- Question: where does the status show in the Markdown report? Options: Warnings section only / a critic status line / both. Choice: Warnings section only (via report.warnings), once. Reason: it is a run-quality caveat, not a finding; a second line would duplicate it and the Critic findings list stays findings only.
+- Revision loop: each critic pass builds a new CriticReport with its own status.
+- Tests changed because the contract removes the marker: `test_budget_too_low_skips_with_warning_and_no_request` (asserts status "skipped_budget", no marker finding), `test_o3_marker_is_a_warning_only_not_a_critic_finding` renamed `test_o3_status_is_a_warning_only_not_a_critic_finding`. New status tests for all four values (incl. "ok" with zero findings) and per-pass status.
+- D39 review fix: `test_every_shipped_prompt_file_is_validated` (file stems of PROMPTS_DIR equal SYSTEM_PROMPTS plus PROMPT_PLACEHOLDERS keys; names only).
