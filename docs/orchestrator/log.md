@@ -295,3 +295,9 @@
 - Review 3176efb (D47 bake-off order): MERGE (1508). Lows: no exact-boundary test; stop_reason 'done' on mid-block exception; bare assert under -O. Spend can exceed cap via tokenizer undercount (last block) or unrecorded failed attempts (list price != invoice) -> verify with openrouter_usage before/after.
 - MERGED D47: f5948db.
 - Replay of remaining 7 runs appended to the ranking proposal. judge_max_papers by Chris's rule = 30 in both modes (worst ranks 152 score / 56 rerank, run 173851). Awaiting Chris: ranking mode + confirm 30.
+
+## 2026-12-10 Chris decisions: ranking, judge_max_papers, prices
+- Ranking: score for the bake-off, default unchanged; rerank revisit by offline replay on bake-off runs (all 5 ideas) afterwards.
+- judge_max_papers = 30 confirmed (Chris sets it in settings.yaml).
+- models.prices: committed by Chris.
+- judge_retry.md: Chris commits it. Answered his question: retry sends [system, original user + "\n\n" + judge_retry({problems})]; the previous answer is NOT included as an assistant message. Only the rejection reasons, which quote failed quotes verbatim or pydantic error locs/msgs, spotlighted as kind="rejected_answer" (messages.py:55, nodes.py:601).
