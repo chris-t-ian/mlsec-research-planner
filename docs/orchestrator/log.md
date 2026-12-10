@@ -205,3 +205,4 @@
   Flags for Chris: N1 unreachable (schema caps n_target_nonmembers at 1000 and requires >=1000 for tpr@1e-2);
   critic redesigns share the revision counter with Gate 2 revise. Two reviewers started.
 - Review acf659f: MERGE (1322 passed). Nits: recorder no 429 header log; manifest lacks auth flag.
+- MERGED OpenAlex: ed57e21.
