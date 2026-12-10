@@ -10,7 +10,6 @@ blocker + target assessment -> never routes, shown as blocker at Gate 2. Warning
 | B2 | baseline | MIA: fewer than 2 baselines | warning | design | config.baselines | proposal |
 | B3 | baseline | SAE: `random_suffix` missing (`no_suffix` alone does not control for optimisation) | blocker | design | config.baselines | proposal |
 | S1 | seeds | len(seeds) < 5 (schema already enforces >= 3) | warning | design | config.seeds | Ward et al. use 5 |
-| N1 | sample_size | MIA: `tpr_at_fpr_1e-2` in metrics and n_target_nonmembers < 1000 (schema allows 1000; 10 events -> very wide CI) | warning | design | config | proposal; schema rule is >= 10 events |
 | N2 | sample_size | MIA: n_target_members != n_target_nonmembers | warning | design | config | paper: balanced |
 | N3 | sample_size | MIA: n_synthetic != n_members | warning | design | config | paper: abs(S) = abs(T) |
 | N4 | sample_size | SAE: n_prompts < 100 | warning | design | config.n_prompts | proposal |
