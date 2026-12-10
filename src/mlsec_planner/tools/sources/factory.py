@@ -8,12 +8,12 @@ instances, so limits hold across workers. No module-level globals.
 from __future__ import annotations
 
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 
 import httpx
 
-from mlsec_planner.config import HttpSourceConfig, Settings
+from mlsec_planner.config import ConfigError, HttpSourceConfig, Settings
 from mlsec_planner.contracts import Source
 from mlsec_planner.retrieval.strategies import RetrievalDeps
 from mlsec_planner.tools.sources._http import HttpFetcher, HttpRuntime
@@ -30,6 +30,28 @@ from mlsec_planner.tools.sources.clients import (
 from mlsec_planner.tools.sources.rate_limit import RateLimiter
 
 HTTP_SOURCES = (Source.ARXIV, Source.SEMANTIC_SCHOLAR, Source.OPENALEX)
+
+
+class SourceDisabledError(ConfigError):
+    """A source that is switched off (``sources.<name>.enabled: false``) was requested."""
+
+    def __init__(self, source: Source) -> None:
+        self.source = source
+        super().__init__(
+            f"Source '{source.value}' is disabled in config/settings.yaml "
+            f"(sources.{source.value}.enabled: false). Enable it there or leave it out."
+        )
+
+
+def is_enabled(settings: Settings, source: Source) -> bool:
+    if source is Source.LOCAL_KB:
+        return settings.sources.local_kb.enabled
+    return source_config(settings, source).enabled
+
+
+def enabled_sources(settings: Settings) -> list[Source]:
+    """Every enabled source, in ``Source`` order."""
+    return [s for s in Source if is_enabled(settings, s)]
 
 
 def source_config(settings: Settings, source: Source) -> HttpSourceConfig:
@@ -86,6 +108,7 @@ def build_infra(
             sleep=rt.sleep,
         )
         for src in HTTP_SOURCES
+        if is_enabled(settings, src)
     }
     cache = ResponseCache(
         settings.paths.resolve().cache_dir / settings.sources.cache_file, now=rt.now
@@ -106,6 +129,8 @@ def _secret(settings: Settings, name: str) -> str | None:
 
 
 def http_deps(infra: SourceInfra, source: Source) -> HttpSourceDeps:
+    if source not in infra.limiters:
+        raise SourceDisabledError(source)
     api_key = {
         Source.SEMANTIC_SCHOLAR: _secret(infra.settings, "semantic_scholar_api_key"),
         Source.OPENALEX: _secret(infra.settings, "openalex_api_key"),
@@ -114,24 +139,41 @@ def http_deps(infra: SourceInfra, source: Source) -> HttpSourceDeps:
 
 
 def build_source_clients(
-    infra: SourceInfra, retrieval: RetrievalDeps | None
+    infra: SourceInfra,
+    retrieval: RetrievalDeps | None,
+    sources: Iterable[Source] | None = None,
 ) -> dict[Source, SourceClient]:
-    """One client per source, all sharing ``infra``. ``retrieval`` None leaves the local KB
-    answering with a ToolError (e.g. no index in a test)."""
+    """One client per enabled source, all sharing ``infra``; disabled sources are not built.
+    ``sources`` None: every enabled source. Naming a disabled source raises
+    ``SourceDisabledError``. ``retrieval`` None leaves the local KB answering with a
+    ToolError (e.g. no index in a test)."""
     settings = infra.settings
-    return {
-        Source.LOCAL_KB: LocalKBClient(LocalKBDeps(settings=settings, retrieval=retrieval)),
-        Source.ARXIV: ArxivClient(http_deps(infra, Source.ARXIV)),
-        Source.SEMANTIC_SCHOLAR: SemanticScholarClient(http_deps(infra, Source.SEMANTIC_SCHOLAR)),
-        Source.OPENALEX: OpenAlexClient(http_deps(infra, Source.OPENALEX)),
+    if sources is not None:
+        wanted = set(sources)
+        for s in Source:
+            if s in wanted and not is_enabled(settings, s):
+                raise SourceDisabledError(s)
+    else:
+        wanted = set(enabled_sources(settings))
+    builders: dict[Source, Callable[[], SourceClient]] = {
+        Source.LOCAL_KB: lambda: LocalKBClient(LocalKBDeps(settings=settings, retrieval=retrieval)),
+        Source.ARXIV: lambda: ArxivClient(http_deps(infra, Source.ARXIV)),
+        Source.SEMANTIC_SCHOLAR: lambda: SemanticScholarClient(
+            http_deps(infra, Source.SEMANTIC_SCHOLAR)
+        ),
+        Source.OPENALEX: lambda: OpenAlexClient(http_deps(infra, Source.OPENALEX)),
     }
+    return {s: build() for s, build in builders.items() if s in wanted}
 
 
 __all__ = [
     "HTTP_SOURCES",
+    "SourceDisabledError",
     "SourceInfra",
     "build_infra",
     "build_source_clients",
+    "enabled_sources",
     "http_deps",
+    "is_enabled",
     "source_config",
 ]

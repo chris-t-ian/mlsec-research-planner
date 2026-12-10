@@ -274,6 +274,8 @@ class PlannerConfig(BaseModel):
 class LocalKBSourceConfig(BaseModel):
     """Local knowledge base as a literature source (tools.sources.LocalKBClient)."""
 
+    # False: the factory does not build this source.
+    enabled: bool = True
     # Strategy from config/strategies.yaml. Must have no LLM stages (query_translation none,
     # use_filters false); LocalKBClient refuses others, so the source never makes a paid call.
     strategy: str = Field(default="hybrid", pattern=r"^[a-z0-9_]+$")
@@ -285,6 +287,8 @@ class LocalKBSourceConfig(BaseModel):
 class HttpSourceConfig(BaseModel):
     """One external literature API (tools.sources._http.HttpFetcher)."""
 
+    # False: the factory builds no client, limiter or cache traffic for this source.
+    enabled: bool = True
     base_url: str
     # Shared per-source limiter: at most one request start every min_interval_s, at most
     # max_concurrent requests in flight (across all literature workers).
