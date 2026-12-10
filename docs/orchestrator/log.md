@@ -292,3 +292,4 @@
 - Chris: bake-off option 1 with conditions (repeat-major, idea blocks, block cap check). Delegated stream-a bakeoff-order + stream-b redaction follow-ups.
 - Review e8f6bd1 (redaction follow-ups): MERGE (1508). Low: ';' separated second param unmasked (_http.py:53).
 - MERGED redaction follow-ups: 0c56640.
+- Review 3176efb (D47 bake-off order): MERGE (1508). Lows: no exact-boundary test; stop_reason 'done' on mid-block exception; bare assert under -O. Spend can exceed cap via tokenizer undercount (last block) or unrecorded failed attempts (list price != invoice) -> verify with openrouter_usage before/after.
