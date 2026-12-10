@@ -238,3 +238,4 @@
 - stream-b returned bd1e88c (source enabled flag, S2 disabled); pytest red only from main. Reviewer started.
   Stream-a follow-ups from stream-b: wiring.select_sources silently drops disabled; scripts "all four" help;
   record_source_fixtures KeyError for S2.
+- Chris 2026-12-10: reverses 'wait for e2e evidence' on paper ranking: setting judge_paper_ranking (default score) + offline replay script. Spec specs/2026-12-10-stream-a-judge-paper-ranking.md, queued after the overclaim_status migration (same worktree).
