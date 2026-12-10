@@ -251,3 +251,24 @@
 - Review 03b1442 (D41): MERGE (1456 passed). Lows: provider compare case-sensitive; bake-off google/ worker candidates fail with ConfigError (no pre-check); record script main() exit untested.
 - MERGED D41: bf76be5.
 - Chris: 'disabled' does not cover missing assessment. Analysis: no real route reaches critic without assessment -> critic raises (spec 2026-12-10-stream-a-critic-needs-assessment.md), queued after the ranking task.
+
+## State at handover (2026-12-10, context near full; Chris: continue here)
+- Main cba9d18 (last code merge bf76be5, D41): 1456 passed, 3 skipped, 6 deselected, 1 xfailed. Clean.
+- Running: stream-a judge paper ranking + replay (spec 2026-12-10-stream-a-judge-paper-ranking.md,
+  incl. addendum: case-insensitive provider check, bake-off critic-provider pre-check, record main() exit test).
+  On return: review, merge, send Chris the replay table (docs/proposals/2026-12-10-judge-paper-ranking-replay.md).
+- Queued for stream-a next: spec 2026-12-10-stream-a-critic-needs-assessment.md (critic raises without assessment).
+- Paid e2e runs: 5/5 used this session; no further paid calls without a new cap from Chris.
+- S2 disabled in settings.yaml (Chris); script defaults local_kb,arxiv,openalex.
+- Waiting on Chris:
+  1. designer.md / designer_user.md final, then design_enabled: true.
+  2. DRAFT stubs judge_retry.md (restate quote rule), judge_user.md, worker_user.md.
+  3. New paid-run cap for e2e after prompt changes.
+  4. judge_max_papers (placeholder 25), informed by the replay.
+  5. Bake-off go, candidates, total cap, prices (no google/ worker: critic provider).
+  6. Run record_source_fixtures.py; run the local_kb integration test.
+  7. compute_estimate coefficients; SAE example config; MIA core.
+  8. Ground truth dev-03 (2505.16004 expected vs neighbor), dev-05 topic.
+- Reviewer lows not yet tasked: deps.py:111 docstring; arXiv "no terms left" test; stream-b
+  "expired valid cache entry stays" test; parse failure + 429 test; nested gate error dedupe;
+  report shows unrevised design after mid-revision stop (generic warning only).
