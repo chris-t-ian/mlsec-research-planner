@@ -208,3 +208,4 @@
 - MERGED OpenAlex: ed57e21.
 - Review fcf5e98: MERGE (1383 passed). Nits: N5 param table misleading (test_critic_checks.py:217), O1 single-space match, flag-off test checks absence only, Q2 msg vs label.
 - MERGED A2.4: ce74a26.
+- Chris: keep shared counter; drop N1; added critic_overclaim.md v1.0 (f06040a). Delegated O3 + N1 drop + nits (specs/2026-12-10-stream-a-O3-overclaim.md). Table still lists N1 -> Chris to update to v1.1.
