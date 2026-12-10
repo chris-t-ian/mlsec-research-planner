@@ -229,3 +229,5 @@
   NOTE: O3 had already been merged (0beea9b) before this decision arrived -> asked Chris: revert or fix forward.
 - Delegated: stream-a prompt validation + claim length (specs/2026-12-10-stream-a-prompt-validation.md);
   stream-b source enabled flag (specs/2026-12-10-stream-b-source-enabled.md).
+- Drafted docs/proposals/2026-12-10-contracts-1.0.3-overclaim-status.md for Chris.
+  Waiting on Chris (main): contracts 1.0.3; models.critic line in settings.yaml (model IDs are Chris-owned).
