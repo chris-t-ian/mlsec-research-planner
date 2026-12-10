@@ -287,3 +287,4 @@
 - Review b0ae9df+dbea693: MERGE (1494). Confirmed: test_openalex alone -> httpx INFO line contains key (2 failures). Bake-off params conflict: 40 runs x 0.15 = 6.00 worst case > 1.50 cap (dry-run exits 2) -> Chris.
 - MERGED D45/D46: adeecde.
 - Delegated stream-b OpenAlex key log redaction (specs/2026-12-10-stream-b-openalex-key-log.md).
+- Review 4d80855 (key redaction): MERGE (1501). Follow-ups (stream-b, low): add httpcore.proxy/socks; restore logger levels in test_log_redaction.py:46; header regex word boundary; Authorization Bearer; legacy clients (tools/semantic_scholar.py:119, ingest/arxiv_fetch.py:169) unfiltered until an HttpFetcher exists.
