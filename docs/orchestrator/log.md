@@ -289,3 +289,4 @@
 - Delegated stream-b OpenAlex key log redaction (specs/2026-12-10-stream-b-openalex-key-log.md).
 - Review 4d80855 (key redaction): MERGE (1501). Follow-ups (stream-b, low): add httpcore.proxy/socks; restore logger levels in test_log_redaction.py:46; header regex word boundary; Authorization Bearer; legacy clients (tools/semantic_scholar.py:119, ingest/arxiv_fetch.py:169) unfiltered until an HttpFetcher exists.
 - MERGED key redaction: 00c6369.
+- Chris: bake-off option 1 with conditions (repeat-major, idea blocks, block cap check). Delegated stream-a bakeoff-order + stream-b redaction follow-ups.
