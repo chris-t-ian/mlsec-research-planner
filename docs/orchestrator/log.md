@@ -200,3 +200,7 @@
   Delegated A2.4 deterministic critic + real critic node (specs/2026-12-10-stream-a-A2-4-critic.md).
   O3 (LLM overclaim) waits for a Chris prompt; N5 unknown-release interim = warning (asked Chris).
 - Chris decision OpenAlex key optional + 6 budget headers; delegated to stream-b (specs/2026-12-10-stream-b-openalex-key-headers.md); settings.yaml comment + .env.example per Chris.
+- Chris: N5 unknown release = warning (matches interim). O3: Chris added critic_overclaim_user.md v1.0 (2ecd6d2); no system prompt file yet.
+- stream-b returned acf659f (OpenAlex key optional, headers; 1322 passed). stream-a returned fcf5e98 (A2.4, D34; 1383 passed, 1 xfailed).
+  Flags for Chris: N1 unreachable (schema caps n_target_nonmembers at 1000 and requires >=1000 for tpr@1e-2);
+  critic redesigns share the revision counter with Gate 2 revise. Two reviewers started.
