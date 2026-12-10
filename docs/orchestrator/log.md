@@ -301,3 +301,9 @@
 - judge_max_papers = 30 confirmed (Chris sets it in settings.yaml).
 - models.prices: committed by Chris.
 - judge_retry.md: Chris commits it. Answered his question: retry sends [system, original user + "\n\n" + judge_retry({problems})]; the previous answer is NOT included as an assistant message. Only the rejection reasons, which quote failed quotes verbatim or pydantic error locs/msgs, spotlighted as kind="rejected_answer" (messages.py:55, nodes.py:601).
+
+## 2026-12-10 Pre-bake-off check
+- judge_retry v1.0 on main (8705bdb). Main tests: 1515 passed, 3 skipped, 6 deselected, 1 xfailed.
+- judge_max_papers still 25 on main (settings.yaml:154, no uncommitted diff): asked Chris to commit 30. Paid run held until then.
+- OpenRouter usage before: 15.3539 of 20 (remaining 4.6461).
+- Dry run OK: 40 planned runs, 10 blocks, per-block worst case $0.60, 2 of 10 blocks guaranteed at worst case; actual count depends on measured spend.
