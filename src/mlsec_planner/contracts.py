@@ -7,8 +7,7 @@ v1.0.1: Gate1Request.error (rejected resume value); ResearchPlan comment fixed (
         Gate 1 round, not per pivot).
 v1.0.2: quote matching ignores `$` math delimiters; Gate2Request.error (rejected resume value);
         Gate1Request.error docstring names "refine after a verdict with pivots_left == 0".
-v1.0.3: CriticReport.overclaim_status Literal["ok","failed",
-        "skipped_budget","disabled"], default "disabled". Pseudo-finding for failed/skipped is removed
+v1.0.3: CriticReport.overclaim_status (O3 ran / failed / skipped / disabled)
 Do not add `from __future__ import annotations`: the checkpoint coverage test resolves
 PlannerState with get_type_hints().
 
