@@ -246,3 +246,5 @@
   assessment exists; no direct test for skipped-on-BUDGET_EXHAUSTED inside guarded call.
   Held: main has Chris's staged, uncommitted contracts.py fix (ruff clean). Merge both A and B after Chris commits.
 - Chris: 3118ccb (line length), 69bcc43 (models.critic). Main still red: ruff format wants a blank line after the CriticReport docstring (contracts.py:780, Chris). pytest: 15 failures fixed by stream-a 9d857fc. Merges held.
+- Chris: 47c508d (contracts whitespace). Main lint green.
+- MERGED stream-a D39/D40 and stream-b source enabled flag. Main 5ff0799: 1445 passed, 3 skipped, 6 deselected, 1 xfailed.
