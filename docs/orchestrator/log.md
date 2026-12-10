@@ -277,3 +277,6 @@
   Bake-off GO after ranking decision + judge_retry.md: 4 candidates (v4.1-flash control, v4-flash, gpt-5.4-nano low reasoning, glm-5.2),
   2 repeats, sources local_kb,arxiv,openalex, 0.15/run, cap $1.50; Chris adds prices. Primary metrics: schema validity, tool-call errors,
   expected retrieved (literature), cost. Script gaps -> spec 2026-12-10-stream-a-bakeoff-prep.md (queued after critic-needs-assessment).
+- stream-a returned 3fc5c0f (D42 ranking setting), 0ed3ace (D43 lows), 9b529da (D44 replay script), 10fd92e (partial table:
+  3 of 10 runs/e2e files; rerank ~470-520 s CPU per run vs 0-58 s score). Reviewer started.
+  Orchestrator running the replay of the other 7 runs offline in background (output scratchpad replay-rest.md).
