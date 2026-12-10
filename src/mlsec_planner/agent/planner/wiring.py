@@ -83,8 +83,9 @@ def select_sources(
 
 
 def provider(model_id: str) -> str:
-    """Provider prefix of an OpenRouter model ID (text before the first "/")."""
-    return model_id.split("/", 1)[0]
+    """Provider prefix of an OpenRouter model ID (text before the first "/"), lower case.
+    An ID without "/" is its own provider."""
+    return model_id.split("/", 1)[0].lower()
 
 
 def check_critic_provider(settings: Settings, worker_model: str | None = None) -> None:

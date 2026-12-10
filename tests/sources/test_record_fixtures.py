@@ -153,3 +153,22 @@ def test_default_sources_skip_a_disabled_source_with_a_notice(
     assert set(chosen) == {Source.ARXIV, Source.OPENALEX}
     out = capsys.readouterr().out.strip().splitlines()
     assert len(out) == 1 and "semantic_scholar" in out[0]
+
+
+def test_main_exits_2_for_a_named_disabled_source_and_creates_no_out_dir(
+    script: ModuleType,
+    make_infra: Any,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    infra, rec = _s2_disabled(make_infra)
+    monkeypatch.setattr(script, "get_settings", lambda: infra.settings)
+    monkeypatch.setattr(script, "build_infra", lambda settings: infra)
+    out = tmp_path / "never"
+    code = script.main(["--sources", "semantic_scholar", "--out", str(out)])
+    assert code == 2
+    err = capsys.readouterr().err
+    assert "semantic_scholar" in err and "Traceback" not in err
+    assert not out.exists()  # --out is created only after the source check
+    assert rec.requests == []

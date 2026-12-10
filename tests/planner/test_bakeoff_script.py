@@ -299,6 +299,20 @@ def test_failing_run_is_recorded_and_loop_continues(tmp_path: Path) -> None:
     assert "1 failed" in md and "sk-secret" not in md
 
 
+def test_worker_candidate_with_critic_provider_is_skipped_once_without_a_run(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    runner = lambda w, s, run_id, gate: _state()  # noqa: E731
+    clash = SETTINGS.models.critic.split("/", 1)[0].upper() + "/some-worker"  # case-insensitive
+    items = [item(), item(id="dev-02")]
+    recs, log = _bakeoff(tmp_path, runner, [clash, OTHER], items)
+    assert log == [OTHER, OTHER]  # the clashing candidate never reached the wiring
+    assert [r.outcome for r in recs] == ["skipped", "skipped", "ok", "ok"]
+    assert recs[0].error == "skipped: same provider as critic"
+    out = capsys.readouterr().out
+    assert out.count("same provider as critic") == 1  # reported once, not per idea
+
+
 def test_cumulative_cost_stops_the_run(tmp_path: Path) -> None:
     # each run really costs 0.09 of its 0.1 budget; max_total 0.25 -> second run ok (0.09+0.1
     # <= 0.25), third would exceed (0.18+0.1 > 0.25)

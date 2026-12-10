@@ -310,3 +310,8 @@ session prompts, not here.
 - "rerank": papers are ordered by the max PassageScorer relevance over ALL their passages (queries: idea + sub-questions, as D25), ties by current order, then cut to judge_max_papers. Choice (question: score every passage, or only the top papers?): every passage of every paper with a passage, in ONE scorer call, because the ranking needs all of them. The same scores choose the passages of papers with more than the cap (D25 rule unchanged: papers within the cap keep source-score order), so nothing is scored twice.
 - Failure / no scorer in "rerank": falls back to "score" ordering; a failed scorer is not called a second time (`passage_scorer_failed` in step_finished). Cost: scoring all passages instead of those of the papers kept; local cross-encoder only, no LLM.
 - Tests: tests/planner/test_judge_paper_ranking.py; tests/test_planner_settings.py EXPECTED_KEYS gains the key.
+
+### D43: D41 review lows (2026-12-10)
+- `wiring.provider` lower-cases the prefix (an ID with no "/" is its own provider); tests for case and no-slash.
+- `run_bakeoff.run_bakeoff`: a worker candidate whose provider equals the provider of models.critic is skipped before any wiring or paid call: one printed/logged line, and per-idea records with outcome "skipped" and error "skipped: same provider as critic" (not counted as runs in the summary). Choice (one record per idea vs one per model): per idea, so the record list keeps its (model x idea) shape.
+- `record_source_fixtures.record`: `out.mkdir` only after the source check; new test for `main()` exit code 2, friendly stderr, no --out directory (tests/sources/test_record_fixtures.py).
