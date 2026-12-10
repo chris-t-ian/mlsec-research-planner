@@ -32,13 +32,17 @@ class Spy:
         self.infra_calls = 0
         self.client_calls = 0
         self.clients: dict[Source, pf.FakeSource] = {}
+        self.sources_arg: object = "unset"
 
     def infra_factory(self, settings: Settings) -> SpyInfra:
         self.infra_calls += 1
         return self.infra
 
-    def clients_factory(self, infra: object, retrieval: object) -> dict[Source, pf.FakeSource]:
+    def clients_factory(
+        self, infra: object, retrieval: object, sources: object = None
+    ) -> dict[Source, pf.FakeSource]:
         assert infra is self.infra
+        self.sources_arg = sources
         self.client_calls += 1
         self.clients = {s: pf.FakeSource(s, lambda r: None) for s in ALL_SOURCES}
         return self.clients
@@ -86,7 +90,7 @@ def test_sources_option_restricts_clients(tmp_path: Path) -> None:
 def test_infra_closed_when_clients_fail(tmp_path: Path) -> None:
     spy = Spy()
 
-    def boom(infra: object, retrieval: object) -> dict[Source, pf.FakeSource]:
+    def boom(infra: object, retrieval: object, sources: object) -> dict[Source, pf.FakeSource]:
         raise RuntimeError("x")
 
     with pytest.raises(RuntimeError):
@@ -99,3 +103,104 @@ def test_infra_closed_when_clients_fail(tmp_path: Path) -> None:
             clients_factory=boom,  # type: ignore[arg-type]
         )
     assert spy.infra.closed == 1
+
+
+def test_sources_are_passed_through_to_the_clients_factory(tmp_path: Path) -> None:
+    spy = Spy()
+    _build(tmp_path, spy, sources=[Source.LOCAL_KB]).close()
+    assert spy.sources_arg == [Source.LOCAL_KB]
+    spy2 = Spy()
+    _build(tmp_path, spy2).close()
+    assert spy2.sources_arg is None
+
+
+def test_requested_disabled_source_raises_friendly_error_and_closes(tmp_path: Path) -> None:
+    from mlsec_planner.tools.sources.factory import SourceDisabledError, build_source_clients
+
+    spy = Spy()
+    assert not SETTINGS.sources.semantic_scholar.enabled
+
+    def real_factory(infra: object, retrieval: object, sources: object) -> dict:  # type: ignore[type-arg]
+        return build_source_clients(SpyInfraWithSettings(), retrieval, sources)  # type: ignore[arg-type]
+
+    with pytest.raises(SourceDisabledError, match="semantic_scholar"):
+        build_graph_deps(
+            SETTINGS,
+            NullSink(),
+            tmp_path / "d.sqlite",
+            None,
+            sources=[Source.LOCAL_KB, Source.SEMANTIC_SCHOLAR],
+            infra_factory=spy.infra_factory,  # type: ignore[arg-type]
+            clients_factory=real_factory,  # type: ignore[arg-type]
+        )
+    assert spy.infra.closed == 1
+
+
+class SpyInfraWithSettings:
+    settings = SETTINGS
+
+
+def test_select_sources_never_returns_a_smaller_list() -> None:
+    from mlsec_planner.agent.planner.wiring import select_sources
+    from mlsec_planner.config import ConfigError
+
+    clients = {Source.LOCAL_KB: pf.FakeSource(Source.LOCAL_KB, lambda r: None)}
+    with pytest.raises(ConfigError, match="arxiv"):
+        select_sources(clients, [Source.LOCAL_KB, Source.ARXIV])  # type: ignore[arg-type]
+
+
+def _models(**over: str):  # type: ignore[no-untyped-def]
+    return SETTINGS.model_copy(update={"models": SETTINGS.models.model_copy(update=over)})
+
+
+def test_critic_provider_must_differ_from_main(tmp_path: Path) -> None:
+    from mlsec_planner.config import ConfigError
+
+    spy = Spy()
+    same = _models(critic=SETTINGS.models.main)
+    with pytest.raises(ConfigError, match=r"models\.critic"):
+        build_graph_deps(
+            same,
+            NullSink(),
+            tmp_path / "e.sqlite",
+            None,
+            infra_factory=spy.infra_factory,  # type: ignore[arg-type]
+            clients_factory=spy.clients_factory,  # type: ignore[arg-type]
+        )
+    assert spy.infra_calls == 0  # fails before any client is built
+
+
+def test_critic_provider_must_differ_from_worker_override(tmp_path: Path) -> None:
+    from mlsec_planner.config import ConfigError
+
+    spy = Spy()
+    worker = "google/some-other-model"
+    with pytest.raises(ConfigError, match="worker"):
+        build_graph_deps(
+            SETTINGS,
+            NullSink(),
+            tmp_path / "f.sqlite",
+            None,
+            worker_model=worker,
+            infra_factory=spy.infra_factory,  # type: ignore[arg-type]
+            clients_factory=spy.clients_factory,  # type: ignore[arg-type]
+        )
+
+
+def test_o3_uses_the_critic_model_not_the_judge_model(tmp_path: Path) -> None:
+    critic = "google/test-critic-20260101"
+    models = SETTINGS.models
+    prices = {**models.prices, critic: models.prices[models.judge]}
+    settings = _models(critic=critic, prices=prices)  # type: ignore[arg-type]
+    spy = Spy()
+    wiring = build_graph_deps(
+        settings,
+        NullSink(),
+        tmp_path / "g.sqlite",
+        None,
+        infra_factory=spy.infra_factory,  # type: ignore[arg-type]
+        clients_factory=spy.clients_factory,  # type: ignore[arg-type]
+    )
+    assert wiring.deps.critic.llm.model == critic
+    assert wiring.deps.judge.llm.model == models.judge
+    wiring.close()

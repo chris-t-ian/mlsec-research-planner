@@ -27,7 +27,7 @@ from mlsec_planner.models import TokenUsage
 
 logger = logging.getLogger(__name__)
 
-Role = Literal["main", "judge"]
+Role = Literal["main", "judge", "critic"]
 
 
 class LLMConfigError(RuntimeError):

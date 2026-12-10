@@ -123,3 +123,33 @@ def test_failures_are_counted_and_manifest_merges(
     assert script.record(bad_infra, items, ["dev-03"], [Source.SEMANTIC_SCHOLAR], out) == 1
     manifest = json.loads((out / "manifest.json").read_text())
     assert [e["file"] for e in manifest] == ["arxiv_search.xml"]  # kept, not overwritten
+
+
+def _s2_disabled(make_infra: Any) -> Any:
+    from http_fakes import BASE_SETTINGS
+
+    s2 = BASE_SETTINGS.sources.semantic_scholar.model_copy(update={"enabled": False})
+    sources = BASE_SETTINGS.sources.model_copy(update={"semantic_scholar": s2})
+    return make_infra(_respond, sources=sources)
+
+
+def test_naming_a_disabled_source_raises_the_friendly_error(
+    script: ModuleType, items: dict[str, Any], make_infra: Any, tmp_path: Path
+) -> None:
+    from mlsec_planner.tools.sources.factory import SourceDisabledError
+
+    infra, rec = _s2_disabled(make_infra)
+    with pytest.raises(SourceDisabledError, match="semantic_scholar"):
+        script.record(infra, items, ["dev-01"], [Source.ARXIV, Source.SEMANTIC_SCHOLAR], tmp_path)
+    assert rec.requests == []
+
+
+def test_default_sources_skip_a_disabled_source_with_a_notice(
+    script: ModuleType, make_infra: Any, capsys: pytest.CaptureFixture[str]
+) -> None:
+    infra, _ = _s2_disabled(make_infra)
+    chosen = script.default_sources(infra.settings)
+    assert Source.SEMANTIC_SCHOLAR not in chosen
+    assert set(chosen) == {Source.ARXIV, Source.OPENALEX}
+    out = capsys.readouterr().out.strip().splitlines()
+    assert len(out) == 1 and "semantic_scholar" in out[0]
