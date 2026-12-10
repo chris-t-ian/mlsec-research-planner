@@ -6,11 +6,12 @@ Response: {"meta": {...}, "results": [work, ...]}. Work fields used: id
 publication_year, authorships[].author.display_name, abstract_inverted_index
 (word -> positions; OpenAlex ships no plaintext abstracts), primary_location, locations.
 
-Access: the project rule is that every request carries OPENALEX_API_KEY (query parameter
-`api_key`, stripped from the cache key and never stored). Without it, search() fails
-immediately as a ToolError and sends nothing. Docs read on 2026-12-09 differ from the task
-brief on key requirement and header names (docs/decisions/stream-B.md); budget headers
-from both are logged if present.
+Access (Chris, verified 2026-12-10): OPENALEX_API_KEY is optional. If set it is sent as the
+`api_key` query parameter (stripped from the cache key, never stored or logged); if not, requests
+go without it and one warning is logged at client construction. Budgets: with key $1/day (10k
+credits), without $0.10/day (1k); search 10 credits, singleton 0, list 1; 30 req/s; resets
+00:00 UTC. Budget headers (BUDGET_HEADERS) are logged per live response; a 429 also logs the
+two *-Required headers. Header values only, never the URL.
 
 arXiv mapping: arXiv's DataCite DOI (10.48550/arxiv.<id>), `ids.arxiv` if present, and
 arxiv.org abs/pdf URLs in the locations. Exact shapes are confirmed by recorded fixtures.
@@ -21,31 +22,33 @@ from __future__ import annotations
 import json
 import logging
 import re
+from collections.abc import Mapping
 from typing import Any, ClassVar
 
 from mlsec_planner.contracts import SearchRequest, Source
 from mlsec_planner.tools.sources._common import (
     HttpRequest,
     HttpSourceClient,
+    HttpSourceDeps,
     ParseError,
-    PrecheckError,
     Record,
 )
-from mlsec_planner.tools.sources._http import ErrorKind, Fetched
+from mlsec_planner.tools.sources._http import Fetched
 from mlsec_planner.tools.sources.ids import arxiv_paper_id, doi_paper_id
 
 logger = logging.getLogger(__name__)
 
-MISSING_KEY = "OPENALEX_API_KEY not set"
-# Named in the task brief / documented on help.openalex.org (2026-12-09). Logged if present.
+# Confirmed present on real responses, 2026-12-10 (Chris).
 BUDGET_HEADERS = (
     "X-RateLimit-Cost-USD",
     "X-RateLimit-Remaining-USD",
-    "X-RateLimit-Limit",
-    "X-RateLimit-Remaining",
+    "X-RateLimit-Limit-USD",
     "X-RateLimit-Credits-Used",
+    "X-RateLimit-Remaining",
     "X-RateLimit-Reset",
 )
+# Additionally logged on a 429.
+RATE_LIMITED_HEADERS = ("X-RateLimit-Credits-Required", "X-RateLimit-Cost-Required-USD")
 _OPENALEX_ID = re.compile(r"(?:^|/)(W\d+)$")
 _ARXIV_DOI = re.compile(r"^10\.48550/arxiv\.(.+)$", re.IGNORECASE)
 _ARXIV_URL = re.compile(r"arxiv\.org/(?:abs|pdf)/([^?#\s]+?)(?:\.pdf)?$", re.IGNORECASE)
@@ -132,24 +135,29 @@ def parse_works(body: str) -> list[Record]:
     return records
 
 
+def _present(headers: Mapping[str, str], names: tuple[str, ...]) -> dict[str, str]:
+    lower = {k.lower(): v for k, v in headers.items()}
+    return {h: lower[h.lower()] for h in names if h.lower() in lower}
+
+
 class OpenAlexClient(HttpSourceClient):
-    """OpenAlex works search. Requires OPENALEX_API_KEY (sent as api_key); without it every
-    search returns ToolError(http, "OPENALEX_API_KEY not set") and makes no request."""
+    """OpenAlex works search. OPENALEX_API_KEY is optional (sent as api_key if set); without
+    it one warning is logged at construction and requests go unauthenticated."""
 
     name: ClassVar[Source] = Source.OPENALEX
 
-    def precheck(self, req: SearchRequest) -> tuple[ErrorKind, str] | None:
-        return None if self.deps.api_key else ("http", MISSING_KEY)
+    def __init__(self, deps: HttpSourceDeps) -> None:
+        super().__init__(deps)
+        if not deps.api_key:
+            logger.warning(
+                "OPENALEX_API_KEY not set: OpenAlex requests are unauthenticated "
+                "(budget $0.10/day instead of $1/day)"
+            )
 
     def request(self, req: SearchRequest) -> HttpRequest:
-        api_key = self.deps.api_key
-        if not api_key:  # normally caught by precheck; no assert (stripped under -O)
-            raise PrecheckError("http", MISSING_KEY)
-        params: dict[str, str | int] = {
-            "search": req.query,
-            "per_page": req.max_results,
-            "api_key": api_key,
-        }
+        params: dict[str, str | int] = {"search": req.query, "per_page": req.max_results}
+        if self.deps.api_key:
+            params["api_key"] = self.deps.api_key
         if req.year_from is not None:
             params["filter"] = f"from_publication_date:{req.year_from}-01-01"
         base = self.deps.settings.sources.openalex.base_url.rstrip("/")
@@ -159,12 +167,24 @@ class OpenAlexClient(HttpSourceClient):
         return parse_works(body)
 
     def on_response(self, fetched: Fetched) -> None:
-        lower = {k.lower(): v for k, v in fetched.headers.items()}
-        found = {h: lower[h.lower()] for h in BUDGET_HEADERS if h.lower() in lower}
+        found = _present(fetched.headers, BUDGET_HEADERS)
         if found:
             logger.info("openalex budget: %s", ", ".join(f"{k}={v}" for k, v in found.items()))
         else:
             logger.info("openalex budget: no rate-limit headers in response")
 
+    def on_rate_limited(self, headers: Mapping[str, str]) -> None:
+        found = _present(headers, BUDGET_HEADERS + RATE_LIMITED_HEADERS)
+        logger.warning(
+            "openalex 429: %s",
+            ", ".join(f"{k}={v}" for k, v in found.items()) or "no rate-limit headers",
+        )
 
-__all__ = ["MISSING_KEY", "OpenAlexClient", "parse_works", "reconstruct_abstract"]
+
+__all__ = [
+    "BUDGET_HEADERS",
+    "RATE_LIMITED_HEADERS",
+    "OpenAlexClient",
+    "parse_works",
+    "reconstruct_abstract",
+]

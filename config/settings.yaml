@@ -173,7 +173,7 @@ sources:
     backoff_base_s: 2
     backoff_max_s: 30
     max_retry_after_s: 60
-  openalex:               # API key required (OPENALEX_API_KEY)
+  openalex:               # API key optional (OPENALEX_API_KEY): with key $1/day (10k credits), without $0.10/day; search 10 credits; resets 00:00 UTC
     base_url: https://api.openalex.org
     min_interval_s: 0.2
     max_concurrent: 3

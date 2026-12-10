@@ -20,7 +20,7 @@ from mlsec_planner.contracts import SearchRequest, Source
 from mlsec_planner.tools.sources import openalex
 from mlsec_planner.tools.sources.factory import http_deps
 from mlsec_planner.tools.sources.openalex import (
-    MISSING_KEY,
+    BUDGET_HEADERS,
     OpenAlexClient,
     parse_works,
     reconstruct_abstract,
@@ -76,40 +76,39 @@ def client_for(make_infra: Any, respond: Any, key: str | None = KEY, **kw: Any) 
 # --------------------------------------------------------------------------- key
 
 
-def test_missing_key_fails_without_request(make_infra: Any) -> None:
+def test_missing_key_still_searches_without_api_key_param(make_infra: Any) -> None:
+    """Chris, 2026-12-10: key optional (replaces the old missing-key ToolError tests)."""
     c, rec = client_for(make_infra, lambda r: json_response(page(work())), key=None)
     resp = c.search(req())
-    assert resp.error is not None
-    assert (resp.error.kind, resp.error.retryable, resp.error.message) == (
-        "http",
-        False,
-        MISSING_KEY,
-    )
-    assert resp.error.source is Source.OPENALEX
-    assert rec.requests == []
+    assert resp.error is None and len(resp.papers) == 1
+    (r,) = rec.requests
+    assert "api_key" not in r.url.params
 
 
 def test_empty_key_counts_as_missing(make_infra: Any) -> None:
-    infra, rec = make_infra(lambda r: json_response(page()), openalex_api_key=SecretStr(""))
+    infra, rec = make_infra(lambda r: json_response(page(work())), openalex_api_key=SecretStr(""))
     resp = OpenAlexClient(http_deps(infra, Source.OPENALEX)).search(req())
-    assert resp.error is not None and resp.error.message == MISSING_KEY
-    assert rec.requests == []
+    assert resp.error is None
+    assert "api_key" not in rec.requests[0].url.params
 
 
-def test_missing_key_without_precheck_is_the_same_tool_error(
-    make_infra: Any, monkeypatch: pytest.MonkeyPatch
+def test_missing_key_warns_once_per_client_not_per_request(
+    make_infra: Any, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """request() has its own explicit check (no assert, which `python -O` strips)."""
-    c, rec = client_for(make_infra, lambda r: json_response(page(work())), key=None)
-    monkeypatch.setattr(OpenAlexClient, "precheck", lambda self, req: None)
-    resp = c.search(req())
-    assert resp.error is not None
-    assert (resp.error.kind, resp.error.retryable, resp.error.message) == (
-        "http",
-        False,
-        MISSING_KEY,
-    )
-    assert rec.requests == []
+    with caplog.at_level(logging.WARNING, logger=openalex.__name__):
+        c, _ = client_for(make_infra, lambda r: json_response(page(work())), key=None)
+        c.search(req(query="one"))
+        c.search(req(query="two"))
+    warnings = [m for m in caplog.messages if "OPENALEX_API_KEY not set" in m]
+    assert len(warnings) == 1
+
+
+def test_key_set_logs_no_missing_key_warning(
+    make_infra: Any, caplog: pytest.LogCaptureFixture
+) -> None:
+    with caplog.at_level(logging.WARNING, logger=openalex.__name__):
+        client_for(make_infra, lambda r: json_response(page()))
+    assert "OPENALEX_API_KEY not set" not in caplog.text
 
 
 def test_request_carries_key_and_params(make_infra: Any, tmp_path: Any) -> None:
@@ -244,3 +243,48 @@ def test_recorded_fixture_parses(make_infra: Any, path: Path | None) -> None:
     assert resp.error is None and resp.papers
     ids = {p.paper_id for p in resp.papers}
     assert all(p.paper_id in ids for p in resp.passages)
+
+
+# --------------------------------------------------------------------------- budget headers
+
+
+def test_budget_headers_are_exactly_the_confirmed_six() -> None:
+    assert BUDGET_HEADERS == (
+        "X-RateLimit-Cost-USD",
+        "X-RateLimit-Remaining-USD",
+        "X-RateLimit-Limit-USD",
+        "X-RateLimit-Credits-Used",
+        "X-RateLimit-Remaining",
+        "X-RateLimit-Reset",
+    )
+
+
+def test_429_logs_required_headers_and_never_the_key(
+    make_infra: Any, caplog: pytest.LogCaptureFixture
+) -> None:
+    headers = {
+        "X-RateLimit-Credits-Required": "10",
+        "X-RateLimit-Cost-Required-USD": "0.01",
+        "X-RateLimit-Remaining-USD": "0.00",
+    }
+    c, rec = client_for(make_infra, lambda r: httpx.Response(429, headers=headers))
+    with caplog.at_level(logging.INFO):
+        resp = c.search(req())
+    assert resp.error is not None and resp.error.kind == "rate_limited"
+    assert "X-RateLimit-Credits-Required=10" in caplog.text
+    assert "X-RateLimit-Cost-Required-USD=0.01" in caplog.text
+    assert "X-RateLimit-Remaining-USD=0.00" in caplog.text
+    assert KEY not in caplog.text and KEY not in resp.error.message
+    assert len(rec.requests) > 1  # retried, each 429 logged
+
+
+def test_key_never_in_logs_or_cache_on_success(
+    make_infra: Any, caplog: pytest.LogCaptureFixture
+) -> None:
+    c, _ = client_for(
+        make_infra, lambda r: json_response(page(work()), **{"X-RateLimit-Cost-USD": "0.01"})
+    )
+    with caplog.at_level(logging.DEBUG):
+        c.search(req())
+    assert KEY not in caplog.text
+    assert KEY.encode() not in c.fetcher.cache.path.read_bytes()

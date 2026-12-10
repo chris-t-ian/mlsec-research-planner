@@ -361,7 +361,7 @@ class Settings(BaseSettings):
     # Secrets (from environment / .env only).
     openrouter_api_key: SecretStr | None = None
     semantic_scholar_api_key: SecretStr | None = None
-    # Required by the OpenAlex source (sent as the api_key query parameter, never cached).
+    # Optional for the OpenAlex source (sent as the api_key query parameter, never cached).
     openalex_api_key: SecretStr | None = None
     # Single demo login of the web UI (chat history needs authentication).
     demo_username: str | None = None
