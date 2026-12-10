@@ -15,15 +15,25 @@ models:
   # USD per 1M input / output tokens, for the planner's budget guard. Startup check: every
   # model ID configured above has an entry here.
   prices:
-    deepseek/deepseek-v4.1-flash-20260910:  # list price as of 2026-12-09
+    deepseek/deepseek-v4.1-flash-20260910:
       usd_per_1m_in: 0.12
       usd_per_1m_out: 0.48
+    deepseek/deepseek-v4-flash-20260423:
+      usd_per_1m_in: 0.09
+      usd_per_1m_out: 0.18
+    z-ai/glm-5.2-20260616:  # list price as of 2026-12-09
+      usd_per_1m_in: 0.007
+      usd_per_1m_out: 5.8
+    openai/gpt-5.4-nano-20260317:
+      usd_per_1m_in: 0.2
+      usd_per_1m_out: 1.25
     google/gemini-3.1-flash-lite-20260507:  # list price as of 2026-12-07
       usd_per_1m_in: 0.275
       usd_per_1m_out: 1.65
     openai/gpt-oss-120b:  # list price as of 2026-12-07
       usd_per_1m_in: 0.03
       usd_per_1m_out: 0.17
+    
 
 llm:
   base_url: https://openrouter.ai/api/v1
