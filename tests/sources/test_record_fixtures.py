@@ -100,14 +100,17 @@ def test_query_is_the_idea_only(script: ModuleType, items: dict[str, Any]) -> No
     assert item.why not in q and str(item.expected_verdict) not in q
 
 
-def test_openalex_without_key_is_skipped(
+def test_openalex_without_key_records_unauthenticated(
     script: ModuleType, items: dict[str, Any], make_infra: Any, tmp_path: Path
 ) -> None:
+    """Chris, 2026-12-10: the key is optional, so recording no longer skips OpenAlex
+    (replaces test_openalex_without_key_is_skipped)."""
     infra, rec = make_infra(_respond)
     out = tmp_path / "fixtures"
     assert script.record(infra, items, ["dev-01"], [Source.OPENALEX], out) == 0
-    assert rec.requests == []
-    assert json.loads((out / "manifest.json").read_text()) == []
+    assert len(rec.requests) == 1 and "api_key" not in rec.requests[0].url.params
+    assert (out / "openalex_search.json").exists()
+    assert "api_key" not in (out / "manifest.json").read_text()
 
 
 def test_failures_are_counted_and_manifest_merges(

@@ -105,7 +105,7 @@ def build(records: list[Record], source: Source) -> tuple[list[PaperRef], list[P
 class HttpSourceDeps:
     """What an HTTP source client needs. `fetcher` wraps the shared per-source RateLimiter,
     the ResponseCache and demo mode (built by tools.sources.factory). `api_key`:
-    SEMANTIC_SCHOLAR_API_KEY (optional) or OPENALEX_API_KEY (required by OpenAlex).
+    SEMANTIC_SCHOLAR_API_KEY or OPENALEX_API_KEY (both optional).
     """
 
     settings: Settings
@@ -118,16 +118,6 @@ class HttpRequest:
     url: str
     params: Mapping[str, str | int]
     headers: Mapping[str, str]
-
-
-class PrecheckError(Exception):
-    """Raised by `request` when a precondition `precheck` should have caught does not hold;
-    `search` turns it into the same ToolError as a failed precheck."""
-
-    def __init__(self, kind: ErrorKind, message: str) -> None:
-        super().__init__(message)
-        self.kind = kind
-        self.message = message
 
 
 class HttpSourceClient(ABC):
@@ -153,6 +143,10 @@ class HttpSourceClient(ABC):
     @abstractmethod
     def parse(self, body: str, req: SearchRequest) -> list[Record]:
         """Records in the source's ranking order. Raise ParseError on an unexpected shape."""
+
+    def on_rate_limited(self, headers: Mapping[str, str]) -> None:
+        """Hook for each 429 response (headers only). Default: nothing."""
+        return None
 
     def on_response(self, fetched: Fetched) -> None:
         """Hook for live responses (e.g. logging budget headers). Default: nothing."""
@@ -180,6 +174,7 @@ class HttpSourceClient(ABC):
                 r.params,
                 query=req.query,
                 headers=r.headers,
+                on_rate_limited=self.on_rate_limited,
                 validate=lambda body: self.parse(body, req),  # only parseable bodies are cached
             )
             if not isinstance(fetched, Fetched):
@@ -195,8 +190,6 @@ class HttpSourceClient(ABC):
                 passages=passages,
                 from_cache=fetched.from_cache,
             )
-        except PrecheckError as exc:
-            return self._fail(req, exc.kind, exc.message, retryable=False)
         except ParseError as exc:
             logger.warning("%s: unexpected response: %s", self.name.value, exc)
             return self._fail(
@@ -212,7 +205,6 @@ __all__ = [
     "HttpSourceClient",
     "HttpSourceDeps",
     "ParseError",
-    "PrecheckError",
     "Record",
     "build",
     "clean",

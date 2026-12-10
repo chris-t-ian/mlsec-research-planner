@@ -135,7 +135,13 @@ class HttpFetcher:
         cap = min(self.cfg.backoff_max_s, self.cfg.backoff_base_s * (2**n))
         return self.rt.rng.uniform(0, cap)
 
-    def _attempt(self, url: str, params: Params, headers: Mapping[str, str]) -> httpx.Response:
+    def _attempt(
+        self,
+        url: str,
+        params: Params,
+        headers: Mapping[str, str],
+        on_rate_limited: Callable[[Mapping[str, str]], None] | None = None,
+    ) -> httpx.Response:
         with self.limiter.slot():
             try:
                 resp = self.http.get(
@@ -146,6 +152,11 @@ class HttpFetcher:
             except httpx.TransportError as exc:
                 raise _Retryable("http", f"{self.source.value} connection failed") from exc
         status = resp.status_code
+        if status == 429 and on_rate_limited is not None:
+            try:
+                on_rate_limited(dict(resp.headers))
+            except Exception:
+                logger.exception("%s: on_rate_limited hook failed", self.source.value)
         if status == 429 or status >= 500:
             retry_after = parse_retry_after(resp.headers.get("Retry-After"), self.rt.now)
             if retry_after is not None:
@@ -186,11 +197,13 @@ class HttpFetcher:
         query: str | None = None,
         headers: Mapping[str, str] | None = None,
         validate: Callable[[str], object] | None = None,
+        on_rate_limited: Callable[[Mapping[str, str]], None] | None = None,
     ) -> Fetched | ToolError:
         """GET ``url`` with ``params``; never raises. ``query`` is the user query for the
         ToolError. Secrets belong in ``params`` (stripped from the cache key) or ``headers``
         (never cached), never in ``url``. ``validate(body)`` is called on live bodies and must
-        raise if the body is unusable; such a body is returned but not cached."""
+        raise if the body is unusable; such a body is returned but not cached.
+        ``on_rate_limited(headers)`` is called with the response headers of every 429."""
         if "?" in url:
             raise ValueError("pass query parameters via params, not in the url")
         key = ResponseCache.key(self.source, "GET", url, params)
@@ -214,7 +227,7 @@ class HttpFetcher:
             reraise=True,
         )
         try:
-            resp = retrying(self._attempt, url, params, headers or {})
+            resp = retrying(self._attempt, url, params, headers or {}, on_rate_limited)
         except _Retryable as exc:
             logger.warning("%s: giving up after retries: %s", self.source.value, exc.message)
             return self.error(exc.kind, exc.message, retryable=True, query=query)

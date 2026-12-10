@@ -5,7 +5,7 @@
 
 Network: one search per (idea, source) through the normal source stack (shared rate
 limiters: arXiv 1 request / 3 s, Semantic Scholar ~1 / s; retries; cache). Free APIs only,
-no LLM calls. OpenAlex needs OPENALEX_API_KEY in .env (skipped with a message otherwise).
+no LLM calls. OpenAlex uses OPENALEX_API_KEY from .env if set, else records unauthenticated.
 
 The query is the benchmark idea text only (benchmark.novelty.agent_input: never labels).
 Raw bodies go to tests/fixtures/sources/:
