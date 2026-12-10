@@ -7,6 +7,8 @@ v1.0.1: Gate1Request.error (rejected resume value); ResearchPlan comment fixed (
         Gate 1 round, not per pivot).
 v1.0.2: quote matching ignores `$` math delimiters; Gate2Request.error (rejected resume value);
         Gate1Request.error docstring names "refine after a verdict with pivots_left == 0".
+v1.0.3: CriticReport.overclaim_status Literal["ok","failed",
+        "skipped_budget","disabled"], default "disabled". Pseudo-finding for failed/skipped is removed
 Do not add `from __future__ import annotations`: the checkpoint coverage test resolves
 PlannerState with get_type_hints().
 
@@ -739,6 +741,9 @@ class CheckName(StrEnum):
     OVERCLAIMING = "overclaiming"  # the only LLM check
 
 
+OverclaimStatus = Literal["ok", "failed", "skipped_budget", "disabled"]
+
+
 class OverclaimItemOut(StrictModel):
     claim: str = Field(max_length=500)
     problem: str = Field(max_length=500)
@@ -763,8 +768,25 @@ class CriticFinding(StrictModel):
 
 
 class CriticReport(StrictModel):
+    """Result of one Critic pass.
+
+    `overclaim_status` says whether the LLM overclaiming check (O3) ran:
+    - "ok": it ran; its findings (origin "llm") are in `findings`, possibly none.
+    - "failed": the LLM call or its output validation failed; no LLM findings.
+    - "skipped_budget": skipped because the remaining budget could not cover it.
+    - "disabled": not run by configuration (also the default for reports built without it).
+    An evaluation of overclaim recall must count only reports with "ok": an empty finding list
+    means "nothing found" only then.
+    """
     revision: int
     findings: list[CriticFinding]
+    overclaim_status: OverclaimStatus = "disabled"
+
+    @model_validator(mode="after")
+    def _llm_findings_need_ok(self) -> "CriticReport":
+        if self.overclaim_status != "ok" and any(f.origin == "llm" for f in self.findings):
+            raise ValueError("findings with origin 'llm' require overclaim_status 'ok'")
+        return self
 
     @property
     def blocked(self) -> bool:
