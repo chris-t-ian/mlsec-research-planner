@@ -14,7 +14,17 @@ from pydantic import SecretStr
 from mlsec_planner.config import Settings
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "sources"
-BASE_SETTINGS = Settings(_env_file=None, openrouter_api_key=SecretStr("test-key"))  # type: ignore[call-arg]
+DEFAULT_SETTINGS = Settings(_env_file=None, openrouter_api_key=SecretStr("test-key"))  # type: ignore[call-arg]
+
+
+def all_enabled(settings: Settings) -> Settings:
+    """Settings with every source on (shipped settings.yaml disables Semantic Scholar)."""
+    sc = settings.sources
+    s2 = sc.semantic_scholar.model_copy(update={"enabled": True})
+    return settings.model_copy(update={"sources": sc.model_copy(update={"semantic_scholar": s2})})
+
+
+BASE_SETTINGS = all_enabled(DEFAULT_SETTINGS)
 
 
 class Recorder:

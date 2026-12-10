@@ -10,6 +10,7 @@ from pathlib import Path
 
 import httpx
 import pytest
+from http_fakes import all_enabled
 from pydantic import SecretStr
 
 from mlsec_planner.config import Settings
@@ -17,7 +18,7 @@ from mlsec_planner.contracts import Source
 from mlsec_planner.tools.sources.base import SourceClient
 from mlsec_planner.tools.sources.factory import SourceInfra, build_infra, build_source_clients
 
-SETTINGS = Settings(_env_file=None, openrouter_api_key=SecretStr("test-key"))  # type: ignore[call-arg]
+SETTINGS = all_enabled(Settings(_env_file=None, openrouter_api_key=SecretStr("test-key")))  # type: ignore[call-arg]
 
 
 def _no_network(request: httpx.Request) -> httpx.Response:
