@@ -23,7 +23,14 @@ from mlsec_planner.tools.sources.factory import http_deps
 from mlsec_planner.tools.sources.openalex import OpenAlexClient
 
 KEY = "oa-secret-key-987"
-LOGGERS = ("httpx", "httpcore", "httpcore.http11", "httpcore.connection")
+LOGGERS = (
+    "httpx",
+    "httpcore",
+    "httpcore.http11",
+    "httpcore.connection",
+    "httpcore.proxy",
+    "httpcore.socks",
+)
 
 
 def _assert_clean(caplog: pytest.LogCaptureFixture) -> None:
@@ -35,7 +42,7 @@ def _assert_clean(caplog: pytest.LogCaptureFixture) -> None:
 
 
 def test_key_absent_from_every_record_at_debug(
-    make_infra: Any, caplog: pytest.LogCaptureFixture
+    make_infra: Any, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     infra, rec = make_infra(
         lambda r: json_response({"results": [], "meta": {"count": 0}}),
@@ -43,7 +50,7 @@ def test_key_absent_from_every_record_at_debug(
     )
     client = OpenAlexClient(http_deps(infra, Source.OPENALEX))
     for name in LOGGERS:
-        logging.getLogger(name).setLevel(logging.DEBUG)
+        monkeypatch.setattr(logging.getLogger(name), "level", logging.DEBUG)
     caplog.set_level(logging.DEBUG)
     from mlsec_planner.contracts import SearchRequest
 
@@ -77,6 +84,11 @@ def test_install_is_idempotent() -> None:
         f"GET https://a/b?key={KEY}",
         f"headers [(b'x-api-key', b'{KEY}')]",
         f"{{'x-api-key': '{KEY}'}}",
+        f"Authorization: Bearer {KEY}",
+        f"headers [(b'authorization', b'Bearer {KEY}')]",
+        f"GET https://a/b?api%5Fkey={KEY}&z=1",
+        f"api_key={KEY}&z=1",
+        f"x%2Dapi%2Dkey={KEY}",
     ],
 )
 def test_redact_masks_secret(text: str) -> None:
@@ -85,3 +97,12 @@ def test_redact_masks_secret(text: str) -> None:
 
 def test_redact_keeps_other_params() -> None:
     assert redact("GET https://a/b?q=x&api_key=k&z=1") == "GET https://a/b?q=x&api_key=***&z=1"
+
+
+def test_redact_bearer_keeps_scheme() -> None:
+    assert redact("Authorization: Bearer abc123") == "Authorization: Bearer ***"
+
+
+def test_redact_does_not_mask_names_that_merely_end_in_key() -> None:
+    assert redact("monkey: banana") == "monkey: banana"
+    assert redact("monkey=banana&donkey: x") == "monkey=banana&donkey: x"

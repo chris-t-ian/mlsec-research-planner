@@ -45,17 +45,36 @@ ErrorKind = Literal["rate_limited", "timeout", "http", "parse", "not_found", "bu
 DEMO_MISS = "not cached in demo mode"
 
 
-_NAMES = "|".join(re.escape(n) for n in sorted(SECRET_PARAMS))
-_SECRET_QUERY = re.compile(rf"(?i)([?&;](?:{_NAMES})=)[^&\s\"'>]*")
-_SECRET_HEADER = re.compile(rf"(?i)((?:{_NAMES})['\"]?\s*[:,]\s*b?['\"]?)[^'\"\s,)\]}}]+")
+# "_" and "-" in a name also match their percent-encoded form (api%5Fkey, x%2Dapi%2Dkey).
+_NAMES = "|".join(
+    re.sub(r"\\?[_-]", "(?:[_-]|%5F|%2D)", re.escape(n)) for n in sorted(SECRET_PARAMS)
+)
+_BOUND = r"(?<![A-Za-z0-9])"  # "monkey: x" is not a "key" pair
+_SECRET_QUERY = re.compile(rf"(?i)({_BOUND}(?:{_NAMES})(?:=|%3D))[^&\s\"'>]*")
+_SECRET_HEADER = re.compile(
+    rf"(?i)({_BOUND}(?:{_NAMES})['\"]?\s*[:,]\s*(?:b(?=['\"]))?['\"]?)[^'\"\s,)\]}}]+"
+)
+_AUTH_HEADER = re.compile(
+    rf"(?i)({_BOUND}authorization['\"]?\s*[:=,]\s*(?:b(?=['\"]))?['\"]?(?:(?:bearer|basic|token)\s+)?)"
+    rf"[^'\"\s,)\]}}]+"
+)
 REDACTED = "***"
-_LOGGER_NAMES = ("httpx", "httpcore", "httpcore.http11", "httpcore.http2", "httpcore.connection")
+_LOGGER_NAMES = (
+    "httpx",
+    "httpcore",
+    "httpcore.http11",
+    "httpcore.http2",
+    "httpcore.connection",
+    "httpcore.proxy",
+    "httpcore.socks",
+)
 
 
 def redact(text: str) -> str:
     """Mask secret query params (and header-like name: value pairs) in a log text."""
     text = _SECRET_QUERY.sub(rf"\1{REDACTED}", text)
-    return _SECRET_HEADER.sub(rf"\1{REDACTED}", text)
+    text = _SECRET_HEADER.sub(rf"\1{REDACTED}", text)
+    return _AUTH_HEADER.sub(rf"\1{REDACTED}", text)
 
 
 class SecretRedactingFilter(logging.Filter):
