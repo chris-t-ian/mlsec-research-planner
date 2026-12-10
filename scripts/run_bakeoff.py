@@ -1,13 +1,14 @@
 """Worker model bake-off with REAL OpenRouter calls (costs money; run only with Chris's go).
 
     uv run python scripts/run_bakeoff.py --models <id>[,<id>...] --budget-per-run 0.10 \\
-        --max-total 2.00 [--ideas dev-01,dev-02] [--sources local_kb,arxiv] [--out DIR]
+        --max-total 2.00 [--ideas dev-01,dev-02] [--sources local_kb,arxiv,openalex|all] [--out DIR]
 
 Runs the planner graph on the dev ideas (benchmarks/novelty/dev.yaml, read-only) once per
 candidate worker model. The candidate replaces only the literature workers' model, in
 memory; planner, judge and critic keep the configured models, planner.use_fallback_model is
 forced off for every run (every LLMCall names the model that answered) and
 config/settings.yaml is never written. Every candidate needs a price in models.prices.
+Sources: default local_kb,arxiv,openalex (Semantic Scholar only when named; "all" = all four).
 Gate 1 is approved automatically. Writes one JSON per run, summary.json and summary.md to
 runs/bakeoff/<timestamp>/ (git-ignored). Not part of the test suite.
 """
@@ -465,7 +466,15 @@ def write_summary(out: Path, records: Sequence[RunRecord], spent: float, max_tot
 # --------------------------------------------------------------------------- CLI
 
 
-def main() -> int:
+DEFAULT_SOURCES = "local_kb,arxiv,openalex"  # no Semantic Scholar unless named (Chris, D38)
+
+
+def parse_sources(value: str) -> list[Source] | None:
+    """--sources: "all" -> None (all four sources), else the named subset."""
+    return None if value == "all" else [Source(n.strip()) for n in value.split(",")]
+
+
+def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--models", required=True, help="comma-separated candidate worker models")
     parser.add_argument("--ideas", default="all", help="comma-separated dev ids (default all)")
@@ -473,11 +482,16 @@ def main() -> int:
     parser.add_argument("--max-total", type=float, required=True, help="USD for the whole bake-off")
     parser.add_argument(
         "--sources",
-        default="all",
-        help="comma-separated subset of local_kb,arxiv,semantic_scholar,openalex (default all)",
+        default=DEFAULT_SOURCES,
+        help="comma-separated subset of local_kb,arxiv,semantic_scholar,openalex, or 'all' "
+        f"(default {DEFAULT_SOURCES}: Semantic Scholar only when named)",
     )
     parser.add_argument("--out", type=Path, default=None, help="default runs/bakeoff/<timestamp>/")
-    args = parser.parse_args()
+    return parser
+
+
+def main() -> int:
+    args = build_parser().parse_args()
 
     try:
         settings = get_settings()
@@ -493,7 +507,7 @@ def main() -> int:
         stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
         out = args.out or OUT_ROOT / stamp
         check_out_dir(out)
-        chosen = None if args.sources == "all" else [Source(n) for n in args.sources.split(",")]
+        chosen = parse_sources(args.sources)
     except (
         BakeoffSetupError,
         ConfigError,

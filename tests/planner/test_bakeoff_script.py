@@ -360,3 +360,14 @@ def test_summary_rows() -> None:
     assert row["schema_failures"] == 3 and row["tool_errors"] == 2
     assert row["mean_cost_usd"] == pytest.approx(0.3)
     assert Source.LOCAL_KB  # keep import used
+
+
+def test_default_sources_leave_out_semantic_scholar() -> None:
+    args = script.build_parser().parse_args(
+        ["--models", CANDIDATE, "--budget-per-run", "0.1", "--max-total", "1"]
+    )
+    assert args.sources == "local_kb,arxiv,openalex"
+    assert [s.value for s in script.parse_sources(args.sources)] == [
+        "local_kb", "arxiv", "openalex"]  # fmt: skip
+    assert script.parse_sources("all") is None  # all four
+    assert [s.value for s in script.parse_sources("semantic_scholar")] == ["semantic_scholar"]

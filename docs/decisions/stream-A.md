@@ -273,3 +273,7 @@ session prompts, not here.
 - Consequence: a paraphrased claim is silently discarded, never shown. If the real model often paraphrases, O3 shows nothing; the log line is the only trace. Chris may want to review the 20/300 limits (copied from the prompt) and whether a drop should surface as a warning.
 
 - D36 review fixes (same day): the markdown report lists the O3 marker only under "## Warnings" (`overclaim.is_marker`); a prompt-build or token-count error in O3 becomes the "overclaiming check failed" marker, so critic_node never raises from O3; the verbatim guard (D37) also drops a claim that is empty after `normalize_for_quote_match` (only hyphens, $ or soft hyphens). Shipped-template test added. The marker carrier is unchanged (flagged to Chris).
+
+### D38: Semantic Scholar out of the e2e and bake-off defaults (Chris, 2026-12-10)
+- Date: 2026-12-10
+- `--sources` defaults to `local_kb,arxiv,openalex` in scripts/run_planner_e2e.py and scripts/run_bakeoff.py; `semantic_scholar` stays selectable by name and `all` still means all four. Both scripts got `DEFAULT_SOURCES`, `parse_sources` and `build_parser` (so the default is testable); help text and docstrings updated. Production wiring (`build_graph_deps`) is unchanged.

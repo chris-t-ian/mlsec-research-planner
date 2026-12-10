@@ -1,10 +1,11 @@
 """End-to-end smoke run of the research planner with REAL OpenRouter calls (costs money).
 
     uv run python scripts/run_planner_e2e.py --idea-id dev-01 --budget 0.10 \\
-        [--auto-gate1 approve] [--sources local_kb,arxiv]
+        [--auto-gate1 approve] [--sources local_kb,arxiv,openalex|all]
 
 Planner -> Gate 1 -> literature workers (local KB, arXiv, Semantic Scholar, OpenAlex; built
-once, shared by all workers; --sources picks a subset) -> merge -> judge -> writer, with
+once, shared by all workers; --sources picks a subset, default local_kb,arxiv,openalex:
+Semantic Scholar is left out unless named, "all" means all four) -> merge -> judge -> writer, with
 the models from config/settings.yaml. The idea comes from benchmarks/novelty/dev.yaml via
 agent_input() (idea only, never notes or labels). Gate 1 is answered on the terminal, or
 automatically with --auto-gate1 approve (= continue at every Gate 1).
@@ -110,7 +111,7 @@ def _json(value: Any) -> Any:
 def build_wiring(
     settings: Any, checkpoint_path: Path, sources: list[Source] | None = None
 ) -> Wiring:
-    """All four sources (or `sources`), built once by the factory and shared by the workers."""
+    """`sources` (None: all four), built once by the factory and shared by the workers."""
     retrieval = RetrievalDeps.from_settings(settings)
     return build_graph_deps(settings, PrintSink(), checkpoint_path, retrieval, sources=sources)
 
@@ -195,17 +196,30 @@ def show_assessment(state: PlannerState) -> None:
         print(f"  gap: {g}")
 
 
-def main() -> int:
+DEFAULT_SOURCES = "local_kb,arxiv,openalex"  # no Semantic Scholar unless named (Chris, D38)
+
+
+def parse_sources(value: str) -> list[Source] | None:
+    """--sources: "all" -> None (all four sources), else the named subset."""
+    return None if value == "all" else [Source(n.strip()) for n in value.split(",")]
+
+
+def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--idea-id", required=True, help="benchmark item id, e.g. dev-01")
     parser.add_argument("--budget", type=float, required=True, help="run budget in USD")
     parser.add_argument("--auto-gate1", choices=["approve"], default=None)
     parser.add_argument(
         "--sources",
-        default="all",
-        help="comma-separated subset of local_kb,arxiv,semantic_scholar,openalex (default all)",
+        default=DEFAULT_SOURCES,
+        help="comma-separated subset of local_kb,arxiv,semantic_scholar,openalex, or 'all' "
+        f"(default {DEFAULT_SOURCES}: Semantic Scholar only when named)",
     )
-    args = parser.parse_args()
+    return parser
+
+
+def main() -> int:
+    args = build_parser().parse_args()
 
     try:
         settings = get_settings()
@@ -218,7 +232,7 @@ def main() -> int:
         stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
         OUT_DIR.mkdir(parents=True, exist_ok=True)
         run_id = f"e2e-{args.idea_id}-{stamp}"
-        chosen = None if args.sources == "all" else [Source(n) for n in args.sources.split(",")]
+        chosen = parse_sources(args.sources)
         state = initial_state(settings, run_id=run_id, idea=idea, budget_usd=args.budget)
         wiring = build_wiring(settings, OUT_DIR / f"{stamp}.checkpoints.sqlite", chosen)
     except (ConfigError, LLMConfigError, LocalKBConfigError, ValidationError, ValueError) as exc:

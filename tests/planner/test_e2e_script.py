@@ -92,3 +92,13 @@ def test_show_failures_prints(capsys: pytest.CaptureFixture[str]) -> None:
     assert capsys.readouterr().out == ""
     script.show_failures(["judge: LLM call failed"])
     assert "Failures" in capsys.readouterr().out
+
+
+def test_default_sources_leave_out_semantic_scholar() -> None:
+    args = script.build_parser().parse_args(["--idea-id", "dev-01", "--budget", "0.1"])
+    assert args.sources == "local_kb,arxiv,openalex"
+    assert [s.value for s in script.parse_sources(args.sources)] == [
+        "local_kb", "arxiv", "openalex"]  # fmt: skip
+    assert script.parse_sources("all") is None  # all four
+    assert [s.value for s in script.parse_sources("local_kb,semantic_scholar")] == [
+        "local_kb", "semantic_scholar"]  # fmt: skip
