@@ -272,3 +272,8 @@
 - Reviewer lows not yet tasked: deps.py:111 docstring; arXiv "no terms left" test; stream-b
   "expired valid cache entry stays" test; parse failure + 429 test; nested gate error dedupe;
   report shows unrevised design after mid-revision stop (generic warning only).
+- Chris decisions 2026-12-10:
+  judge_max_papers = clamp(ceil(1.5 x worst rank of any expected/neighbor id across replayed runs, chosen mode), 15, 30); I report, Chris confirms.
+  Bake-off GO after ranking decision + judge_retry.md: 4 candidates (v4.1-flash control, v4-flash, gpt-5.4-nano low reasoning, glm-5.2),
+  2 repeats, sources local_kb,arxiv,openalex, 0.15/run, cap $1.50; Chris adds prices. Primary metrics: schema validity, tool-call errors,
+  expected retrieved (literature), cost. Script gaps -> spec 2026-12-10-stream-a-bakeoff-prep.md (queued after critic-needs-assessment).
