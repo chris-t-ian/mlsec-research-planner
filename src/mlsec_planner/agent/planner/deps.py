@@ -80,8 +80,9 @@ class DesignerDeps:
 @dataclass
 class CriticDeps:
     settings: Settings
-    llm: LLMClientDeps  # overclaiming check only; a different model family than the workers
+    llm: LLMClientDeps  # overclaiming check (O3) only; a different model family than the workers
     sink: EventSink
+    prompts: PromptFiles = field(default_factory=PromptFiles)  # tests inject fixtures
 
 
 @dataclass
