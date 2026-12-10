@@ -242,3 +242,7 @@
 - Review bd1e88c (source enabled): MERGE verdict; held because main/worktree are red (contracts 1.0.3).
   Merge after main is green. Stream-a follow-up (high, before any e2e with explicit --sources):
   wiring.select_sources must pass sources to clients_factory so a disabled source errors.
+- Review 2ef9791+9d857fc (D39/D40): MERGE (pytest 1441 passed). Notes for Chris: "disabled" also used when no
+  assessment exists; no direct test for skipped-on-BUDGET_EXHAUSTED inside guarded call.
+  Held: main has Chris's staged, uncommitted contracts.py fix (ruff clean). Merge both A and B after Chris commits.
+- Chris: 3118ccb (line length), 69bcc43 (models.critic). Main still red: ruff format wants a blank line after the CriticReport docstring (contracts.py:780, Chris). pytest: 15 failures fixed by stream-a 9d857fc. Merges held.
