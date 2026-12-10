@@ -777,6 +777,7 @@ class CriticReport(StrictModel):
     An evaluation of overclaim recall must count only reports with "ok": an empty finding list
     means "nothing found" only then.
     """
+    
     revision: int
     findings: list[CriticFinding]
     overclaim_status: OverclaimStatus = "disabled"
