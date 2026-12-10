@@ -281,3 +281,4 @@
   3 of 10 runs/e2e files; rerank ~470-520 s CPU per run vs 0-58 s score). Reviewer started.
   Orchestrator running the replay of the other 7 runs offline in background (output scratchpad replay-rest.md).
 - Review ranking: FIX FIRST (missing test_judge_paper_ranking.py; ties by retrieval pos; silent fallback; replay guard/.env; main() untested). Sent back to stream-a. Perf: ~3.8 s/passage, 113-158 papers/run.
+- Re-review 8dcaf8f: MERGE (1477 passed). Nit: build_judge_context docstring still says ties by retrieval order.
