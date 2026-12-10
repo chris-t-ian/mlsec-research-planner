@@ -172,10 +172,26 @@ def test_clean_design_goes_straight_to_gate2(tmp_path: Path) -> None:
     saver.conn.close()
 
 
-def test_flag_off_graph_has_no_critic(tmp_path: Path) -> None:
+FLAG_OFF_NODES = {
+    "__start__", "__end__", "planner", "gate1", "budget_literature", "literature_worker",
+    "merge", "build_judge_context", "budget_judge", "judge", "writer",
+}  # fmt: skip
+FLAG_OFF_EDGES = {
+    ("__start__", "planner"), ("planner", "gate1"), ("planner", "writer"),
+    ("gate1", "planner"), ("gate1", "budget_literature"), ("gate1", "writer"),
+    ("budget_literature", "literature_worker"), ("budget_literature", "writer"),
+    ("literature_worker", "merge"), ("merge", "literature_worker"),
+    ("merge", "build_judge_context"), ("build_judge_context", "budget_judge"),
+    ("budget_judge", "judge"), ("budget_judge", "writer"),
+    ("judge", "gate1"), ("judge", "writer"), ("writer", "__end__"),
+}  # fmt: skip
+
+
+def test_flag_off_graph_is_exactly_the_pre_design_graph(tmp_path: Path) -> None:
     g, _, saver = make([], tmp_path, design_enabled=False)
-    names = set(g.get_graph().nodes)
-    assert not {"critic", "designer", "gate2", "budget_design"} & names
+    graph = g.get_graph()
+    assert set(graph.nodes) == FLAG_OFF_NODES
+    assert {(e.source, e.target) for e in graph.edges} == FLAG_OFF_EDGES
     saver.conn.close()
 
 

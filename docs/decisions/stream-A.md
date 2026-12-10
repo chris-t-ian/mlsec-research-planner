@@ -250,3 +250,8 @@ session prompts, not here.
 - Finding for Chris: N1 is unreachable for a validated config. The schema already rejects tpr_at_fpr_1e-2 with n_target_nonmembers < 1000 (MIN_EVENTS_AT_FPR / 0.01) and allows at most 1000, so the row can never fire. Implemented as written and tested with model_construct. Either the row's threshold should be above 1000 (needs a schema bound change) or the row is redundant.
 - Flags: `CRITIC_IMPLEMENTED` and the stand-in `critic_interim_node` are deleted. `nodes.OVERCLAIM_LLM_IMPLEMENTED = False` with `OVERCLAIM_LLM_PENDING_WARNING` = "overclaiming LLM check not implemented", shown in the Gate 2 step_started payload (`warnings`) and ResearchReport.warnings while the flag is False.
 - Tests: the six skeleton xfail cases (critic_node, check_*) removed (implemented); test_gate2_graph updated for the C1-only report, the new warning and the after_critic report revision. New: test_critic_checks.py (per row, both sides of each boundary), test_critic_graph.py (revise then Gate 2, stop at MAX_REVISIONS, C2 via coefficients, assessment blocker never routes, flag off).
+
+### D35: Drop N1, review nits from fcf5e98 (spec 2026-12-10)
+- Date: 2026-12-10
+- Chris dropped row N1. Removed: the check, `TPR_1E2_MIN_NONMEMBERS`, and the tests `test_n1_boundary` and `test_n1_needs_the_metric`. docs/critic-checks.md still lists N1 (Chris updates the table); the D34 finding about N1 is moot. The shared revision counter stays.
+- Nits: N5 boundary test is parametrized (24575, False), (24576, True) with no override; O1 phrases match `\s+` between words ("first\nto", double spaces); the flag-off test compares the full node and edge sets of the flag-off graph (explicit constants) instead of only the absence of four nodes.

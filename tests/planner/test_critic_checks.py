@@ -16,8 +16,6 @@ from mlsec_planner.contracts import (
     CheckName,
     CriticFinding,
     DesignOut,
-    ExperimentDesign,
-    MIAGenLRAConfig,
     Verdict,
 )
 
@@ -180,24 +178,6 @@ def test_s1_skips_prose_only() -> None:
 # ---------------------------------------------------------------------------- N1 to N5
 
 
-@pytest.mark.parametrize(("n", "fires"), [(999, True), (1000, False)])
-def test_n1_boundary(n: int, fires: bool) -> None:
-    # The schema already rejects tpr_at_fpr_1e-2 with n < 1000 (MIN_EVENTS_AT_FPR), so N1 is
-    # unreachable for a validated config; model_construct skips the validators on purpose.
-    data = f.mia_config_data(n_target_members=n, n_target_nonmembers=n)
-    config = MIAGenLRAConfig.model_construct(**data)
-    base = f.design()
-    out = cc.check_sample_size(
-        ExperimentDesign.model_construct(**(base.__dict__ | {"config": config}))
-    )
-    assert ("N1" in ids(out)) is fires
-
-
-def test_n1_needs_the_metric() -> None:
-    d = mia(n_target_members=500, n_target_nonmembers=500, metrics=["auc", "tpr_at_fpr_1e-1"])
-    assert "N1" not in ids(cc.check_sample_size(d))
-
-
 def test_n2_and_n3() -> None:
     assert ids(cc.check_sample_size(mia(n_target_members=900))) == ["N2"]
     assert ids(cc.check_sample_size(mia(n_synthetic=1001))) == ["N3"]
@@ -214,10 +194,9 @@ def test_n4_boundary(n: int, fires: bool) -> None:
         assert only(out, "N4").ref == "config.n_prompts"
 
 
-@pytest.mark.parametrize(("fid", "fires"), [(24575, True), (24576, True), (24574, False)])
+@pytest.mark.parametrize(("fid", "fires"), [(24575, False), (24576, True)])
 def test_n5_boundary(fid: int, fires: bool) -> None:
     # feature ids must be < d_sae = 24576: 24576 fires, 24575 does not
-    fires = fid >= 24576
     out = cc.check_sample_size(sae(sae_release="gpt2-small-res-jb", feature_ids=[1, fid]))
     assert ("N5" in ids(out)) is fires
     if fires:
@@ -308,6 +287,19 @@ def test_o1_fires_per_field(field: str, text: str) -> None:
 @pytest.mark.parametrize("text", ["The novelty is low.", "innovative", "first, then second."])
 def test_o1_word_boundaries_novelty_does_not_fire(text: str) -> None:
     assert cc.check_overclaiming(with_text(rationale=text)) == []
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "We are the first\nto test this.",
+        "It is  the first  to  work.",
+        "this has never\t been tried",
+        "Never\n\nbeen seen.",
+    ],
+)
+def test_o1_phrases_span_any_whitespace(text: str) -> None:
+    assert ids(cc.check_overclaiming(with_text(rationale=text))) == ["O1"]
 
 
 def test_o1_does_not_read_other_fields() -> None:
