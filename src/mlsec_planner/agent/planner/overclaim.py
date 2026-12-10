@@ -32,6 +32,7 @@ from mlsec_planner.contracts import (
     OverclaimOut,
     PlannerState,
     RunStatus,
+    normalize_for_quote_match,
     quote_matches,
     spent_usd,
 )
@@ -66,10 +67,10 @@ def critic_warnings(report: CriticReport | None) -> list[str]:
     """Warnings for Gate 2 and ResearchReport.warnings: the O3 marker findings of the report."""
     if report is None:
         return []
-    return [f.message for f in report.findings if _is_marker(f)]
+    return [f.message for f in report.findings if is_marker(f)]
 
 
-def _is_marker(f: CriticFinding) -> bool:
+def is_marker(f: CriticFinding) -> bool:
     return (
         f.check == CheckName.OVERCLAIMING and f.origin == "llm" and f.message in _MARKERS
     )  # real O3 findings start with "O3:"
@@ -155,6 +156,8 @@ def _one_line(text: str) -> str:
 
 def _verbatim(claim: str, spans: list[str]) -> bool:
     c = claim.strip()
+    if not normalize_for_quote_match(c):  # only hyphens, $ and spaces: matches anything
+        return False
     if not MIN_CLAIM_CHARS <= len(c) <= MAX_CLAIM_CHARS:
         return False
     # The model saw the sanitized text (fake delimiters replaced), so accept either form.
@@ -205,8 +208,12 @@ def run_overclaim_check(
     every attempt again (llm_client.guarded_call) and a refusal there is a skip as well.
     """
     llm = deps.llm
-    system, user = overclaim_prompt(deps.prompts, state["idea"], assessment, design)
-    tokens = structured_prompt_tokens(llm, OverclaimOut, system, user)
+    try:
+        system, user = overclaim_prompt(deps.prompts, state["idea"], assessment, design)
+        tokens = structured_prompt_tokens(llm, OverclaimOut, system, user)
+    except Exception as exc:  # a missing prompt file or tokenizer error must not stop the run
+        logger.warning("critic O3: prompt build failed: %s", type(exc).__name__)
+        return OverclaimResult("failed")
     estimate = MAX_ATTEMPTS * worst_case_cost(tokens, llm.max_tokens, llm.price)
     if not fits_budget(spent_usd(state), estimate, state.get("budget_usd", 0.0)):
         logger.info("critic O3: skipped, needs $%.4f", estimate)

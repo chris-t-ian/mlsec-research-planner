@@ -244,3 +244,42 @@ def test_o3_findings_never_route_to_the_designer(tmp_path: Path) -> None:
     assert g.get_state(cg.CFG).values["revisions"] == 0
     assert [x.message[:3] for x in o3(request.critic)] == ["O3:"]
     saver.conn.close()
+
+
+@pytest.mark.parametrize("claim", ["-" * 25, "$" * 30, "- $ " * 8, "­" * 25])
+def test_claim_without_content_after_normalisation_is_dropped(claim: str) -> None:
+    deps, _ = critic([pf.overclaim_reply((claim, PROBLEM, REWRITE))])
+    d = f.design(design=DesignOut(**(f.design_out().model_dump() | {"rationale": f"x {claim} y"})))
+    assert o3(run(deps, design=d)["critic"]) == []
+
+
+def test_prompt_build_error_is_a_failed_marker_not_a_raise(tmp_path: Path) -> None:
+    from mlsec_planner.agent.planner.prompt_files import PromptFiles
+
+    llm, chat = pf.critic_llm_deps()
+    empty = CriticDeps(SETTINGS, llm, NullSink(), prompts=PromptFiles(tmp_path))  # no files
+    out = run(empty)
+    assert overclaim.critic_warnings(out["critic"]) == [overclaim.FAILED_WARNING]
+    assert chat.requests == [] and "status" not in out
+
+    def boom(text: str) -> int:
+        raise RuntimeError("tokenizer")
+
+    llm2, chat2 = pf.llm_deps([pf.overclaim_reply()], count_tokens=boom)
+    deps = CriticDeps(SETTINGS, llm2, NullSink(), prompts=pf.PROMPTS)
+    out = run(deps)
+    assert overclaim.critic_warnings(out["critic"]) == [overclaim.FAILED_WARNING]
+    assert chat2.requests == []
+
+
+def test_shipped_templates_accept_what_the_code_passes() -> None:
+    """Interface only: both shipped files exist and have the four placeholders the code fills."""
+    from mlsec_planner.agent.planner.prompt_files import PromptFiles
+
+    state = f.planner_state()
+    system, user = overclaim.overclaim_prompt(
+        PromptFiles(), state["idea"], state["assessment"], state["design"]
+    )
+    d = state["design"].design
+    assert system and state["idea"] in user and d.rationale in user
+    assert "{" + "design" + "}" not in user and "{config}" not in user
