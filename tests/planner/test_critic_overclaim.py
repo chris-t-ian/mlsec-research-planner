@@ -138,11 +138,11 @@ def test_status_skipped_budget() -> None:
     assert overclaim.critic_warnings(report) == [overclaim.SKIPPED_WARNING]
 
 
-def test_status_disabled_without_assessment() -> None:
+def test_critic_without_assessment_raises_before_any_check() -> None:
     deps, chat = critic([pf.overclaim_reply()])
-    report = run(deps, assessment=None)["critic"]
-    assert report.overclaim_status == "disabled" and chat.requests == []
-    assert overclaim.critic_warnings(report) == []
+    with pytest.raises(RuntimeError, match="needs an assessment"):
+        run(deps, assessment=None)
+    assert chat.requests == []
     assert overclaim.critic_warnings(None) == []
 
 

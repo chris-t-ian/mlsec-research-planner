@@ -81,7 +81,6 @@ from mlsec_planner.contracts import (
     MergedLiterature,
     NoveltyAssessment,
     NoveltyOut,
-    OverclaimStatus,
     PaperRef,
     Passage,
     PlannerState,
@@ -451,8 +450,8 @@ def build_judge_context(state: PlannerState, deps: JudgeContextDeps) -> StateUpd
     Papers without a passage are left out (nothing to quote). Papers are ranked by their
     best passage score (unscored last; planner.judge_paper_ranking "score") or by their best
     passage relevance from the scorer ("rerank", D42; falls back to score without a scorer
-    or when it fails), ties by retrieval order; at most
-    planner.judge_max_papers papers with at most planner.judge_max_passages_per_paper
+    or when it fails), ties in score-mode order (best source score, then retrieval position);
+    at most planner.judge_max_papers papers with at most planner.judge_max_passages_per_paper
     passages each, best first: by reranker relevance when a scorer is injected and the paper
     has more passages than the cap, else by source score (D25).
     Returns {"judge_context": JudgeContext}.
@@ -773,9 +772,10 @@ def critic_node(
     overclaim.py, D36) and store CriticReport(revision=state revisions, findings).
 
     O3 findings are warnings and never route. If O3 fails or is skipped for budget the run
-    goes on: the report carries overclaim_status ("ok", "failed", "skipped_budget", or
-    "disabled" without an assessment; overclaim.critic_warnings derives the warnings) and the
-    LLMCalls are returned in "llm_calls". Each pass builds its own report and status.
+    goes on: the report carries overclaim_status ("ok", "failed" or "skipped_budget";
+    overclaim.critic_warnings derives the warnings) and the LLMCalls are returned in
+    "llm_calls". Each pass builds its own report and status. Raises RuntimeError without a
+    design or without an assessment for the current plan (D45), before any check runs.
 
     `coefficients` are the ones the designer used (cpu_hours_limit_local for C2).
     When the report needs a redesign and revisions are left, the node increments `revisions`
@@ -786,11 +786,13 @@ def critic_node(
     design = state.get("design")
     if design is None:  # routing never sends a run without a design here
         raise RuntimeError("critic_node needs a design")
+    assessment = assessment_for(state, current_plan(state))
+    if assessment is None:  # only designer routes here and it needs one (D45)
+        raise RuntimeError("critic_node needs an assessment")
     revisions = state.get("revisions", 0)
     findings: list[CriticFinding] = []
-    assessment = assessment_for(state, current_plan(state))
     context = state.get("judge_context")
-    if assessment is not None and context is not None:
+    if context is not None:
         findings += critic_checks.check_quote_match(assessment, context)
     findings += critic_checks.check_baseline(design)
     findings += critic_checks.check_seeds(design)
@@ -799,17 +801,12 @@ def critic_node(
     findings += critic_checks.check_budget(design, limit)
     findings += critic_checks.check_template_runnable(design)
     findings += critic_checks.check_overclaiming(design)
-    calls: list[LLMCall] = []
-    o3_status: OverclaimStatus = "disabled"
-    if assessment is not None:
-        o3 = overclaim.run_overclaim_check(state, deps, assessment, design)
-        findings += o3.findings
-        calls = o3.calls
-        o3_status = o3.status
-    report = CriticReport(revision=revisions, findings=findings, overclaim_status=o3_status)
+    o3 = overclaim.run_overclaim_check(state, deps, assessment, design)
+    findings += o3.findings
+    report = CriticReport(revision=revisions, findings=findings, overclaim_status=o3.status)
     update: StateUpdate = {"critic": report}
-    if calls:
-        update["llm_calls"] = calls
+    if o3.calls:
+        update["llm_calls"] = o3.calls
     if report.needs_redesign and revisions < MAX_REVISIONS:
         update["revisions"] = revisions + 1
     deps.sink.step_finished(
