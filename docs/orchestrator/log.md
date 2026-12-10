@@ -291,3 +291,4 @@
 - MERGED key redaction: 00c6369.
 - Chris: bake-off option 1 with conditions (repeat-major, idea blocks, block cap check). Delegated stream-a bakeoff-order + stream-b redaction follow-ups.
 - Review e8f6bd1 (redaction follow-ups): MERGE (1508). Low: ';' separated second param unmasked (_http.py:53).
+- MERGED redaction follow-ups: 0c56640.
