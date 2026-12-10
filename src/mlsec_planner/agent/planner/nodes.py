@@ -477,20 +477,31 @@ def build_judge_context(state: PlannerState, deps: JudgeContextDeps) -> StateUpd
     relevance: dict[int, float] = {}
     rescored = 0
     scorer_failed = False
-    if cfg.judge_paper_ranking == "rerank" and deps.scorer is not None:
+    want_rerank = cfg.judge_paper_ranking == "rerank"
+    if want_rerank and deps.scorer is not None:
         # Every passage is scored once; the same scores also choose the passages (D42).
         relevance, rescored, scorer_failed = _passage_relevance(
             state, deps, [by_paper[p.paper_id] for p in candidates], everything=True
         )
+    paper_ranking = "score"
     if relevance:
-        ranked = sorted(
+        paper_ranking = "rerank"
+        score_order = {p.paper_id: i for i, p in enumerate(by_score)}
+        ranked = sorted(  # ties keep the "score"-mode order
             candidates,
             key=lambda p: (
                 -max(relevance[id(x)] for x in by_paper[p.paper_id]),
-                position[p.paper_id],
+                score_order[p.paper_id],
             ),
         )[: cfg.judge_max_papers]
     else:
+        if want_rerank:
+            paper_ranking = "score (fallback)"
+            logger.warning(
+                "judge_paper_ranking is rerank but no relevance scores are available "
+                "(%s); papers ranked by source score",
+                "scorer failed" if scorer_failed else "no scorer or no plan",
+            )
         ranked = by_score[: cfg.judge_max_papers]
         if not scorer_failed:  # a failed scorer is not called a second time
             relevance, rescored, scorer_failed = _passage_relevance(
@@ -518,6 +529,7 @@ def build_judge_context(state: PlannerState, deps: JudgeContextDeps) -> StateUpd
             "passages_reranked": rescored,
             "passage_scorer": getattr(deps.scorer, "name", None) if rescored else None,
             "passage_scorer_failed": scorer_failed,
+            "paper_ranking": paper_ranking,
         },
     )
     return {"judge_context": context}

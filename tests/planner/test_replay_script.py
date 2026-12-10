@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import socket
 import sys
 from pathlib import Path
@@ -22,7 +23,12 @@ def _load() -> ModuleType:
     assert spec and spec.loader
     mod = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = mod
-    spec.loader.exec_module(mod)
+    saved = dict(os.environ)  # the script sets HF offline flags at import
+    try:
+        spec.loader.exec_module(mod)
+    finally:
+        os.environ.clear()
+        os.environ.update(saved)
     return mod
 
 
@@ -135,3 +141,47 @@ def test_network_guard_blocks_and_restores() -> None:
     s.close()
     assert socket.socket.connect is not None
     assert socket.socket.connect.__name__ == "connect"
+
+
+def test_script_sets_hf_offline_flags_before_other_imports() -> None:
+    text = (PROJECT_ROOT / "scripts" / "replay_judge_context.py").read_text(encoding="utf-8")
+    head = text.split("import argparse", 1)[0]
+    assert 'os.environ["HF_HUB_OFFLINE"] = "1"' in head
+    assert 'os.environ["TRANSFORMERS_OFFLINE"] = "1"' in head
+    assert "_env_file=None" in text  # .env is never read
+
+
+def _main_env(monkeypatch: pytest.MonkeyPatch, runs: tuple[Path, Path]) -> list[str]:
+    from mlsec_planner.agent.planner import wiring
+
+    d, bench = runs
+    (d / "c.json").write_text(json.dumps(_run_json()), encoding="utf-8")
+    monkeypatch.setattr(wiring, "passage_scorer", lambda settings, retrieval: FakeScorer())
+    return ["--runs-dir", str(d), "--benchmark", str(bench)]
+
+
+def test_main_stdout_markdown_and_stderr_progress(
+    runs: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    args = _main_env(monkeypatch, runs)
+    assert script.main(args) == 0
+    cap = capsys.readouterr()
+    assert cap.out.startswith("# Judge paper ranking replay")
+    assert "Skipped: no literature in the run" in cap.out  # b_failed.json
+    assert "replaying a.json" in cap.err and "replaying" not in cap.out
+
+
+def test_main_only_and_out_file(
+    runs: tuple[Path, Path],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    args = _main_env(monkeypatch, runs)
+    out = tmp_path / "report.md"
+    assert script.main([*args, "--only", "c.json", "--out", str(out)]) == 0
+    cap = capsys.readouterr()
+    assert cap.out == ""  # Markdown goes to --out only
+    assert "replaying c.json" in cap.err and "a.json" not in cap.err
+    text = out.read_text(encoding="utf-8")
+    assert "## c.json (dev-99)" in text and "a.json" not in text and "b_failed" not in text

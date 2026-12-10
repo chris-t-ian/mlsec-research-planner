@@ -11,9 +11,14 @@ No LLM call, no network (guard below), no API key.
 
 from __future__ import annotations
 
+import os
+
+# Before any import that can pull in huggingface_hub or transformers.
+os.environ["HF_HUB_OFFLINE"] = "1"
+os.environ["TRANSFORMERS_OFFLINE"] = "1"
+
 import argparse
 import json
-import os
 import socket
 import sys
 import time
@@ -45,7 +50,10 @@ def block_network() -> Callable[[], None]:
     """No LLM or network calls: drop the API key, force offline model loading and make any
     socket connect raise. Returns a function that restores the previous state."""
     saved_connect = socket.socket.connect
-    saved_env = {k: os.environ.get(k) for k in ("OPENROUTER_API_KEY", "HF_HUB_OFFLINE")}
+    saved_env = {
+        k: os.environ.get(k)
+        for k in ("OPENROUTER_API_KEY", "HF_HUB_OFFLINE", "TRANSFORMERS_OFFLINE")
+    }
 
     def refuse(self: socket.socket, address: Any) -> None:
         if isinstance(address, tuple):  # AF_INET / AF_INET6; unix sockets stay allowed
@@ -55,6 +63,7 @@ def block_network() -> Callable[[], None]:
     socket.socket.connect = refuse  # type: ignore[method-assign]
     os.environ.pop("OPENROUTER_API_KEY", None)
     os.environ["HF_HUB_OFFLINE"] = "1"
+    os.environ["TRANSFORMERS_OFFLINE"] = "1"
 
     def restore() -> None:
         socket.socket.connect = saved_connect  # type: ignore[method-assign]
@@ -290,7 +299,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         from mlsec_planner.agent.planner.wiring import passage_scorer
 
-        settings = Settings()
+        settings = Settings(_env_file=None)  # type: ignore[call-arg]  # never reads .env
         scorer = passage_scorer(settings, None)
         assert scorer is not None
         text = run(args.runs_dir, args.benchmark, settings, scorer, args.only)
