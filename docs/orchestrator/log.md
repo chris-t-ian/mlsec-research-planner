@@ -280,3 +280,4 @@
 - stream-a returned 3fc5c0f (D42 ranking setting), 0ed3ace (D43 lows), 9b529da (D44 replay script), 10fd92e (partial table:
   3 of 10 runs/e2e files; rerank ~470-520 s CPU per run vs 0-58 s score). Reviewer started.
   Orchestrator running the replay of the other 7 runs offline in background (output scratchpad replay-rest.md).
+- Review ranking: FIX FIRST (missing test_judge_paper_ranking.py; ties by retrieval pos; silent fallback; replay guard/.env; main() untested). Sent back to stream-a. Perf: ~3.8 s/passage, 113-158 papers/run.
