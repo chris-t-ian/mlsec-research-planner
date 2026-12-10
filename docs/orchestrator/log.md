@@ -307,3 +307,4 @@
 - judge_max_papers still 25 on main (settings.yaml:154, no uncommitted diff): asked Chris to commit 30. Paid run held until then.
 - OpenRouter usage before: 15.3539 of 20 (remaining 4.6461).
 - Dry run OK: 40 planned runs, 10 blocks, per-block worst case $0.60, 2 of 10 blocks guaranteed at worst case; actual count depends on measured spend.
+- judge_max_papers = 30 on main (21e522b), tests green. Paid bake-off started per spec command (background), log in scratchpad bakeoff.log.
