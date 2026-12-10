@@ -119,10 +119,10 @@ def test_unknown_model_or_missing_price_is_refused() -> None:
     assert "nobody/unpriced-model" not in SETTINGS.models.prices  # nothing was added
 
 
-def test_budget_precheck_refuses() -> None:
-    script.check_budget(SETTINGS, 2, 3, 0.1, 0.6)  # exactly fits
-    with pytest.raises(script.BakeoffSetupError, match="exceeds --max-total"):
-        script.check_budget(SETTINGS, 2, 3, 0.1, 0.5)
+def test_budget_precheck_warns_instead_of_refusing() -> None:  # was: refuses (D47)
+    assert script.check_budget(SETTINGS, 2, 3, 0.1, 0.6) is None  # exactly fits
+    warning = script.check_budget(SETTINGS, 2, 3, 0.1, 0.5)
+    assert warning and "exceeds --max-total" in warning
     with pytest.raises(script.BakeoffSetupError):
         script.check_budget(SETTINGS, 1, 1, 5.0, 100.0)  # above planner.run_budget_usd
 
@@ -270,7 +270,7 @@ def test_loop_records_every_run_and_writes_summaries(tmp_path: Path) -> None:
     runner = lambda w, s, run_id, gate: _state()  # noqa: E731
     items = [item(), item(id="dev-02")]
     recs, log = _bakeoff(tmp_path, runner, [CANDIDATE, OTHER], items)
-    assert log == [CANDIDATE, CANDIDATE, OTHER, OTHER]
+    assert log == [CANDIDATE, OTHER, CANDIDATE, OTHER]  # idea-major, models innermost (D47)
     assert [r.outcome for r in recs] == ["ok"] * 4
     r = recs[0]
     assert r.scored and r.cost_usd == pytest.approx(0.01) and r.status == "completed"
@@ -411,7 +411,11 @@ def test_repeats_run_every_idea_n_times_with_indexed_names(tmp_path: Path) -> No
         repeats=2,
     )
     assert [(r.idea_id, r.repeat) for r in recs] == [
-        ("dev-01", 1), ("dev-01", 2), ("dev-02", 1), ("dev-02", 2)]  # fmt: skip
+        ("dev-01", 1),
+        ("dev-02", 1),
+        ("dev-01", 2),
+        ("dev-02", 2),
+    ]  # fmt: skip  (D47)
     assert len(set(seen)) == 4  # distinct run ids and checkpoint files per repeat
     stem = CANDIDATE.replace("/", "_")
     for name in ("dev-01__r1", "dev-01__r2", "dev-02__r1", "dev-02__r2"):
@@ -440,9 +444,9 @@ def test_cumulative_cap_is_checked_before_every_repeat(tmp_path: Path) -> None:
 
 
 def test_budget_precheck_counts_repeats() -> None:
-    script.check_budget(SETTINGS, 2, 3, 0.1, 1.2, repeats=2)  # exactly fits
-    with pytest.raises(script.BakeoffSetupError, match="exceeds --max-total"):
-        script.check_budget(SETTINGS, 2, 3, 0.1, 1.1, repeats=2)
+    assert script.check_budget(SETTINGS, 2, 3, 0.1, 1.2, repeats=2) is None  # exactly fits
+    warning = script.check_budget(SETTINGS, 2, 3, 0.1, 1.1, repeats=2)  # was an error (D47)
+    assert warning and "exceeds --max-total" in warning
     with pytest.raises(script.BakeoffSetupError, match="repeats"):
         script.check_budget(SETTINGS, 1, 1, 0.1, 1.0, repeats=0)
 
@@ -663,3 +667,132 @@ def test_dry_run_refuses_a_disabled_source(
         "--dry-run", "--ideas", "dev-01",
     )  # fmt: skip
     assert rc == 2 and "openalex" in capsys.readouterr().err
+
+
+# ------------------------------------------------------------------ block order and block cap (D47)
+
+
+def _order_run(tmp_path: Path, models: list[str], ids: list[str], repeats: int, **kw: Any):
+    seen: list[tuple[str, str, int]] = []
+    cur: list[str] = []
+
+    def factory(settings: Settings, model: str, path: Path) -> tuple[Any, Any]:
+        cur.append(model)
+        return object(), script.SchemaCounter()
+
+    def runner(w: Any, s: Any, run_id: str, gate: Any) -> Any:
+        seen.append((cur[-1], run_id.split("-r")[0].rsplit("-", 1)[-1], 0))
+        return kw.get("state", _state)()
+
+    recs = script.run_bakeoff(
+        SETTINGS,
+        models,
+        [item(id=i) for i in ids],
+        budget_per_run=kw.get("budget", 0.1),
+        max_total=kw.get("max_total", 10.0),
+        out=tmp_path / "out",
+        wiring_factory=factory,
+        graph_runner=runner,
+        stamp="t",
+        repeats=repeats,
+    )
+    return recs, seen
+
+
+def test_order_is_repeat_major_then_idea_then_models(tmp_path: Path) -> None:
+    recs, _ = _order_run(tmp_path, [CANDIDATE, OTHER], ["dev-01", "dev-02"], 2)
+    assert [(r.repeat, r.idea_id, r.model) for r in recs] == [
+        (rep, idea, m)
+        for rep in (1, 2)
+        for idea in ("dev-01", "dev-02")
+        for m in (CANDIDATE, OTHER)
+    ]
+
+
+def test_cap_stops_before_a_block_and_all_models_have_equal_sets(tmp_path: Path) -> None:
+    # 2 models, block cost 0.2, each run costs 0.09: blocks 1 and 2 fit (0.0, 0.18 + 0.2 <= 0.4
+    # ok), block 3 would need 0.36 + 0.2 > 0.4 -> stop. Two blocks of three, round 1 incomplete.
+    recs, seen = _order_run(
+        tmp_path,
+        [CANDIDATE, OTHER],
+        ["dev-01", "dev-02", "dev-03"],
+        2,
+        max_total=0.4,
+        state=lambda: _state(usd=0.09),
+    )
+    assert len(seen) == 4
+    ran = script.completed_sets(recs, [CANDIDATE, OTHER])
+    assert ran[CANDIDATE] == ran[OTHER] == {("dev-01", 1), ("dev-02", 1)}
+    skipped = [r for r in recs if r.outcome == "skipped"]
+    assert len(skipped) == 8 and {r.error for r in skipped} == {"max-total reached"}
+    data = json.loads((tmp_path / "out" / "summary.json").read_text())
+    assert data["blocks"] == {
+        "complete_rounds": 0,
+        "blocks_run": 2,
+        "blocks_planned": 6,
+        "blocks_in_last_partial_round": 2,
+        "stop_reason": "cap",
+        "equal_completed_sets": True,
+    }
+    md = (tmp_path / "out" / "summary.md").read_text()
+    assert "Complete rounds: 0 of 2" in md and "idea blocks run: 2 of 6" in md
+    assert "Stop reason: cap" in md and "sets are equal for every model: yes" in md
+
+
+def test_no_stop_inside_a_block_even_when_spend_exceeds_the_cap(tmp_path: Path) -> None:
+    # block cost 0.2 <= 0.25 at spent 0; the second run starts at spent 0.1 and the block still
+    # completes (no per-run check); the next block (0.2 + 0.2 > 0.25) is refused.
+    recs, seen = _order_run(
+        tmp_path, [CANDIDATE, OTHER], ["dev-01", "dev-02"], 1, max_total=0.25,
+        state=lambda: _state(usd=0.1),
+    )  # fmt: skip
+    assert len(seen) == 2
+    assert [r.outcome for r in recs] == ["ok", "ok", "skipped", "skipped"]
+
+
+def test_raised_run_is_charged_and_counts_as_completed(tmp_path: Path) -> None:
+    def boom() -> Any:
+        raise RuntimeError("x")
+
+    recs, _ = _order_run(
+        tmp_path, [CANDIDATE, OTHER], ["dev-01", "dev-02"], 1, max_total=0.3, state=boom
+    )
+    # block 1: both raise, charged 0.2; block 2 needs 0.4 > 0.3 -> stop
+    assert [r.outcome for r in recs] == ["failed", "failed", "skipped", "skipped"]
+    data = json.loads((tmp_path / "out" / "summary.json").read_text())
+    assert data["spent_usd"] == pytest.approx(0.2) and data["blocks"]["stop_reason"] == "cap"
+
+
+def test_clash_skipped_model_is_excluded_from_the_block_cost(tmp_path: Path) -> None:
+    clash = SETTINGS.models.critic.split("/", 1)[0] + "/some-worker"
+    # one active model: block cost 0.1, so two blocks fit under 0.25 with 0.09 runs
+    recs, seen = _order_run(
+        tmp_path, [clash, OTHER], ["dev-01", "dev-02"], 1, max_total=0.25,
+        state=lambda: _state(usd=0.09),
+    )  # fmt: skip
+    assert len(seen) == 2
+    assert [(r.model, r.outcome) for r in recs if r.model == OTHER] == [(OTHER, "ok")] * 2
+    data = json.loads((tmp_path / "out" / "summary.json").read_text())
+    assert data["blocks"]["stop_reason"] == "done" and data["blocks"]["complete_rounds"] == 1
+
+
+def test_equal_completed_sets_helper_detects_a_difference() -> None:
+    a = script._base("m1", item(), "ok", None, 1)
+    assert script._equal_completed_sets([a], ["m1", "m2"]) is False
+    b = script._base("m2", item(), "ok", None, 1)
+    assert script._equal_completed_sets([a, b], ["m1", "m2"])
+
+
+def test_dry_run_prints_order_blocks_and_warns_instead_of_refusing(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    rc = _main(
+        monkeypatch, SETTINGS,
+        "--models", f"{CANDIDATE},{OTHER}", "--ideas", "dev-01,dev-02", "--repeats", "2",
+        "--budget-per-run", "0.15", "--max-total", "0.7", "--dry-run", "--out", str(tmp_path / "o"),
+    )  # fmt: skip
+    out = capsys.readouterr().out
+    assert rc == 0
+    assert "repeat-major" in out and "blocks (repeat, idea): 4" in out
+    assert "per-block worst case $0.30" in out and "fit under the cap at worst case: 2 of 4" in out
+    assert "warning:" in out and "exceeds --max-total" in out
