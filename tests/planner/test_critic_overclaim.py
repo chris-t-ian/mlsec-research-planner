@@ -211,6 +211,21 @@ def test_budget_too_low_skips_with_warning_and_no_request() -> None:
     assert o3(out["critic"]) == [] and out["critic"].overclaim_status == "skipped_budget"
 
 
+def test_guarded_call_budget_refusal_is_skipped_budget(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The pre-check fits, but the guarded call itself refuses (BUDGET_EXHAUSTED): the check is
+    skipped for budget, not failed, and the run status stays untouched."""
+
+    def refuse(*args: Any, **kwargs: Any) -> tuple[None, dict[str, Any]]:
+        return None, {"llm_calls": [], "status": RunStatus.BUDGET_EXHAUSTED}
+
+    monkeypatch.setattr(overclaim, "guarded_node_call", refuse)
+    deps, chat = critic([pf.overclaim_reply()])
+    out = run(deps, llm_calls=[], budget_usd=1000.0)
+    assert out["critic"].overclaim_status == "skipped_budget"
+    assert overclaim.critic_warnings(out["critic"]) == [overclaim.SKIPPED_WARNING]
+    assert "status" not in out and chat.requests == []
+
+
 def test_estimate_is_two_attempts_of_the_real_prompt() -> None:
     deps, chat = critic([pf.overclaim_reply()])
     state = f.planner_state(llm_calls=[])
@@ -317,6 +332,7 @@ def test_prompt_build_error_raises_not_a_marker(tmp_path: Path) -> None:
     llm2, chat2 = pf.llm_deps([pf.overclaim_reply()], count_tokens=boom)
     deps = CriticDeps(SETTINGS, llm2, NullSink(), prompts=pf.PROMPTS)
     out = run(deps)
+    assert out["critic"].overclaim_status == "failed"
     assert overclaim.critic_warnings(out["critic"]) == [overclaim.FAILED_WARNING]
     assert chat2.requests == []
 

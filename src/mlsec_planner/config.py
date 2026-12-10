@@ -34,6 +34,8 @@ class ModelPrice(BaseModel):
 class ModelsConfig(BaseModel):
     main: str
     judge: str
+    # O3 overclaim check of the critic node; its provider must differ from main/worker (D41).
+    critic: str
     fallback: str
     # Extra models a user may pick for answering (UI model setting), besides main and fallback.
     selectable: list[str] = Field(default_factory=list)
@@ -54,7 +56,7 @@ class ModelsConfig(BaseModel):
 
     def configured_ids(self) -> list[str]:
         """Every model ID this section names, each once."""
-        ids = [self.main, self.judge, self.fallback, *self.selectable]
+        ids = [self.main, self.judge, self.critic, self.fallback, *self.selectable]
         ids += [m for m in (self.retrieval_tuning, self.eval_judge) if m is not None]
         return list(dict.fromkeys(ids))
 

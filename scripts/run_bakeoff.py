@@ -8,7 +8,8 @@ candidate worker model. The candidate replaces only the literature workers' mode
 memory; planner, judge and critic keep the configured models, planner.use_fallback_model is
 forced off for every run (every LLMCall names the model that answered) and
 config/settings.yaml is never written. Every candidate needs a price in models.prices.
-Sources: default local_kb,arxiv,openalex (Semantic Scholar only when named; "all" = all four).
+Sources: default local_kb,arxiv,openalex (Semantic Scholar only when named; "all" = all
+enabled sources).
 Gate 1 is approved automatically. Writes one JSON per run, summary.json and summary.md to
 runs/bakeoff/<timestamp>/ (git-ignored). Not part of the test suite.
 """
@@ -470,7 +471,8 @@ DEFAULT_SOURCES = "local_kb,arxiv,openalex"  # no Semantic Scholar unless named 
 
 
 def parse_sources(value: str) -> list[Source] | None:
-    """--sources: "all" -> None (all four sources), else the named subset."""
+    """--sources: "all" -> None (all enabled sources), else the named subset (naming a disabled
+    source raises SourceDisabledError at build)."""
     return None if value == "all" else [Source(n.strip()) for n in value.split(",")]
 
 
@@ -484,7 +486,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--sources",
         default=DEFAULT_SOURCES,
         help="comma-separated subset of local_kb,arxiv,semantic_scholar,openalex, or 'all' "
-        f"(default {DEFAULT_SOURCES}: Semantic Scholar only when named)",
+        f"(all enabled sources; default {DEFAULT_SOURCES}: Semantic Scholar only when named)",
     )
     parser.add_argument("--out", type=Path, default=None, help="default runs/bakeoff/<timestamp>/")
     return parser

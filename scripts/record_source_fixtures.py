@@ -24,11 +24,17 @@ import sys
 from pathlib import Path
 
 from mlsec_planner.benchmark.novelty import BenchmarkItem, agent_input, load_benchmark
-from mlsec_planner.config import PROJECT_ROOT, get_settings
+from mlsec_planner.config import PROJECT_ROOT, Settings, get_settings
 from mlsec_planner.contracts import SearchRequest, Source
 from mlsec_planner.tools.sources._common import HttpSourceClient
 from mlsec_planner.tools.sources._http import Fetched
-from mlsec_planner.tools.sources.factory import SourceInfra, build_infra, build_source_clients
+from mlsec_planner.tools.sources.factory import (
+    SourceDisabledError,
+    SourceInfra,
+    build_infra,
+    build_source_clients,
+    is_enabled,
+)
 
 OUT_DIR = PROJECT_ROOT / "tests" / "fixtures" / "sources"
 BENCHMARK = PROJECT_ROOT / "benchmarks" / "novelty" / "dev.yaml"
@@ -62,7 +68,7 @@ def record(
 ) -> int:
     """Record one search per (idea, source) into ``out``; returns the number of failures."""
     out.mkdir(parents=True, exist_ok=True)
-    clients = build_source_clients(infra, retrieval=None)
+    clients = build_source_clients(infra, None, sources)  # a disabled source raises
     manifest_path = out / "manifest.json"
     manifest: dict[str, dict[str, object]] = {}
     if manifest_path.exists():
@@ -108,11 +114,26 @@ def record(
     return failures
 
 
+def default_sources(settings: Settings) -> list[Source]:
+    """Every enabled source of SOURCE_NAMES; a disabled one is skipped with a one-line notice."""
+    chosen = []
+    for source in SOURCE_NAMES.values():
+        if is_enabled(settings, source):
+            chosen.append(source)
+        else:
+            print(f"[skip] {source.value}: disabled in config/settings.yaml")
+    return chosen
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     ap.add_argument("--ideas", nargs="+", default=["dev-01", "dev-03"])
     ap.add_argument(
-        "--sources", nargs="+", choices=sorted(SOURCE_NAMES), default=sorted(SOURCE_NAMES)
+        "--sources",
+        nargs="+",
+        choices=sorted(SOURCE_NAMES),
+        default=None,
+        help="sources to record (default: all enabled sources; naming a disabled one is an error)",
     )
     ap.add_argument("--max-results", type=int, default=10)
     ap.add_argument("--benchmark", type=Path, default=BENCHMARK)
@@ -130,8 +151,15 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     infra = build_infra(settings)
     try:
-        sources = [SOURCE_NAMES[n] for n in args.sources]
+        sources = (
+            default_sources(settings)
+            if args.sources is None
+            else [SOURCE_NAMES[n] for n in args.sources]
+        )
         failures = record(infra, items, args.ideas, sources, args.out, args.max_results)
+    except SourceDisabledError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
     finally:
         infra.close()
     return 1 if failures else 0

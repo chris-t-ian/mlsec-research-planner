@@ -34,6 +34,19 @@ def test_missing_price_fails_at_startup() -> None:
         ModelsConfig(**raw)
 
 
+def test_critic_model_needs_a_price_too() -> None:
+    raw = _raw_models() | {"critic": "google/unpriced-critic-20260101"}
+    with pytest.raises(ValidationError, match="unpriced-critic"):
+        ModelsConfig(**raw)
+
+
+def test_critic_is_required() -> None:
+    raw = _raw_models()
+    raw.pop("critic")
+    with pytest.raises(ValidationError, match="critic"):
+        ModelsConfig(**raw)
+
+
 def test_selectable_models_need_a_price_too() -> None:
     raw = _raw_models() | {"selectable": ["some/other-model-20260101"]}
     with pytest.raises(ValidationError, match="some/other-model-20260101"):

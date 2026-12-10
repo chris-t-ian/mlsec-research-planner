@@ -152,7 +152,7 @@ def _wiring(settings: Settings, model: str, tmp_path: Path, infra: SpyInfra) -> 
         None,
         worker_model=model,
         infra_factory=lambda s: infra,  # type: ignore[arg-type,return-value]
-        clients_factory=lambda i, r: {s: pf.FakeSource(s, lambda q: None) for s in ALL_SOURCES},  # type: ignore[arg-type,return-value]
+        clients_factory=lambda i, r, s: {s: pf.FakeSource(s, lambda q: None) for s in ALL_SOURCES},  # type: ignore[arg-type,return-value]
     )
 
 
@@ -179,7 +179,7 @@ def test_no_override_keeps_main_for_workers(tmp_path: Path) -> None:
         tmp_path / "ck.sqlite",
         None,
         infra_factory=lambda s: SpyInfra(),  # type: ignore[arg-type,return-value]
-        clients_factory=lambda i, r: {s: pf.FakeSource(s, lambda q: None) for s in ALL_SOURCES},  # type: ignore[arg-type,return-value]
+        clients_factory=lambda i, r, s: {s: pf.FakeSource(s, lambda q: None) for s in ALL_SOURCES},  # type: ignore[arg-type,return-value]
     )
     assert w.deps.literature_worker.llm.model == SETTINGS.models.main
     w.close()
