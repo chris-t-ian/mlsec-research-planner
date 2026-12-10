@@ -283,3 +283,4 @@
 - Review ranking: FIX FIRST (missing test_judge_paper_ranking.py; ties by retrieval pos; silent fallback; replay guard/.env; main() untested). Sent back to stream-a. Perf: ~3.8 s/passage, 113-158 papers/run.
 - Re-review 8dcaf8f: MERGE (1477 passed). Nit: build_judge_context docstring still says ties by retrieval order.
 - MERGED ranking: 5b19f87.
+- stream-a returned b0ae9df (D45 critic raises w/o assessment) + dbea693 (D46 bake-off prep); 1494 passed. Reviewer started. Reported: test_openalex.py fails alone (httpx INFO log contains key) -> stream-b after verification.
