@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import logging
 import random
+import re
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
@@ -30,13 +31,58 @@ from tenacity import RetryCallState, Retrying, retry_if_exception_type, stop_aft
 
 from mlsec_planner.config import HttpSourceConfig
 from mlsec_planner.contracts import Source, ToolError
-from mlsec_planner.tools.sources.cache import Params, ResponseCache, normalise_request
+from mlsec_planner.tools.sources.cache import (
+    SECRET_PARAMS,
+    Params,
+    ResponseCache,
+    normalise_request,
+)
 from mlsec_planner.tools.sources.rate_limit import RateLimiter
 
 logger = logging.getLogger(__name__)
 
 ErrorKind = Literal["rate_limited", "timeout", "http", "parse", "not_found", "budget"]
 DEMO_MISS = "not cached in demo mode"
+
+
+_NAMES = "|".join(re.escape(n) for n in sorted(SECRET_PARAMS))
+_SECRET_QUERY = re.compile(rf"(?i)([?&;](?:{_NAMES})=)[^&\s\"'>]*")
+_SECRET_HEADER = re.compile(rf"(?i)((?:{_NAMES})['\"]?\s*[:,]\s*b?['\"]?)[^'\"\s,)\]}}]+")
+REDACTED = "***"
+_LOGGER_NAMES = ("httpx", "httpcore", "httpcore.http11", "httpcore.http2", "httpcore.connection")
+
+
+def redact(text: str) -> str:
+    """Mask secret query params (and header-like name: value pairs) in a log text."""
+    text = _SECRET_QUERY.sub(rf"\1{REDACTED}", text)
+    return _SECRET_HEADER.sub(rf"\1{REDACTED}", text)
+
+
+class SecretRedactingFilter(logging.Filter):
+    """Masks SECRET_PARAMS in records of the HTTP libraries (message and args)."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        try:
+            message = record.getMessage()
+        except Exception:
+            message = str(record.msg)
+        masked = redact(message)
+        if masked != message or record.args:
+            record.msg = masked
+            record.args = None
+        return True
+
+
+def install_secret_redaction() -> None:
+    """Idempotently attach the redacting filter to the httpx/httpcore loggers. Independent of
+    configure_logging: a logger filter runs before any handler, whatever the level."""
+    names = set(_LOGGER_NAMES) | {
+        n for n in logging.root.manager.loggerDict if n.startswith(("httpx.", "httpcore."))
+    }
+    for name in names:
+        lg = logging.getLogger(name)
+        if not any(isinstance(f, SecretRedactingFilter) for f in lg.filters):
+            lg.addFilter(SecretRedactingFilter())
 
 
 @dataclass(frozen=True)
@@ -115,6 +161,7 @@ class HttpFetcher:
         self.demo_mode = demo_mode
         self.cache_ttl_s = cache_ttl_s
         self.rt = runtime or HttpRuntime()
+        install_secret_redaction()
 
     # -- helpers -----------------------------------------------------------------------
 
@@ -254,4 +301,13 @@ class HttpFetcher:
         return Fetched(body=body, from_cache=False, headers=dict(resp.headers))
 
 
-__all__ = ["DEMO_MISS", "Fetched", "HttpFetcher", "HttpRuntime", "parse_retry_after"]
+__all__ = [
+    "DEMO_MISS",
+    "Fetched",
+    "HttpFetcher",
+    "HttpRuntime",
+    "SecretRedactingFilter",
+    "install_secret_redaction",
+    "parse_retry_after",
+    "redact",
+]
