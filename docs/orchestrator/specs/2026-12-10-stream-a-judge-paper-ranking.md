@@ -33,3 +33,11 @@ unit tests for both modes (rerank order, ties, "score" unchanged) and for the sc
 fixture JSON with a fake scorer. Do not touch contracts.py, prompts, benchmarks/, runs/ (read
 only), tools/sources, experiments. No paid calls, no ingest/index rebuild. One or two commits,
 D-number, report <= 10 lines with the headline numbers.
+
+## Addendum (orchestrator, D41 review lows) - separate commit
+- wiring.check_critic_provider: compare prefixes case-insensitively; tests for no-"/" and case.
+- run_bakeoff.py: pre-check each worker candidate against models.critic's provider before any run;
+  a clashing candidate is reported once as "skipped: same provider as critic" (no paid call), not
+  N failed runs.
+- record_source_fixtures.py: test main() exit code 2 + friendly output for a named disabled source;
+  create --out only after the source check.

@@ -248,3 +248,5 @@
 - Chris: 3118ccb (line length), 69bcc43 (models.critic). Main still red: ruff format wants a blank line after the CriticReport docstring (contracts.py:780, Chris). pytest: 15 failures fixed by stream-a 9d857fc. Merges held.
 - Chris: 47c508d (contracts whitespace). Main lint green.
 - MERGED stream-a D39/D40 and stream-b source enabled flag. Main 5ff0799: 1445 passed, 3 skipped, 6 deselected, 1 xfailed.
+- Review 03b1442 (D41): MERGE (1456 passed). Lows: provider compare case-sensitive; bake-off google/ worker candidates fail with ConfigError (no pre-check); record script main() exit untested.
+- MERGED D41: bf76be5.
