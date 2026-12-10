@@ -316,7 +316,10 @@ def check_budget(
     budget_per_run: float,
     max_total: float,
     repeats: int = 1,
-) -> None:
+) -> str | None:
+    """Validates the parameters (raises BakeoffSetupError). The all-runs worst case no longer
+    refuses (D47): when it exceeds --max-total the returned text is a warning, because the cap
+    is enforced before each (repeat, idea) block instead."""
     cap = settings.planner.run_budget_usd
     if not 0 < budget_per_run <= cap:
         raise BakeoffSetupError(f"--budget-per-run must be in (0, {cap}] (planner.run_budget_usd)")
@@ -326,11 +329,12 @@ def check_budget(
         raise BakeoffSetupError("--repeats must be at least 1")
     worst = n_models * n_ideas * repeats * budget_per_run
     if round(worst * 1e6) > round(max_total * 1e6):  # micro-USD: 6 x 0.1 must fit 0.6
-        raise BakeoffSetupError(
+        return (
             f"{n_models} models x {n_ideas} ideas x {repeats} repeats x ${budget_per_run:.2f} "
-            f"= ${worst:.2f} "
-            f"exceeds --max-total ${max_total:.2f}"
+            f"= ${worst:.2f} exceeds --max-total ${max_total:.2f}; the bake-off will stop "
+            "before the first idea block that no longer fits"
         )
+    return None
 
 
 def check_out_dir(out: Path) -> None:
@@ -494,39 +498,51 @@ def run_bakeoff(
     stamp: str | None = None,
     repeats: int = 1,
 ) -> list[RunRecord]:
-    """All (model, idea, repeat) runs, model by model. Before each run, stops if the measured cost
-    so far plus one run's budget would exceed max_total; the rest are recorded as skipped.
-    A run that raised has no measurable cost and is charged its full budget (worst case).
+    """Repeat-major rounds; within a round idea by idea, the active models innermost (D47).
+    Before each (repeat, idea) block, stops the whole bake-off if the measured cost so far plus
+    n_active x budget_per_run would exceed max_total (micro-USD); inside a block there is no
+    stop, so every model has the same completed (idea, repeat) set. Blocks not run are recorded
+    as skipped. A run that raised is charged its full budget. Models with the critic's
+    provider are skipped before any call and excluded from the block cost.
     Writes per-run JSON as it goes, and summary.json / summary.md at the end."""
     stamp = stamp or dt.datetime.now().strftime("%Y%m%d-%H%M%S")
     out.mkdir(parents=True, exist_ok=True)
     cfg = run_settings(settings)
     records: list[RunRecord] = []
     spent = 0.0
-    stopped = False
     critic_provider = provider(settings.models.critic)
+    active: list[str] = []
+    for model in models:
+        if provider(model) == critic_provider:  # would fail every run: no paid call (D43)
+            logger.warning("skipping %s: same provider as critic", model)
+            print(f"skipped: {model}: same provider as critic ({settings.models.critic})")
+            records += [
+                _base(model, i, "skipped", SAME_PROVIDER, r)
+                for i, r in itertools.product(items, range(1, repeats + 1))
+            ]
+        else:
+            active.append(model)
+    block_cost = len(active) * budget_per_run
+    blocks_run = 0
+    stop_reason = "done"
     try:
-        for model in models:
-            if provider(model) == critic_provider:  # would fail every run: no paid call (D43)
-                logger.warning("skipping %s: same provider as critic", model)
-                print(f"skipped: {model}: same provider as critic ({settings.models.critic})")
-                records += [
-                    _base(model, i, "skipped", SAME_PROVIDER, r)
-                    for i, r in itertools.product(items, range(1, repeats + 1))
-                ]
-                continue
-            for item, repeat in itertools.product(items, range(1, repeats + 1)):
-                if stopped or round((spent + budget_per_run) * 1e6) > round(max_total * 1e6):
-                    if not stopped:
-                        logger.warning(
-                            "stopping: spent $%.4f + $%.2f would exceed --max-total $%.2f",
-                            spent,
-                            budget_per_run,
-                            max_total,
-                        )
-                    stopped = True
-                    records.append(_base(model, item, "skipped", "max-total reached", repeat))
-                    continue
+        blocks = list(itertools.product(range(1, repeats + 1), items))
+        for repeat, item in blocks:
+            if not active:
+                break
+            if round((spent + block_cost) * 1e6) > round(max_total * 1e6):
+                stop_reason = "cap"
+                logger.warning(
+                    "stopping before %s r%d: spent $%.4f + block $%.2f would exceed "
+                    "--max-total $%.2f",
+                    item.id,
+                    repeat,
+                    spent,
+                    block_cost,
+                    max_total,
+                )
+                break
+            for model in active:
                 rec = run_one(
                     cfg,
                     model,
@@ -542,9 +558,50 @@ def run_bakeoff(
                 records.append(rec)
                 path = out / f"{slug(model)}__{item.id}__r{repeat}.json"
                 path.write_text(rec.model_dump_json(indent=2), encoding="utf-8")
+            blocks_run += 1
+        for repeat, item in blocks[blocks_run:] if active else []:
+            records += [_base(m, item, "skipped", "max-total reached", repeat) for m in active]
     finally:
-        write_summary(out, records, spent, max_total)
+        stats = BlockStats(
+            n_ideas=len(items),
+            repeats=repeats,
+            blocks_run=blocks_run,
+            stop_reason=stop_reason,
+            active_models=active,
+            equal_sets=_equal_completed_sets(records, active),
+        )
+        write_summary(out, records, spent, max_total, stats)
+    assert stats.equal_sets, "models completed different (idea, repeat) sets"
     return records
+
+
+class BlockStats(BaseModel):
+    n_ideas: int
+    repeats: int
+    blocks_run: int
+    stop_reason: str  # "cap" or "done"
+    active_models: list[str]
+    equal_sets: bool
+
+    @property
+    def complete_rounds(self) -> int:
+        return self.blocks_run // self.n_ideas if self.n_ideas else 0
+
+    @property
+    def partial_blocks(self) -> int:
+        return self.blocks_run % self.n_ideas if self.n_ideas else 0
+
+
+def completed_sets(records: Sequence[RunRecord], models: Sequence[str]) -> dict[str, set[Any]]:
+    return {
+        m: {(r.idea_id, r.repeat) for r in records if r.model == m and r.outcome != "skipped"}
+        for m in models
+    }
+
+
+def _equal_completed_sets(records: Sequence[RunRecord], models: Sequence[str]) -> bool:
+    sets = list(completed_sets(records, models).values())
+    return all(s == sets[0] for s in sets)
 
 
 # --------------------------------------------------------------------------- summary
@@ -597,7 +654,12 @@ def _usd(value: float | None) -> str:
     return "-" if value is None else f"{value:.4f}"
 
 
-def render_markdown(rows: Sequence[dict[str, Any]], spent: float, max_total: float) -> str:
+def render_markdown(
+    rows: Sequence[dict[str, Any]],
+    spent: float,
+    max_total: float,
+    stats: BlockStats | None = None,
+) -> str:
     lines = [
         "| model | runs | schema failures / tool calls | tool errors (total, min-max) "
         "| expected retrieved (literature) | mean cost / max / total (USD) "
@@ -630,19 +692,48 @@ def render_markdown(rows: Sequence[dict[str, Any]], spent: float, max_total: flo
     )
     lines.append(f"Measured total cost: ${spent:.4f} of --max-total ${max_total:.2f}.")
     lines.append("Costs are list price (no prompt-cache discount for anthropic/* models).")
+    if stats is not None:
+        lines.append(
+            f"Complete rounds: {stats.complete_rounds} of {stats.repeats}; idea blocks run: "
+            f"{stats.blocks_run} of {stats.n_ideas * stats.repeats} "
+            f"({stats.partial_blocks} in the last partial round). "
+            f"Stop reason: {stats.stop_reason}."
+        )
+        lines.append(
+            "Completed (idea, repeat) sets are equal for every model: "
+            f"{'yes' if stats.equal_sets else 'NO'}."
+        )
     return "\n".join(lines) + "\n"
 
 
-def write_summary(out: Path, records: Sequence[RunRecord], spent: float, max_total: float) -> None:
+def write_summary(
+    out: Path,
+    records: Sequence[RunRecord],
+    spent: float,
+    max_total: float,
+    stats: BlockStats | None = None,
+) -> None:
     rows = summarize(records)
     payload = {
+        "blocks": None
+        if stats is None
+        else {
+            "complete_rounds": stats.complete_rounds,
+            "blocks_run": stats.blocks_run,
+            "blocks_planned": stats.n_ideas * stats.repeats,
+            "blocks_in_last_partial_round": stats.partial_blocks,
+            "stop_reason": stats.stop_reason,
+            "equal_completed_sets": stats.equal_sets,
+        },
         "spent_usd": spent,
         "max_total_usd": max_total,
         "models": rows,
         "runs": [r.model_dump(mode="json") for r in records],
     }
     (out / "summary.json").write_text(json.dumps(payload, indent=2), encoding="utf-8")
-    (out / "summary.md").write_text(render_markdown(rows, spent, max_total), encoding="utf-8")
+    (out / "summary.md").write_text(
+        render_markdown(rows, spent, max_total, stats), encoding="utf-8"
+    )
 
 
 # --------------------------------------------------------------------------- CLI
@@ -701,6 +792,10 @@ class Plan(BaseModel):
     budget_per_run: float
     sources: list[str]
     model_params: dict[str, dict[str, str]]
+    warning: str | None = None
+    blocks: int = 0
+    block_worst_case_usd: float = 0.0
+    blocks_fit: int = 0
 
 
 def check_sources(settings: Settings, chosen: list[Source] | None) -> list[Source]:
@@ -721,13 +816,17 @@ def make_plan(settings: Settings, args: argparse.Namespace, items: Sequence[Benc
     """Every pre-run check, no LLM or network call. Raises BakeoffSetupError / ConfigError."""
     models = check_models(settings, args.models.split(","))
     params = parse_model_params(args.model_param, models)
-    check_budget(
+    warning = check_budget(
         settings, len(models), len(items), args.budget_per_run, args.max_total, args.repeats
     )
     sources = check_sources(settings, parse_sources(args.sources))
     critic = provider(settings.models.critic)
     skipped = [m for m in models if provider(m) == critic]
-    runs = (len(models) - len(skipped)) * len(items) * args.repeats
+    n_active = len(models) - len(skipped)
+    runs = n_active * len(items) * args.repeats
+    blocks = len(items) * args.repeats if n_active else 0
+    block_micro = round(n_active * args.budget_per_run * 1e6)
+    fit = min(blocks, round(args.max_total * 1e6) // block_micro) if block_micro else 0
     return Plan(
         models=models,
         skipped_models=skipped,
@@ -739,6 +838,10 @@ def make_plan(settings: Settings, args: argparse.Namespace, items: Sequence[Benc
         budget_per_run=args.budget_per_run,
         sources=[s.value for s in sources],
         model_params=params,
+        warning=warning,
+        blocks=blocks,
+        block_worst_case_usd=block_micro / 1e6,
+        blocks_fit=fit,
     )
 
 
@@ -755,6 +858,18 @@ def print_plan(plan: Plan) -> None:
         f"planned runs: {plan.runs}; worst case ${plan.worst_case_usd:.2f} "
         f"({plan.runs} x ${plan.budget_per_run:.2f}); --max-total ${plan.max_total:.2f}"
     )
+    active = [m for m in plan.models if m not in plan.skipped_models]
+    print(
+        "order: repeat-major rounds; within a round idea by idea, models innermost "
+        f"({', '.join(active)} per idea)"
+    )
+    print(
+        f"blocks (repeat, idea): {plan.blocks}; per-block worst case "
+        f"${plan.block_worst_case_usd:.2f}; blocks that fit under the cap at worst case: "
+        f"{plan.blocks_fit} of {plan.blocks}"
+    )
+    if plan.warning:
+        print(f"warning: {plan.warning}")
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -790,6 +905,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         print_plan(plan)
         return 0
 
+    if plan.warning:
+        print(f"warning: {plan.warning}", file=sys.stderr)
     e2e = _load_e2e()
     print(
         f"bake-off: {len(models)} models x {len(items)} ideas x {args.repeats} repeats, out {out}"
