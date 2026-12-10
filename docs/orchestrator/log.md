@@ -211,3 +211,6 @@
 - Chris: keep shared counter; drop N1; added critic_overclaim.md v1.0 (f06040a). Delegated O3 + N1 drop + nits (specs/2026-12-10-stream-a-O3-overclaim.md). Table still lists N1 -> Chris to update to v1.1.
 - Chris committed critic-checks v1.1 (c1eb4d4): N1 removed; matches the running O3 task.
 - Chris: keep dropping non-verbatim O3 claims (confirms spec guard).
+- Chris 2026-12-10: drop S2 from e2e and bake-off. Until the script defaults change, every run uses
+  --sources local_kb,arxiv,openalex. Queued for stream-a after O3: default --sources of
+  run_planner_e2e.py and run_bakeoff.py -> local_kb,arxiv,openalex (S2 still selectable explicitly).
