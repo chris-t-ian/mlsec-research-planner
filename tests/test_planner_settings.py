@@ -15,6 +15,7 @@ EXPECTED_KEYS = {
     "worker_max_tool_calls",
     "judge_max_papers",
     "judge_max_passages_per_paper",
+    "judge_paper_ranking",
     "lit_top_k",
     "use_fallback_model",
     "design_enabled",
@@ -50,3 +51,11 @@ def test_planner_bounds(key: str, bad: float) -> None:
     raw = yaml.safe_load(SETTINGS_YAML.read_text(encoding="utf-8"))["planner"]
     with pytest.raises(ValidationError):
         PlannerConfig(**(raw | {key: bad}))
+
+
+def test_judge_paper_ranking_values() -> None:
+    cfg = Settings(_env_file=None).planner  # type: ignore[call-arg]
+    assert cfg.judge_paper_ranking == "score"
+    assert cfg.model_copy(update={"judge_paper_ranking": "rerank"}).judge_paper_ranking == "rerank"
+    with pytest.raises(ValidationError):
+        PlannerConfig.model_validate({**cfg.model_dump(), "judge_paper_ranking": "x"})

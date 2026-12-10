@@ -67,8 +67,8 @@ def record(
     max_results: int = 10,
 ) -> int:
     """Record one search per (idea, source) into ``out``; returns the number of failures."""
-    out.mkdir(parents=True, exist_ok=True)
     clients = build_source_clients(infra, None, sources)  # a disabled source raises
+    out.mkdir(parents=True, exist_ok=True)  # only after the source check
     manifest_path = out / "manifest.json"
     manifest: dict[str, dict[str, object]] = {}
     if manifest_path.exists():

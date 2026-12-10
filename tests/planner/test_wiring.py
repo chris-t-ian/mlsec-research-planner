@@ -170,6 +170,22 @@ def test_critic_provider_must_differ_from_main(tmp_path: Path) -> None:
     assert spy.infra_calls == 0  # fails before any client is built
 
 
+def test_provider_prefix_is_case_insensitive_and_handles_no_slash() -> None:
+    from mlsec_planner.agent.planner.wiring import check_critic_provider, provider
+    from mlsec_planner.config import ConfigError
+
+    assert provider("Google/Gemini-X") == "google"
+    assert provider("standalone-model") == "standalone-model"
+    main = SETTINGS.models.main
+    upper = main.split("/", 1)[0].upper() + "/" + main.split("/", 1)[1]
+    with pytest.raises(ConfigError, match=r"models\.critic"):
+        check_critic_provider(_models(critic=upper))
+    # an ID with no "/" clashes only with an identical ID
+    check_critic_provider(_models(critic="solo"), worker_model="other")
+    with pytest.raises(ConfigError, match="worker"):
+        check_critic_provider(_models(critic="solo"), worker_model="SOLO")
+
+
 def test_critic_provider_must_differ_from_worker_override(tmp_path: Path) -> None:
     from mlsec_planner.config import ConfigError
 

@@ -153,6 +153,7 @@ planner:
   worker_max_tool_calls: 6  # PLACEHOLDER, Chris sets on Day 3+
   judge_max_papers: 25  # PLACEHOLDER, Chris sets on Day 3+
   judge_max_passages_per_paper: 3  # PLACEHOLDER, Chris sets on Day 3+
+  judge_paper_ranking: score  # Chris 2026-12-10
   lit_top_k: 10  # PLACEHOLDER, Chris sets on Day 3+
   design_enabled: false  # Chris enables after writing the designer prompts
   use_fallback_model: true  # false for the bake-off: LLMCalls name the model that answered

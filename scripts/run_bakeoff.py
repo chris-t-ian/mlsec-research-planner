@@ -32,7 +32,7 @@ from langchain_core.messages import AIMessage, BaseMessage
 from pydantic import BaseModel, ValidationError
 
 from mlsec_planner.agent.planner.builder import initial_state
-from mlsec_planner.agent.planner.wiring import Wiring, build_graph_deps
+from mlsec_planner.agent.planner.wiring import Wiring, build_graph_deps, provider
 from mlsec_planner.agent.planner.worker_tools import parse_request, tool_name
 from mlsec_planner.benchmark.novelty import BenchmarkItem, agent_input, load_benchmark
 from mlsec_planner.config import (
@@ -379,8 +379,14 @@ def run_bakeoff(
     records: list[RunRecord] = []
     spent = 0.0
     stopped = False
+    critic_provider = provider(settings.models.critic)
     try:
         for model in models:
+            if provider(model) == critic_provider:  # would fail every run: no paid call (D43)
+                logger.warning("skipping %s: same provider as critic", model)
+                print(f"skipped: {model}: same provider as critic ({settings.models.critic})")
+                records += [_base(model, i, "skipped", SAME_PROVIDER) for i in items]
+                continue
             for item in items:
                 if stopped or round((spent + budget_per_run) * 1e6) > round(max_total * 1e6):
                     if not stopped:
@@ -466,6 +472,8 @@ def write_summary(out: Path, records: Sequence[RunRecord], spent: float, max_tot
 
 # --------------------------------------------------------------------------- CLI
 
+
+SAME_PROVIDER = "skipped: same provider as critic"
 
 DEFAULT_SOURCES = "local_kb,arxiv,openalex"  # no Semantic Scholar unless named (Chris, D38)
 
