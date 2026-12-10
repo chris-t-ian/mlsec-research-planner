@@ -4,6 +4,7 @@
 models:
   main: deepseek/deepseek-v4.1-flash-20260910
   judge: google/gemini-3.1-flash-lite-20260507
+  critic: google/gemini-3.1-flash-lite-20260507
   fallback: openai/gpt-oss-120b
   # Additional models offered in the UI model setting (main and fallback are always offered).
   selectable: []
