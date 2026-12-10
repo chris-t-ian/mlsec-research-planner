@@ -250,3 +250,4 @@
 - MERGED stream-a D39/D40 and stream-b source enabled flag. Main 5ff0799: 1445 passed, 3 skipped, 6 deselected, 1 xfailed.
 - Review 03b1442 (D41): MERGE (1456 passed). Lows: provider compare case-sensitive; bake-off google/ worker candidates fail with ConfigError (no pre-check); record script main() exit untested.
 - MERGED D41: bf76be5.
+- Chris: 'disabled' does not cover missing assessment. Analysis: no real route reaches critic without assessment -> critic raises (spec 2026-12-10-stream-a-critic-needs-assessment.md), queued after the ranking task.
