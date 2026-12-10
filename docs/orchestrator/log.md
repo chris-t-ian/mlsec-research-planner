@@ -231,3 +231,10 @@
   stream-b source enabled flag (specs/2026-12-10-stream-b-source-enabled.md).
 - Drafted docs/proposals/2026-12-10-contracts-1.0.3-overclaim-status.md for Chris.
   Waiting on Chris (main): contracts 1.0.3; models.critic line in settings.yaml (model IDs are Chris-owned).
+- MAIN RED since Chris's 5fb679d (contracts 1.0.3): ruff E501 contracts.py:11 (Chris to fix) and 15 pytest
+  failures (D36 marker finding origin llm violates new validator). Merges held. Escalated E501 to Chris.
+- Review f510f8d (D39): FIX FIRST (prompt list drift test). stream-a rebased onto main (2ef9791).
+  Delegated O3 -> overclaim_status migration + drift test (specs/2026-12-10-stream-a-overclaim-status.md).
+- stream-b returned bd1e88c (source enabled flag, S2 disabled); pytest red only from main. Reviewer started.
+  Stream-a follow-ups from stream-b: wiring.select_sources silently drops disabled; scripts "all four" help;
+  record_source_fixtures KeyError for S2.
