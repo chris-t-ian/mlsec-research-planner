@@ -221,3 +221,4 @@
   prompt errors can crash critic_node; blank normalised claim passes guard). Carrier flagged for Chris.
   Sent back to stream-a with the S2 default change (specs/2026-12-10-stream-a-O3-fixes-s2-default.md).
 - Re-review 3696314..864394f: MERGE (1413 passed).
+- MERGED O3: 0beea9b.
