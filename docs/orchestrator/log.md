@@ -207,3 +207,4 @@
 - Review acf659f: MERGE (1322 passed). Nits: recorder no 429 header log; manifest lacks auth flag.
 - MERGED OpenAlex: ed57e21.
 - Review fcf5e98: MERGE (1383 passed). Nits: N5 param table misleading (test_critic_checks.py:217), O1 single-space match, flag-off test checks absence only, Q2 msg vs label.
+- MERGED A2.4: ce74a26.
