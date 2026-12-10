@@ -294,3 +294,4 @@
 - MERGED redaction follow-ups: 0c56640.
 - Review 3176efb (D47 bake-off order): MERGE (1508). Lows: no exact-boundary test; stop_reason 'done' on mid-block exception; bare assert under -O. Spend can exceed cap via tokenizer undercount (last block) or unrecorded failed attempts (list price != invoice) -> verify with openrouter_usage before/after.
 - MERGED D47: f5948db.
+- Replay of remaining 7 runs appended to the ranking proposal. judge_max_papers by Chris's rule = 30 in both modes (worst ranks 152 score / 56 rerank, run 173851). Awaiting Chris: ranking mode + confirm 30.
