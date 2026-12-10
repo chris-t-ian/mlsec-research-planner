@@ -12,7 +12,6 @@ import re
 
 import yaml
 
-from mlsec_planner.agent.planner.overclaim import is_marker
 from mlsec_planner.contracts import (
     CriticFinding,
     ExperimentDesign,
@@ -154,8 +153,8 @@ def render_report_markdown(report: ResearchReport) -> str:
     if report.design is not None:
         out += _design(report.design)
     out += ["## Critic findings", ""]
-    # the O3 failed/skipped markers are warnings: they appear under "## Warnings" only
-    findings = [f for f in (report.critic.findings if report.critic else []) if not is_marker(f)]
+    # the O3 status (failed/skipped) appears once, as a warning under "## Warnings" (D40)
+    findings = report.critic.findings if report.critic else []
     out += [_finding(f) for f in findings] or ["- none"]
     out += ["", "## Cost", "", f"${report.cost_usd:.4f} over {report.n_llm_calls} LLM calls", ""]
     out += ["## Warnings", "", *_bullets(report.warnings)]

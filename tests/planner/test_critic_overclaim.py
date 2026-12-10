@@ -107,6 +107,53 @@ def test_o3_never_blocks_and_never_increments_revisions() -> None:
     assert "revisions" not in out
 
 
+# ---------------------------------------------------------------- overclaim_status (D40)
+
+
+def test_status_ok_with_zero_findings() -> None:
+    deps, _ = critic([pf.overclaim_reply()])
+    report = run(deps)["critic"]
+    assert report.overclaim_status == "ok" and o3(report) == []
+    assert overclaim.critic_warnings(report) == []
+
+
+def test_status_ok_with_findings() -> None:
+    deps, _ = critic([pf.overclaim_reply((CLAIM, PROBLEM, REWRITE))])
+    report = run(deps)["critic"]
+    assert report.overclaim_status == "ok" and len(o3(report)) == 1
+
+
+@pytest.mark.parametrize("steps", [[BAD_REPLY()] * 3, [ConnectionError("down")] * 3])
+def test_status_failed(steps: list[Any]) -> None:
+    deps, _ = critic(steps)
+    report = run(deps)["critic"]
+    assert report.overclaim_status == "failed" and o3(report) == []
+    assert overclaim.critic_warnings(report) == [overclaim.FAILED_WARNING]
+
+
+def test_status_skipped_budget() -> None:
+    deps, _ = critic([pf.overclaim_reply()])
+    report = run(deps, llm_calls=[], budget_usd=0.0001)["critic"]
+    assert report.overclaim_status == "skipped_budget"
+    assert overclaim.critic_warnings(report) == [overclaim.SKIPPED_WARNING]
+
+
+def test_status_disabled_without_assessment() -> None:
+    deps, chat = critic([pf.overclaim_reply()])
+    report = run(deps, assessment=None)["critic"]
+    assert report.overclaim_status == "disabled" and chat.requests == []
+    assert overclaim.critic_warnings(report) == []
+    assert overclaim.critic_warnings(None) == []
+
+
+def test_each_critic_pass_has_its_own_status() -> None:
+    deps, _ = critic([pf.overclaim_reply(), BAD_REPLY(), BAD_REPLY(), BAD_REPLY()])
+    first = run(deps, revisions=0)["critic"]
+    second = run(deps, revisions=1)["critic"]
+    assert (first.revision, first.overclaim_status) == (0, "ok")
+    assert (second.revision, second.overclaim_status) == (1, "failed")
+
+
 # -------------------------------------------------------------------------- failure
 
 
@@ -161,7 +208,7 @@ def test_budget_too_low_skips_with_warning_and_no_request() -> None:
     out = run(deps, llm_calls=[], budget_usd=0.0001)
     assert chat.requests == [] and "llm_calls" not in out and "status" not in out
     assert overclaim.critic_warnings(out["critic"]) == [overclaim.SKIPPED_WARNING]
-    assert o3(out["critic"])[0].message == overclaim.SKIPPED_WARNING
+    assert o3(out["critic"]) == [] and out["critic"].overclaim_status == "skipped_budget"
 
 
 def test_estimate_is_two_attempts_of_the_real_prompt() -> None:
@@ -253,14 +300,16 @@ def test_claim_without_content_after_normalisation_is_dropped(claim: str) -> Non
     assert o3(run(deps, design=d)["critic"]) == []
 
 
-def test_prompt_build_error_is_a_failed_marker_not_a_raise(tmp_path: Path) -> None:
+def test_prompt_build_error_raises_not_a_marker(tmp_path: Path) -> None:
+    """Chris reversed the D36 behaviour: a prompt error is a configuration bug (caught at graph
+    build), never an "overclaiming check failed" marker."""
     from mlsec_planner.agent.planner.prompt_files import PromptFiles
 
     llm, chat = pf.critic_llm_deps()
     empty = CriticDeps(SETTINGS, llm, NullSink(), prompts=PromptFiles(tmp_path))  # no files
-    out = run(empty)
-    assert overclaim.critic_warnings(out["critic"]) == [overclaim.FAILED_WARNING]
-    assert chat.requests == [] and "status" not in out
+    with pytest.raises(FileNotFoundError):
+        run(empty)
+    assert chat.requests == []
 
     def boom(text: str) -> int:
         raise RuntimeError("tokenizer")
@@ -283,3 +332,11 @@ def test_shipped_templates_accept_what_the_code_passes() -> None:
     d = state["design"].design
     assert system and state["idea"] in user and d.rationale in user
     assert "{" + "design" + "}" not in user and "{config}" not in user
+
+
+@pytest.mark.parametrize(("pad", "kept"), [(19, False), (20, True)])
+def test_claim_minimum_counts_normalised_characters(pad: int, kept: bool) -> None:
+    claim = "a" * pad + "-$" * 5  # raw length 29/30, normalised 19/20
+    d = f.design(design=DesignOut(**(f.design_out().model_dump() | {"rationale": f"x {claim} y"})))
+    deps, _ = critic([pf.overclaim_reply((claim, PROBLEM, REWRITE))])
+    assert bool(o3(run(deps, design=d)["critic"])) is kept

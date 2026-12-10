@@ -3,8 +3,9 @@
 One structured call (OverclaimOut) on CriticDeps.llm. Assessment, design and config derive
 from retrieved text or LLM output and are spotlighted; only the labels of the prompt files are
 instructions. Every item must quote the design verbatim, else the code drops it. A failed or
-budget-skipped check never fails the run: the node adds a marker finding and Gate 2 and the
-report show the matching warning (`critic_warnings`).
+budget-skipped check never fails the run: the node sets CriticReport.overclaim_status
+(contracts 1.0.3, D40) and Gate 2 and the report show the matching warning
+(`critic_warnings`).
 """
 
 from __future__ import annotations
@@ -30,6 +31,7 @@ from mlsec_planner.contracts import (
     LLMCall,
     NoveltyAssessment,
     OverclaimOut,
+    OverclaimStatus,
     PlannerState,
     RunStatus,
     normalize_for_quote_match,
@@ -42,8 +44,6 @@ logger = logging.getLogger(__name__)
 
 FAILED_WARNING = "overclaiming check failed"
 SKIPPED_WARNING = "overclaiming check skipped (budget)"
-# Marker findings carry the warning text as message; critic_warnings reads them back.
-_MARKERS = (FAILED_WARNING, SKIPPED_WARNING)
 
 # One call, one parse retry with feedback (llm.py): the worst case the budget check reserves.
 MAX_ATTEMPTS = 2
@@ -62,29 +62,20 @@ class OverclaimResult:
     findings: list[CriticFinding] = field(default_factory=list)
     calls: list[LLMCall] = field(default_factory=list)
 
+    @property
+    def status(self) -> OverclaimStatus:
+        return {"ok": "ok", "failed": "failed", "skipped": "skipped_budget"}[self.outcome]  # type: ignore[return-value]
+
+
+_STATUS_WARNINGS = {"failed": FAILED_WARNING, "skipped_budget": SKIPPED_WARNING}
+
 
 def critic_warnings(report: CriticReport | None) -> list[str]:
-    """Warnings for Gate 2 and ResearchReport.warnings: the O3 marker findings of the report."""
+    """Warnings for Gate 2 and ResearchReport.warnings, derived from overclaim_status."""
     if report is None:
         return []
-    return [f.message for f in report.findings if is_marker(f)]
-
-
-def is_marker(f: CriticFinding) -> bool:
-    return (
-        f.check == CheckName.OVERCLAIMING and f.origin == "llm" and f.message in _MARKERS
-    )  # real O3 findings start with "O3:"
-
-
-def _marker(message: str) -> CriticFinding:
-    return CriticFinding(
-        check=CheckName.OVERCLAIMING,
-        origin="llm",
-        severity="warning",
-        target="design",
-        message=message,
-        ref=None,
-    )
+    warning = _STATUS_WARNINGS.get(report.overclaim_status)
+    return [warning] if warning else []
 
 
 # ---------------------------------------------------------------------------- prompt
@@ -156,9 +147,9 @@ def _one_line(text: str) -> str:
 
 def _verbatim(claim: str, spans: list[str]) -> bool:
     c = claim.strip()
-    if not normalize_for_quote_match(c):  # only hyphens, $ and spaces: matches anything
-        return False
-    if not MIN_CLAIM_CHARS <= len(c) <= MAX_CLAIM_CHARS:
+    # Minimum on the normalised claim (D39): hyphens, $ and soft hyphens do not count, so a
+    # claim of filler characters cannot match anything.
+    if len(normalize_for_quote_match(c)) < MIN_CLAIM_CHARS or len(c) > MAX_CLAIM_CHARS:
         return False
     # The model saw the sanitized text (fake delimiters replaced), so accept either form.
     return any(quote_matches(c, s) or quote_matches(c, sanitize_source_text(s)) for s in spans)
@@ -200,19 +191,22 @@ def run_overclaim_check(
     assessment: NoveltyAssessment,
     design: ExperimentDesign,
 ) -> OverclaimResult:
-    """O3 for one design. Never raises and never stops the run: the result says whether the
-    check is ok, failed (parse failure after the retry, HTTP error) or skipped (budget).
+    """O3 for one design. Never stops the run: the result says whether the
+    check is ok, failed (parse failure after the retry, HTTP error, tokenizer error) or skipped
+    (budget). A prompt error raises: it is a configuration bug (D39).
 
     Budget: before the call, MAX_ATTEMPTS times the worst-case cost of the real prompt must
     fit what is left of the run budget, else the check is skipped; the guarded call checks
     every attempt again (llm_client.guarded_call) and a refusal there is a skip as well.
     """
     llm = deps.llm
+    # A prompt error (missing file, placeholder mismatch) is a configuration bug, caught at
+    # graph build (prompt_check.py); it is not converted to a marker here (D39).
+    system, user = overclaim_prompt(deps.prompts, state["idea"], assessment, design)
     try:
-        system, user = overclaim_prompt(deps.prompts, state["idea"], assessment, design)
         tokens = structured_prompt_tokens(llm, OverclaimOut, system, user)
-    except Exception as exc:  # a missing prompt file or tokenizer error must not stop the run
-        logger.warning("critic O3: prompt build failed: %s", type(exc).__name__)
+    except Exception as exc:  # a tokenizer error is not a prompt error and must not stop the run
+        logger.warning("critic O3: token count failed: %s", type(exc).__name__)
         return OverclaimResult("failed")
     estimate = MAX_ATTEMPTS * worst_case_cost(tokens, llm.max_tokens, llm.price)
     if not fits_budget(spent_usd(state), estimate, state.get("budget_usd", 0.0)):
@@ -233,11 +227,3 @@ def run_overclaim_check(
         len(findings),
     )
     return OverclaimResult("ok", findings, calls)
-
-
-def marker_for(result: OverclaimResult) -> CriticFinding | None:
-    if result.outcome == "failed":
-        return _marker(FAILED_WARNING)
-    if result.outcome == "skipped":
-        return _marker(SKIPPED_WARNING)
-    return None
