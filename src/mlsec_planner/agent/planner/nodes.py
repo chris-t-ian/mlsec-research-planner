@@ -19,6 +19,7 @@ from langchain_core.messages import (
 from langgraph.types import interrupt
 from pydantic import ValidationError
 
+from mlsec_planner.agent.planner import critic_checks
 from mlsec_planner.agent.planner.deps import (
     BudgetGuardDeps,
     CriticDeps,
@@ -64,6 +65,7 @@ from mlsec_planner.contracts import (
     MAX_REVISIONS,
     MAX_WORKERS,
     Confidence,
+    CriticFinding,
     CriticReport,
     DesignOut,
     ExperimentConfig,
@@ -96,7 +98,7 @@ from mlsec_planner.contracts import (
     spent_usd,
     template_for,
 )
-from mlsec_planner.experiments.estimate import compute_estimate
+from mlsec_planner.experiments.estimate import EstimateCoefficients, compute_estimate
 from mlsec_planner.tools.sources.base import SourceClient
 from mlsec_planner.tools.sources.dedupe import dedupe
 from mlsec_planner.tools.sources.ids import normalize_paper_id
@@ -712,23 +714,51 @@ def designer_node(state: PlannerState, deps: DesignerDeps) -> StateUpdate:
     return {"design": design, "llm_calls": calls}
 
 
-def critic_node(state: PlannerState, deps: CriticDeps) -> StateUpdate:
-    """Run every deterministic check in critic_checks plus the LLM overclaiming check
-    (OverclaimOut). Returns {"critic": CriticReport, "llm_calls": [...]}.
-    """
-    raise NotImplementedError
-
-
-CRITIC_IMPLEMENTED = False  # A2.4 flips this and deletes `critic_interim_node`
-CRITIC_PENDING_WARNING = "critic not implemented"
+OVERCLAIM_LLM_IMPLEMENTED = False  # O3 (LLM overclaiming item) is pending
+OVERCLAIM_LLM_PENDING_WARNING = "overclaiming LLM check not implemented"
 NO_REVISIONS_LEFT = "No revisions left: revise is not available. Choose approve or stop."
 
 
-def critic_interim_node(state: PlannerState) -> StateUpdate:
-    """Interim stand-in until critic_node exists (decision D32): a CriticReport with zero
-    findings, built in code, no LLM call. Gate 2 and the report carry the warning
-    CRITIC_PENDING_WARNING so nobody reads the empty report as "checked and clean"."""
-    return {"critic": CriticReport(revision=state.get("revisions", 0), findings=[])}
+def critic_node(
+    state: PlannerState,
+    deps: CriticDeps,
+    coefficients: EstimateCoefficients | None = None,
+) -> StateUpdate:
+    """Run every deterministic check of critic_checks (no LLM; O3 is pending, D34) and store
+    CriticReport(revision=state revisions, findings).
+
+    `coefficients` are the ones the designer used (cpu_hours_limit_local for C2).
+    When the report needs a redesign and revisions are left, the node increments `revisions`
+    (after_critic then routes to the designer); the report keeps the revision it was made
+    at. Assessment blockers never increment.
+    """
+    deps.sink.step_started("critic", "Critic", None)
+    design = state.get("design")
+    if design is None:  # routing never sends a run without a design here
+        raise RuntimeError("critic_node needs a design")
+    revisions = state.get("revisions", 0)
+    findings: list[CriticFinding] = []
+    assessment = assessment_for(state, current_plan(state))
+    context = state.get("judge_context")
+    if assessment is not None and context is not None:
+        findings += critic_checks.check_quote_match(assessment, context)
+    findings += critic_checks.check_baseline(design)
+    findings += critic_checks.check_seeds(design)
+    findings += critic_checks.check_sample_size(design)
+    limit = coefficients.cpu_hours_limit_local if coefficients is not None else None
+    findings += critic_checks.check_budget(design, limit)
+    findings += critic_checks.check_template_runnable(design)
+    findings += critic_checks.check_overclaiming(design)
+    report = CriticReport(revision=revisions, findings=findings)
+    update: StateUpdate = {"critic": report}
+    if report.needs_redesign and revisions < MAX_REVISIONS:
+        update["revisions"] = revisions + 1
+    deps.sink.step_finished(
+        "critic",
+        {"n_findings": len(findings), "blocked": report.blocked},
+        {"revision": revisions, "redesign": "revisions" in update},
+    )
+    return update
 
 
 def gate2_node(state: PlannerState, deps: Gate2Deps) -> StateUpdate:
@@ -756,8 +786,8 @@ def gate2_node(state: PlannerState, deps: Gate2Deps) -> StateUpdate:
         revisions_left=max(0, MAX_REVISIONS - revisions),
     )
     shown = request.model_dump(mode="json")
-    if not CRITIC_IMPLEMENTED:
-        shown["warnings"] = [CRITIC_PENDING_WARNING]
+    if not OVERCLAIM_LLM_IMPLEMENTED:
+        shown["warnings"] = [OVERCLAIM_LLM_PENDING_WARNING]
     deps.sink.step_started("gate2", "Gate 2", shown)
 
     while True:
@@ -816,8 +846,8 @@ def writer_node(state: PlannerState, deps: WriterDeps) -> StateUpdate:
     deps.sink.step_started("writer", "Writer", None)
     status = RunStatus.COMPLETED if is_running(state) else state["status"]
     warnings = [w for s, w in _STATUS_WARNINGS.items() if s == status]
-    if state.get("design") is not None and not CRITIC_IMPLEMENTED:
-        warnings.append(CRITIC_PENDING_WARNING)
+    if state.get("design") is not None and not OVERCLAIM_LLM_IMPLEMENTED:
+        warnings.append(OVERCLAIM_LLM_PENDING_WARNING)
     report = ResearchReport(
         run_id=state["run_id"],
         status=status,

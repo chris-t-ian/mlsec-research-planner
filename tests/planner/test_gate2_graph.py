@@ -1,5 +1,5 @@
-"""Gate 2 (interrupt/resume), after_critic / after_gate2 and the interim designer -> critic
-stand-in -> Gate 2 wiring (D32).
+"""Gate 2 (interrupt/resume), after_critic / after_gate2 and the designer -> critic -> Gate 2
+wiring (D32, D34).
 
 Runs under LANGGRAPH_STRICT_MSGPACK=true (tests/conftest.py) with the SQLite checkpointer, so
 every interrupt payload and resume value goes through the allow-listed serializer. The graph
@@ -143,24 +143,28 @@ def finding(**over: Any) -> Any:
     ],
 )
 def test_after_critic(findings: list[Any], revisions: int, expected: str) -> None:
-    critic = f.critic_report(findings=findings)
+    # the critic node increments `revisions` when it routes back; the report keeps the revision
+    # it was made at, which is what after_critic counts from (D34)
+    critic = f.critic_report(findings=findings, revision=revisions)
     assert routing.after_critic(f.planner_state(critic=critic, revisions=revisions)) == expected  # type: ignore[arg-type]
 
 
 # --------------------------------------------------------------------------- Gate 2 flow
 
 
-def test_interrupt_carries_request_and_interim_critic_warning(tmp_path: Path) -> None:
+def test_interrupt_carries_request_and_overclaim_warning(tmp_path: Path) -> None:
     sink = RecordingSink()
     g, _, saver, result = at_gate2(design_round(), tmp_path, sink)
     request = request_of(result)
     assert request.revisions_left == MAX_REVISIONS and request.error is None
-    assert request.critic.findings == [] and request.design.revision == 0
+    # the designer ran without estimate coefficients: only C1 (a warning) fires
+    assert [x.message[:3] for x in request.critic.findings] == ["C1:"]
+    assert request.design.revision == 0
     assert g.get_state(CFG).next == ("gate2",)
     started = [
         e.data for e in sink.events if e.kind == "step_started" and e.data["step_id"] == "gate2"
     ]
-    assert started and started[0]["input"]["warnings"] == [nodes.CRITIC_PENDING_WARNING]
+    assert started and started[0]["input"]["warnings"] == [nodes.OVERCLAIM_LLM_PENDING_WARNING]
     saver.conn.close()
 
 
@@ -169,7 +173,7 @@ def test_approve_completes_with_warning(tmp_path: Path) -> None:
     final = g.invoke(Command(resume=Gate2Decision(action="approve")), CFG)
     assert final["status"] == RunStatus.COMPLETED
     assert final["report"].design is not None
-    assert nodes.CRITIC_PENDING_WARNING in final["report"].warnings
+    assert nodes.OVERCLAIM_LLM_PENDING_WARNING in final["report"].warnings
     saver.conn.close()
 
 
