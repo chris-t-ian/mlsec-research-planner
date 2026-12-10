@@ -30,6 +30,7 @@ from mlsec_planner.agent.planner.deps import (
 )
 from mlsec_planner.agent.planner.llm_client import structured_client, tool_client
 from mlsec_planner.agent.planner.passage_scorer import PassageScorer, RerankerPassageScorer
+from mlsec_planner.agent.planner.prompt_check import validate_prompts
 from mlsec_planner.agent.planner.worker_tools import worker_tools
 from mlsec_planner.config import Settings
 from mlsec_planner.contracts import Source
@@ -102,6 +103,7 @@ def build_graph_deps(
 
     `worker_model` replaces the model of the literature workers only (bake-off); planner,
     judge, designer and critic keep the configured models."""
+    validate_prompts()  # fail fast, before any client is built (D39)
     infra = infra_factory(settings)
     try:
         selected = select_sources(clients_factory(infra, retrieval), sources)

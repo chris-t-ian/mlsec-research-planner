@@ -253,14 +253,16 @@ def test_claim_without_content_after_normalisation_is_dropped(claim: str) -> Non
     assert o3(run(deps, design=d)["critic"]) == []
 
 
-def test_prompt_build_error_is_a_failed_marker_not_a_raise(tmp_path: Path) -> None:
+def test_prompt_build_error_raises_not_a_marker(tmp_path: Path) -> None:
+    """Chris reversed the D36 behaviour: a prompt error is a configuration bug (caught at graph
+    build), never an "overclaiming check failed" marker."""
     from mlsec_planner.agent.planner.prompt_files import PromptFiles
 
     llm, chat = pf.critic_llm_deps()
     empty = CriticDeps(SETTINGS, llm, NullSink(), prompts=PromptFiles(tmp_path))  # no files
-    out = run(empty)
-    assert overclaim.critic_warnings(out["critic"]) == [overclaim.FAILED_WARNING]
-    assert chat.requests == [] and "status" not in out
+    with pytest.raises(FileNotFoundError):
+        run(empty)
+    assert chat.requests == []
 
     def boom(text: str) -> int:
         raise RuntimeError("tokenizer")
@@ -283,3 +285,11 @@ def test_shipped_templates_accept_what_the_code_passes() -> None:
     d = state["design"].design
     assert system and state["idea"] in user and d.rationale in user
     assert "{" + "design" + "}" not in user and "{config}" not in user
+
+
+@pytest.mark.parametrize(("pad", "kept"), [(19, False), (20, True)])
+def test_claim_minimum_counts_normalised_characters(pad: int, kept: bool) -> None:
+    claim = "a" * pad + "-$" * 5  # raw length 29/30, normalised 19/20
+    d = f.design(design=DesignOut(**(f.design_out().model_dump() | {"rationale": f"x {claim} y"})))
+    deps, _ = critic([pf.overclaim_reply((claim, PROBLEM, REWRITE))])
+    assert bool(o3(run(deps, design=d)["critic"])) is kept

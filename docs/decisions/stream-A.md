@@ -277,3 +277,11 @@ session prompts, not here.
 ### D38: Semantic Scholar out of the e2e and bake-off defaults (Chris, 2026-12-10)
 - Date: 2026-12-10
 - `--sources` defaults to `local_kb,arxiv,openalex` in scripts/run_planner_e2e.py and scripts/run_bakeoff.py; `semantic_scholar` stays selectable by name and `all` still means all four. Both scripts got `DEFAULT_SOURCES`, `parse_sources` and `build_parser` (so the default is testable); help text and docstrings updated. Production wiring (`build_graph_deps`) is unchanged.
+
+### D39: Prompt validation at graph build, O3 claim length (Chris, 2026-12-10)
+- Date: 2026-12-10
+- Startup: `prompt_check.validate_prompts()` (called first in `build_graph_deps`, before any client) loads the 5 system prompts and renders the 7 user templates with dummy values; `PROMPT_PLACEHOLDERS` is the code's side of the contract. A missing file, an unknown placeholder or a missing placeholder raises `config.ConfigError` ("Prompt file <name>.md ..."), naming the file only, never contents. System prompts are only loaded (braces in them are free text).
+- Question: validate designer prompts when `design_enabled` is off? Options: only when on / always. Choice: always, as Chris said "all prompts"; the shipped files always exist, so no flag-off configuration can break on it.
+- Test: tests/planner/test_prompt_check.py renders every shipped template (PromptFiles() defaults), loads every system prompt, and checks the error cases on fixture files. It asserts no wording.
+- O3: the claim minimum is 20 characters AFTER `normalize_for_quote_match` (replaces the "non-empty after normalisation" rule). The upper bound 300 stays on the raw stripped claim: Chris's rule names only the minimum, and the bound limits what the model may return, not what is matched.
+- Runtime catch removed from overclaim.py: a prompt error now raises. Tokenizer failure is not a prompt error and keeps the "overclaiming check failed" marker. Test `test_prompt_build_error_is_a_failed_marker_not_a_raise` became `test_prompt_build_error_raises_not_a_marker`. Marker carrier unchanged.

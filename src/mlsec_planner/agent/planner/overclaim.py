@@ -156,9 +156,9 @@ def _one_line(text: str) -> str:
 
 def _verbatim(claim: str, spans: list[str]) -> bool:
     c = claim.strip()
-    if not normalize_for_quote_match(c):  # only hyphens, $ and spaces: matches anything
-        return False
-    if not MIN_CLAIM_CHARS <= len(c) <= MAX_CLAIM_CHARS:
+    # Minimum on the normalised claim (D39): hyphens, $ and soft hyphens do not count, so a
+    # claim of filler characters cannot match anything.
+    if len(normalize_for_quote_match(c)) < MIN_CLAIM_CHARS or len(c) > MAX_CLAIM_CHARS:
         return False
     # The model saw the sanitized text (fake delimiters replaced), so accept either form.
     return any(quote_matches(c, s) or quote_matches(c, sanitize_source_text(s)) for s in spans)
@@ -200,19 +200,22 @@ def run_overclaim_check(
     assessment: NoveltyAssessment,
     design: ExperimentDesign,
 ) -> OverclaimResult:
-    """O3 for one design. Never raises and never stops the run: the result says whether the
-    check is ok, failed (parse failure after the retry, HTTP error) or skipped (budget).
+    """O3 for one design. Never stops the run: the result says whether the
+    check is ok, failed (parse failure after the retry, HTTP error, tokenizer error) or skipped
+    (budget). A prompt error raises: it is a configuration bug (D39).
 
     Budget: before the call, MAX_ATTEMPTS times the worst-case cost of the real prompt must
     fit what is left of the run budget, else the check is skipped; the guarded call checks
     every attempt again (llm_client.guarded_call) and a refusal there is a skip as well.
     """
     llm = deps.llm
+    # A prompt error (missing file, placeholder mismatch) is a configuration bug, caught at
+    # graph build (prompt_check.py); it is not converted to a marker here (D39).
+    system, user = overclaim_prompt(deps.prompts, state["idea"], assessment, design)
     try:
-        system, user = overclaim_prompt(deps.prompts, state["idea"], assessment, design)
         tokens = structured_prompt_tokens(llm, OverclaimOut, system, user)
-    except Exception as exc:  # a missing prompt file or tokenizer error must not stop the run
-        logger.warning("critic O3: prompt build failed: %s", type(exc).__name__)
+    except Exception as exc:  # a tokenizer error is not a prompt error and must not stop the run
+        logger.warning("critic O3: token count failed: %s", type(exc).__name__)
         return OverclaimResult("failed")
     estimate = MAX_ATTEMPTS * worst_case_cost(tokens, llm.max_tokens, llm.price)
     if not fits_budget(spent_usd(state), estimate, state.get("budget_usd", 0.0)):
