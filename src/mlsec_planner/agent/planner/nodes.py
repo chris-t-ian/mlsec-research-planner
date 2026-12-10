@@ -6,6 +6,7 @@ Progress is reported only through `deps.sink`.
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -448,7 +449,9 @@ def build_judge_context(state: PlannerState, deps: JudgeContextDeps) -> StateUpd
     papers count as judged.
 
     Papers without a passage are left out (nothing to quote). Papers are ranked by their
-    best passage score (unscored last), ties by retrieval order; at most
+    best passage score (unscored last; planner.judge_paper_ranking "score") or by their best
+    passage relevance from the scorer ("rerank", D42; falls back to score without a scorer
+    or when it fails), ties by retrieval order; at most
     planner.judge_max_papers papers with at most planner.judge_max_passages_per_paper
     passages each, best first: by reranker relevance when a scorer is injected and the paper
     has more passages than the cap, else by source score (D25).
@@ -466,19 +469,45 @@ def build_judge_context(state: PlannerState, deps: JudgeContextDeps) -> StateUpd
         return p.score if p.score is not None else float("-inf")
 
     position = {p.paper_id: i for i, p in enumerate(literature.papers)}
-    ranked = sorted(
-        (p for p in literature.papers if p.paper_id in by_paper),
+    candidates = [p for p in literature.papers if p.paper_id in by_paper]
+    by_score = sorted(
+        candidates,
         key=lambda p: (-max(score(x) for x in by_paper[p.paper_id]), position[p.paper_id]),
-    )[: cfg.judge_max_papers]
-    relevance, rescored, scorer_failed = _passage_relevance(
-        state, deps, [by_paper[p.paper_id] for p in ranked]
     )
+    relevance: dict[int, float] = {}
+    rescored = 0
+    scorer_failed = False
+    if cfg.judge_paper_ranking == "rerank" and deps.scorer is not None:
+        # Every passage is scored once; the same scores also choose the passages (D42).
+        relevance, rescored, scorer_failed = _passage_relevance(
+            state, deps, [by_paper[p.paper_id] for p in candidates], everything=True
+        )
+    if relevance:
+        ranked = sorted(
+            candidates,
+            key=lambda p: (
+                -max(relevance[id(x)] for x in by_paper[p.paper_id]),
+                position[p.paper_id],
+            ),
+        )[: cfg.judge_max_papers]
+    else:
+        ranked = by_score[: cfg.judge_max_papers]
+        if not scorer_failed:  # a failed scorer is not called a second time
+            relevance, rescored, scorer_failed = _passage_relevance(
+                state, deps, [by_paper[p.paper_id] for p in ranked]
+            )
+    cap = cfg.judge_max_passages_per_paper
+
+    def passage_key(group: list[Passage]) -> Callable[[Passage], float]:
+        # Relevance only for papers that need a cut (D25); the rest keep the source order.
+        if len(group) > cap:
+            return lambda x: -relevance.get(id(x), score(x))
+        return lambda x: -score(x)
+
     passages = [
         x
         for p in ranked
-        for x in sorted(by_paper[p.paper_id], key=lambda x: -relevance.get(id(x), score(x)))[
-            : cfg.judge_max_passages_per_paper
-        ]
+        for x in sorted(by_paper[p.paper_id], key=passage_key(by_paper[p.paper_id]))[:cap]
     ]
     context = JudgeContext(papers=ranked, passages=passages)
     deps.sink.step_finished(
@@ -495,15 +524,20 @@ def build_judge_context(state: PlannerState, deps: JudgeContextDeps) -> StateUpd
 
 
 def _passage_relevance(
-    state: PlannerState, deps: JudgeContextDeps, groups: list[list[Passage]]
+    state: PlannerState,
+    deps: JudgeContextDeps,
+    groups: list[list[Passage]],
+    *,
+    everything: bool = False,
 ) -> tuple[dict[int, float], int, bool]:
     """Relevance (max over idea and sub-questions) of the passages of papers that need a
     cut, keyed by id(passage), the number scored and whether the scorer failed. ({}, 0, ...)
     without a scorer or on any scorer failure (then the source scores decide, as before;
-    never fails the run). D25."""
+    never fails the run). D25. `everything`: score every passage, not only those of papers
+    over the cap (paper ranking by relevance, D42)."""
     cap = deps.settings.planner.judge_max_passages_per_paper
     plan = current_plan(state)
-    todo = [x for g in groups if len(g) > cap for x in g]
+    todo = [x for g in groups if everything or len(g) > cap for x in g]
     if deps.scorer is None or plan is None or not todo:
         return {}, 0, False
     queries = [plan.idea, *(q.question for q in plan.plan.sub_questions)]

@@ -265,6 +265,10 @@ class PlannerConfig(BaseModel):
     worker_max_tool_calls: int = Field(ge=1, le=12)
     judge_max_papers: int = Field(ge=1, le=50)
     judge_max_passages_per_paper: int = Field(ge=1, le=10)
+    # How papers are ordered before the judge_max_papers cut: "score" = best Passage.score
+    # (not comparable across queries and sources); "rerank" = best PassageScorer relevance
+    # over all their passages (D42). Chris 2026-12-10.
+    judge_paper_ranking: Literal["score", "rerank"] = "score"
     lit_top_k: int = Field(ge=1, le=25)
     # False: no fallback model, so every LLMCall is attributed to the model that answered
     # (llm.py prices a fallback answer at the primary model's price). Bake-off: false.
