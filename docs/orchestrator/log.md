@@ -222,3 +222,10 @@
   Sent back to stream-a with the S2 default change (specs/2026-12-10-stream-a-O3-fixes-s2-default.md).
 - Re-review 3696314..864394f: MERGE (1413 passed).
 - MERGED O3: 0beea9b.
+- Chris O3 review decisions (2026-12-10): fix 3 = >=20 chars after normalisation; fix 2 = render-test all
+  prompts + validate at graph build, no runtime conversion; S2 disabled in settings.yaml; contracts 1.0.3
+  CriticReport.overclaim_status (Chris), "do not merge O3 before 1.0.3"; models.critic role (same ID as judge)
+  + provider-prefix startup check.
+  NOTE: O3 had already been merged (0beea9b) before this decision arrived -> asked Chris: revert or fix forward.
+- Delegated: stream-a prompt validation + claim length (specs/2026-12-10-stream-a-prompt-validation.md);
+  stream-b source enabled flag (specs/2026-12-10-stream-b-source-enabled.md).
