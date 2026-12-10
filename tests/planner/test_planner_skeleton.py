@@ -4,7 +4,6 @@ objects and must raise NotImplementedError until implemented (strict xfail).
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from typing import Any
 
 import contract_factories as f
@@ -12,7 +11,7 @@ import planner_fakes as pf
 import pytest
 from pydantic import BaseModel, SecretStr
 
-from mlsec_planner.agent.planner import critic_checks, nodes
+from mlsec_planner.agent.planner import critic_checks
 from mlsec_planner.agent.planner.deps import (
     BudgetGuardDeps,
     CriticDeps,
@@ -66,25 +65,6 @@ GRAPH_DEPS = GraphDeps(
     checkpointer=None,
 )
 D = GRAPH_DEPS
-
-CALLS: dict[str, Callable[[], object]] = {
-    # nodes
-    "critic_node": lambda: nodes.critic_node(STATE, D.critic),
-    # routing
-    # critic checks
-    "check_quote_match": lambda: critic_checks.check_quote_match(f.assessment(), f.judge_context()),
-    "check_baseline": lambda: critic_checks.check_baseline(f.design()),
-    "check_seeds": lambda: critic_checks.check_seeds(f.design()),
-    "check_sample_size": lambda: critic_checks.check_sample_size(f.design()),
-    "check_budget": lambda: critic_checks.check_budget(f.design(), 0.5),
-    "check_template_runnable": lambda: critic_checks.check_template_runnable(f.design()),
-}
-
-
-@NOT_IMPLEMENTED
-@pytest.mark.parametrize("name", sorted(CALLS))
-def test_skeleton_not_implemented(name: str) -> None:
-    CALLS[name]()
 
 
 def test_every_deterministic_check_has_a_function() -> None:

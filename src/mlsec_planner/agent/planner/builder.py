@@ -47,7 +47,7 @@ def _after_budget_design(state: PlannerState) -> str:
 
 
 def _after_designer(state: PlannerState) -> str:
-    """A design was made -> critic (interim stand-in); a stop or failure -> writer."""
+    """A design was made -> critic; a stop or failure -> writer."""
     return "critic" if is_running(state) and state.get("design") is not None else "writer"
 
 
@@ -55,6 +55,11 @@ def _after_gate2(state: PlannerState) -> str:
     """A revision goes through the budget guard again before the designer runs."""
     target = routing.after_gate2(state)
     return "budget_design" if target == "designer" else target
+
+
+def _after_critic(state: PlannerState) -> str:
+    """A design blocker with revisions left goes through the budget guard to the designer."""
+    return "budget_design" if routing.after_critic(state) == "designer" else "gate2"
 
 
 def build_graph(deps: GraphDeps) -> CompiledStateGraph[PlannerState, Any, Any, Any]:
@@ -86,8 +91,15 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph[PlannerState, Any, Any, A
     design = deps.designer.settings.planner.design_enabled
     if design and guard.designer_llm is None:
         raise ValueError("planner.design_enabled needs BudgetGuardDeps.designer_llm")
-    if design:  # interim: designer -> critic stand-in -> gate2 (D32)
-        g.add_node("critic", nodes.critic_interim_node)
+    if design:  # designer -> critic -> (designer | gate2) (D32, D34)
+        g.add_node(
+            "critic",
+            partial(
+                nodes.critic_node,
+                deps=deps.critic,
+                coefficients=deps.designer.estimate_coefficients,
+            ),
+        )
         g.add_node("gate2", partial(nodes.gate2_node, deps=deps.gate2))
         g.add_node("budget_design", partial(nodes.budget_guard, deps=guard, phase="design"))
         g.add_node("designer", partial(nodes.designer_node, deps=deps.designer))
@@ -135,7 +147,7 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph[PlannerState, Any, Any, A
         g.add_conditional_edges("judge", _after_judge_design, ["gate1", "budget_design", "writer"])
         g.add_conditional_edges("budget_design", _after_budget_design, ["designer", "writer"])
         g.add_conditional_edges("designer", _after_designer, ["critic", "writer"])
-        g.add_edge("critic", "gate2")
+        g.add_conditional_edges("critic", _after_critic, ["budget_design", "gate2"])
         g.add_conditional_edges("gate2", _after_gate2, ["budget_design", "writer"])
     else:
         g.add_conditional_edges("judge", routing.after_judge, ["gate1", "writer"])

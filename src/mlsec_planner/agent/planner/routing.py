@@ -94,11 +94,13 @@ def after_judge(state: PlannerState) -> Literal["gate1", "designer", "writer"]:
 
 def after_critic(state: PlannerState) -> Literal["designer", "gate2"]:
     """A design-targeted blocker with revisions left -> designer; else gate2. Assessment
-    blockers never route (shown at Gate 2). The critic node (A2.4) must increment
-    `revisions` when it routes back, otherwise this loop could not end."""
+    blockers never route (shown at Gate 2).
+
+    The critic node has already incremented `revisions` when it routes back, so "left" is
+    counted at the revision the report was made at (critic.revision), the same number the
+    node tested; the loop ends at MAX_REVISIONS."""
     critic = state.get("critic")
-    revisions_left = MAX_REVISIONS - state.get("revisions", 0)
-    if critic is not None and critic.needs_redesign and revisions_left > 0:
+    if critic is not None and critic.needs_redesign and critic.revision < MAX_REVISIONS:
         return "designer"
     return "gate2"
 
