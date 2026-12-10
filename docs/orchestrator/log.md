@@ -284,3 +284,4 @@
 - Re-review 8dcaf8f: MERGE (1477 passed). Nit: build_judge_context docstring still says ties by retrieval order.
 - MERGED ranking: 5b19f87.
 - stream-a returned b0ae9df (D45 critic raises w/o assessment) + dbea693 (D46 bake-off prep); 1494 passed. Reviewer started. Reported: test_openalex.py fails alone (httpx INFO log contains key) -> stream-b after verification.
+- Review b0ae9df+dbea693: MERGE (1494). Confirmed: test_openalex alone -> httpx INFO line contains key (2 failures). Bake-off params conflict: 40 runs x 0.15 = 6.00 worst case > 1.50 cap (dry-run exits 2) -> Chris.
