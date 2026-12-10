@@ -199,3 +199,4 @@
 - 2026-12-10: Chris added docs/critic-checks.md v1.0 (d7650cf). stream-a ff to main.
   Delegated A2.4 deterministic critic + real critic node (specs/2026-12-10-stream-a-A2-4-critic.md).
   O3 (LLM overclaim) waits for a Chris prompt; N5 unknown-release interim = warning (asked Chris).
+- Chris decision OpenAlex key optional + 6 budget headers; delegated to stream-b (specs/2026-12-10-stream-b-openalex-key-headers.md); settings.yaml comment + .env.example per Chris.
