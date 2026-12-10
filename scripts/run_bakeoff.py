@@ -1,15 +1,23 @@
 """Worker model bake-off with REAL OpenRouter calls (costs money; run only with Chris's go).
 
     uv run python scripts/run_bakeoff.py --models <id>[,<id>...] --budget-per-run 0.10 \\
-        --max-total 2.00 [--ideas dev-01,dev-02] [--sources local_kb,arxiv,openalex|all] [--out DIR]
+        --max-total 2.00 [--ideas dev-01,dev-02] [--sources local_kb,arxiv,openalex|all] \\
+        [--out DIR] [--repeats N] [--model-param <model_id>:reasoning_effort=low] [--dry-run]
 
-Runs the planner graph on the dev ideas (benchmarks/novelty/dev.yaml, read-only) once per
-candidate worker model. The candidate replaces only the literature workers' model, in
+Runs the planner graph on the dev ideas (benchmarks/novelty/dev.yaml, read-only) --repeats
+times per candidate worker model. The candidate replaces only the literature workers' model, in
 memory; planner, judge and critic keep the configured models, planner.use_fallback_model is
 forced off for every run (every LLMCall names the model that answered) and
 config/settings.yaml is never written. Every candidate needs a price in models.prices.
 Sources: default local_kb,arxiv,openalex (Semantic Scholar only when named; "all" = all
 enabled sources).
+--model-param (repeatable) sets a request parameter on that candidate's worker client only, in
+memory (supported: reasoning_effort=low|medium|high, sent as OpenRouter reasoning.effort).
+--dry-run checks models, prices, critic-provider clash, params and sources and prints the planned
+run count and worst-case cost; it makes no LLM or network call.
+Summary columns follow Chris's priority: schema validity, tool-call errors, expected paper
+retrieved (in the merged literature, not the judge context), cost; then verdict accuracy and
+judge-citation score.
 Gate 1 is approved automatically. Writes one JSON per run, summary.json and summary.md to
 runs/bakeoff/<timestamp>/ (git-ignored). Not part of the test suite.
 """
@@ -19,8 +27,10 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import importlib.util
+import itertools
 import json
 import logging
+import re
 import sys
 import time
 from collections import Counter
@@ -29,6 +39,8 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from langchain_core.messages import AIMessage, BaseMessage
+from langchain_core.runnables import Runnable
+from langchain_openai import ChatOpenAI
 from pydantic import BaseModel, ValidationError
 
 from mlsec_planner.agent.planner.builder import initial_state
@@ -42,10 +54,11 @@ from mlsec_planner.config import (
     configure_logging,
     get_settings,
 )
-from mlsec_planner.contracts import NoveltyAssessment, PlannerState, Source
+from mlsec_planner.contracts import MergedLiterature, NoveltyAssessment, PlannerState, Source
 from mlsec_planner.events import NullSink
 from mlsec_planner.llm import AttemptHooks, LLMConfigError
 from mlsec_planner.retrieval.strategies import RetrievalDeps
+from mlsec_planner.tools.sources.factory import is_enabled
 from mlsec_planner.tools.sources.ids import normalize_paper_id
 from mlsec_planner.tools.sources.local_kb import LocalKBConfigError
 
@@ -132,6 +145,7 @@ class SchemaCounter:
 
     def __init__(self) -> None:
         self.failures = 0
+        self.tool_calls = 0  # all worker tool calls seen (denominator of schema validity)
 
 
 class _CountingToolLLM:
@@ -145,6 +159,7 @@ class _CountingToolLLM:
     ) -> AIMessage:
         ai: AIMessage = self._inner.invoke_messages(messages, hooks=hooks)
         for tc in ai.tool_calls:
+            self._counter.tool_calls += 1
             if tc["name"] not in self._known or isinstance(
                 parse_request(tc["args"], max_results_cap=25), list
             ):
@@ -159,6 +174,15 @@ def instrument_worker(wiring: Wiring) -> SchemaCounter:
     known = {tool_name(s) for s in worker.sources}
     worker.llm.llm = _CountingToolLLM(worker.llm.llm, known, counter)  # type: ignore[assignment]
     return counter
+
+
+def retrieved_expected(item: BenchmarkItem, literature: MergedLiterature | None) -> list[str]:
+    """Expected ids found among the merged literature papers (paper_id or alt_ids). This is what
+    the workers retrieved, before any cut for the judge context."""
+    if literature is None:
+        return []
+    have = {normalize_paper_id(i) for p in literature.papers for i in (p.paper_id, *p.alt_ids)}
+    return [e for e in item.expected_ids if normalize_paper_id(e) in have]
 
 
 class NodeCost(BaseModel):
@@ -183,6 +207,7 @@ class RunRecord(BaseModel):
     model: str
     idea_id: str
     outcome: str  # "ok" | "failed" | "skipped"
+    repeat: int = 1  # 1-based
     error: str | None = None
     status: str | None = None  # RunStatus of the graph run
     verdict: str | None = None
@@ -195,7 +220,9 @@ class RunRecord(BaseModel):
     quotes_verified: int = 0
     quotes_failed: int = 0
     scored: bool = False
+    expected_retrieved: list[str] = []  # expected ids in the merged literature (not judge context)
     schema_failures: int = 0
+    tool_calls: int = 0
     tool_errors: int = 0
     tool_error_kinds: dict[str, int] = {}
     sources_ok: list[str] = []
@@ -207,9 +234,12 @@ class RunRecord(BaseModel):
     wall_s: float = 0.0
 
 
-def _base(model: str, item: BenchmarkItem, outcome: str, error: str | None = None) -> RunRecord:
+def _base(
+    model: str, item: BenchmarkItem, outcome: str, error: str | None = None, repeat: int = 1
+) -> RunRecord:
     return RunRecord(
         model=model,
+        repeat=repeat,
         idea_id=item.id,
         outcome=outcome,
         error=error,
@@ -220,7 +250,13 @@ def _base(model: str, item: BenchmarkItem, outcome: str, error: str | None = Non
 
 
 def record_from_state(
-    model: str, item: BenchmarkItem, state: PlannerState, schema_failures: int, wall_s: float
+    model: str,
+    item: BenchmarkItem,
+    state: PlannerState,
+    schema_failures: int,
+    wall_s: float,
+    tool_calls: int = 0,
+    repeat: int = 1,
 ) -> RunRecord:
     score = score_assessment(item, state.get("assessment"))
     errors = state.get("errors", [])
@@ -228,12 +264,14 @@ def record_from_state(
     calls = state.get("llm_calls", [])
     report = state.get("report")
     status = report.status if report is not None else state.get("status")
-    rec = _base(model, item, "ok")
+    rec = _base(model, item, "ok", repeat=repeat)
     return rec.model_copy(
         update={
             **score.model_dump(),
             "status": status.value if status is not None else None,
+            "expected_retrieved": retrieved_expected(item, lit),
             "schema_failures": schema_failures,
+            "tool_calls": tool_calls,
             "tool_errors": len(errors),
             "tool_error_kinds": dict(Counter(e.kind for e in errors)),
             "sources_ok": [s.value for s in lit.sources_ok] if lit else [],
@@ -262,26 +300,35 @@ def check_models(settings: Settings, models: Sequence[str]) -> list[str]:
     unique = list(dict.fromkeys(m.strip() for m in models if m.strip()))
     if not unique:
         raise BakeoffSetupError("no candidate models given")
-    for m in unique:
-        try:
-            settings.models.price_for(m)
-        except KeyError:
-            raise BakeoffSetupError(f"models.prices has no entry for {m}; refusing") from None
+    missing = [m for m in unique if m not in settings.models.prices]
+    if missing:
+        raise BakeoffSetupError(
+            f"missing price: models.prices has no entry for {', '.join(missing)}. Add the dated "
+            "list price(s) to config/settings.yaml, then retry. Nothing was run."
+        )
     return unique
 
 
 def check_budget(
-    settings: Settings, n_models: int, n_ideas: int, budget_per_run: float, max_total: float
+    settings: Settings,
+    n_models: int,
+    n_ideas: int,
+    budget_per_run: float,
+    max_total: float,
+    repeats: int = 1,
 ) -> None:
     cap = settings.planner.run_budget_usd
     if not 0 < budget_per_run <= cap:
         raise BakeoffSetupError(f"--budget-per-run must be in (0, {cap}] (planner.run_budget_usd)")
     if max_total <= 0:
         raise BakeoffSetupError("--max-total must be positive")
-    worst = n_models * n_ideas * budget_per_run
+    if repeats < 1:
+        raise BakeoffSetupError("--repeats must be at least 1")
+    worst = n_models * n_ideas * repeats * budget_per_run
     if round(worst * 1e6) > round(max_total * 1e6):  # micro-USD: 6 x 0.1 must fit 0.6
         raise BakeoffSetupError(
-            f"{n_models} models x {n_ideas} ideas x ${budget_per_run:.2f} = ${worst:.2f} "
+            f"{n_models} models x {n_ideas} ideas x {repeats} repeats x ${budget_per_run:.2f} "
+            f"= ${worst:.2f} "
             f"exceeds --max-total ${max_total:.2f}"
         )
 
@@ -292,6 +339,68 @@ def check_out_dir(out: Path) -> None:
         (PROJECT_ROOT / "benchmarks").resolve() in resolved.parents
     ):
         raise BakeoffSetupError("--out must not be inside benchmarks/")
+
+
+# --------------------------------------------------------------------------- model params
+
+# key -> allowed values. Only reasoning_effort is supported; it goes out as OpenRouter's
+# `reasoning: {"effort": <value>}` request field through the ChatOpenAI client's extra_body.
+SUPPORTED_PARAMS: dict[str, frozenset[str]] = {
+    "reasoning_effort": frozenset({"low", "medium", "high"})
+}
+_PARAM_RE = re.compile(r"^(?P<model>.+):(?P<key>[^:=]+)=(?P<value>.+)$")
+
+ModelParams = dict[str, dict[str, str]]  # model id -> {key: value}
+
+
+def parse_model_params(specs: Sequence[str], models: Sequence[str]) -> ModelParams:
+    """--model-param values `<model_id>:<key>=<value>`. Unknown key, bad value, bad syntax or a
+    model that is not a candidate raises BakeoffSetupError (before any run)."""
+    out: ModelParams = {}
+    for spec in specs:
+        m = _PARAM_RE.match(spec.strip())
+        if m is None:
+            raise BakeoffSetupError(f"--model-param {spec!r}: expected <model_id>:<key>=<value>")
+        model, key, value = m["model"], m["key"].strip(), m["value"].strip()
+        if model not in models:
+            raise BakeoffSetupError(f"--model-param {spec!r}: {model} is not in --models")
+        if key not in SUPPORTED_PARAMS:
+            raise BakeoffSetupError(
+                f"--model-param {spec!r}: unknown key {key!r}; "
+                f"supported: {', '.join(sorted(SUPPORTED_PARAMS))}"
+            )
+        if value not in SUPPORTED_PARAMS[key]:
+            raise BakeoffSetupError(
+                f"--model-param {spec!r}: {key} must be one of "
+                f"{', '.join(sorted(SUPPORTED_PARAMS[key]))}"
+            )
+        out.setdefault(model, {})[key] = value
+    return out
+
+
+def _chat_openai(runnable: Any) -> ChatOpenAI:
+    """The ChatOpenAI inside a tool-bound / fallback-wrapped runnable."""
+    node: Any = runnable
+    for _ in range(5):
+        if isinstance(node, ChatOpenAI):
+            return node
+        node = getattr(node, "bound", None) or getattr(node, "runnable", None)
+        if node is None:
+            break
+    raise BakeoffSetupError("cannot apply --model-param: worker client is not a ChatOpenAI")
+
+
+def apply_model_params(tool_llm: Any, params: dict[str, str]) -> None:
+    """Set request parameters on the worker's ChatOpenAI, in memory. `tool_llm` is the
+    ChatToolCallingLLM of the worker client. settings.yaml is never touched."""
+    if not params:
+        return
+    model: Runnable[Any, Any] = tool_llm._model
+    chat = _chat_openai(model)
+    extra = dict(chat.extra_body or {})
+    if "reasoning_effort" in params:
+        extra["reasoning"] = {"effort": params["reasoning_effort"]}
+    chat.extra_body = extra
 
 
 # --------------------------------------------------------------------------- the run loop
@@ -306,8 +415,11 @@ class WiringFactory(Protocol):
 GraphRunner = Callable[[Wiring, PlannerState, str, str | None], Any]
 
 
-def default_wiring_factory(sources: list[Source] | None) -> WiringFactory:
-    """One infra per run; the candidate replaces the worker model only."""
+def default_wiring_factory(
+    sources: list[Source] | None, model_params: ModelParams | None = None
+) -> WiringFactory:
+    """One infra per run; the candidate replaces the worker model only (and gets its
+    --model-param values, in memory)."""
 
     def make(settings: Settings, model: str, checkpoint_path: Path) -> tuple[Wiring, SchemaCounter]:
         retrieval = RetrievalDeps.from_settings(settings)
@@ -320,6 +432,9 @@ def default_wiring_factory(sources: list[Source] | None) -> WiringFactory:
             worker_model=model,
         )
         try:
+            apply_model_params(
+                wiring.deps.literature_worker.llm.llm, (model_params or {}).get(model, {})
+            )
             return wiring, instrument_worker(wiring)
         except BaseException:
             wiring.close()
@@ -341,19 +456,28 @@ def run_one(
     wiring_factory: WiringFactory,
     graph_runner: GraphRunner,
     stamp: str,
+    repeat: int = 1,
 ) -> RunRecord:
-    """One (model, idea) run. Any failure becomes a record with outcome "failed"."""
-    run_id = f"bakeoff-{slug(model)}-{item.id}-{stamp}"
+    """One (model, idea, repeat) run. Any failure becomes a record with outcome "failed"."""
+    run_id = f"bakeoff-{slug(model)}-{item.id}-r{repeat}-{stamp}"
     started = time.monotonic()
     try:
         state = initial_state(settings, run_id=run_id, idea=agent_input(item), budget_usd=budget)
         wiring, counter = wiring_factory(settings, model, out / f"{run_id}.checkpoints.sqlite")
         result = graph_runner(wiring, state, run_id, "approve")  # closes the infra itself
-        return record_from_state(model, item, result, counter.failures, time.monotonic() - started)
+        return record_from_state(
+            model,
+            item,
+            result,
+            counter.failures,
+            time.monotonic() - started,
+            tool_calls=counter.tool_calls,
+            repeat=repeat,
+        )
     except Exception as exc:  # recorded; the bake-off continues. Class name only, no details.
         logger.warning("run %s failed (%s)", run_id, type(exc).__name__)
         logger.debug("run failed", exc_info=True)
-        rec = _base(model, item, "failed", type(exc).__name__)
+        rec = _base(model, item, "failed", type(exc).__name__, repeat)
         return rec.model_copy(update={"wall_s": time.monotonic() - started})
 
 
@@ -368,8 +492,9 @@ def run_bakeoff(
     wiring_factory: WiringFactory,
     graph_runner: GraphRunner,
     stamp: str | None = None,
+    repeats: int = 1,
 ) -> list[RunRecord]:
-    """All (model, idea) runs, model by model. Before each run, stops if the measured cost
+    """All (model, idea, repeat) runs, model by model. Before each run, stops if the measured cost
     so far plus one run's budget would exceed max_total; the rest are recorded as skipped.
     A run that raised has no measurable cost and is charged its full budget (worst case).
     Writes per-run JSON as it goes, and summary.json / summary.md at the end."""
@@ -385,9 +510,12 @@ def run_bakeoff(
             if provider(model) == critic_provider:  # would fail every run: no paid call (D43)
                 logger.warning("skipping %s: same provider as critic", model)
                 print(f"skipped: {model}: same provider as critic ({settings.models.critic})")
-                records += [_base(model, i, "skipped", SAME_PROVIDER) for i in items]
+                records += [
+                    _base(model, i, "skipped", SAME_PROVIDER, r)
+                    for i, r in itertools.product(items, range(1, repeats + 1))
+                ]
                 continue
-            for item in items:
+            for item, repeat in itertools.product(items, range(1, repeats + 1)):
                 if stopped or round((spent + budget_per_run) * 1e6) > round(max_total * 1e6):
                     if not stopped:
                         logger.warning(
@@ -397,14 +525,22 @@ def run_bakeoff(
                             max_total,
                         )
                     stopped = True
-                    records.append(_base(model, item, "skipped", "max-total reached"))
+                    records.append(_base(model, item, "skipped", "max-total reached", repeat))
                     continue
                 rec = run_one(
-                    cfg, model, item, budget_per_run, out, wiring_factory, graph_runner, stamp
+                    cfg,
+                    model,
+                    item,
+                    budget_per_run,
+                    out,
+                    wiring_factory,
+                    graph_runner,
+                    stamp,
+                    repeat,
                 )
                 spent += rec.cost_usd if rec.outcome == "ok" else budget_per_run
                 records.append(rec)
-                path = out / f"{slug(model)}__{item.id}.json"
+                path = out / f"{slug(model)}__{item.id}__r{repeat}.json"
                 path.write_text(rec.model_dump_json(indent=2), encoding="utf-8")
     finally:
         write_summary(out, records, spent, max_total)
@@ -414,45 +550,84 @@ def run_bakeoff(
 # --------------------------------------------------------------------------- summary
 
 
+def _rate(num: int, den: int) -> float | None:
+    return num / den if den else None
+
+
 def summarize(records: Sequence[RunRecord]) -> list[dict[str, Any]]:
-    """One row per model, over the runs that finished (skipped runs are not counted)."""
+    """One row per model, aggregated over its runs that finished (skipped runs not counted;
+    repeats are separate runs). Keys follow Chris's priority: schema validity, tool-call
+    errors, expected paper retrieved in the literature, cost; then verdict and score."""
     rows: list[dict[str, Any]] = []
     for model in dict.fromkeys(r.model for r in records):
         mine = [r for r in records if r.model == model and r.outcome != "skipped"]
         ok = [r for r in mine if r.outcome == "ok"]
         n = len(mine)
+        with_expected = [r for r in ok if r.expected_ids]
+        costs = [r.cost_usd for r in ok]
+        errs = [r.tool_errors for r in ok]
+        calls = sum(r.tool_calls for r in ok)
+        failures = sum(r.schema_failures for r in ok)
         rows.append(
             {
                 "model": model,
                 "runs": n,
                 "failed_runs": n - len(ok),
-                "score": sum(r.scored for r in mine),
+                "schema_failures": failures,
+                "tool_calls": calls,
+                "schema_failure_rate": _rate(failures, calls),
+                "tool_errors": sum(errs),
+                "tool_errors_min": min(errs) if errs else None,
+                "tool_errors_max": max(errs) if errs else None,
+                "expected_retrieved": sum(bool(r.expected_retrieved) for r in with_expected),
+                "expected_retrieved_n": len(with_expected),
+                "mean_cost_usd": (sum(costs) / len(costs)) if costs else None,
+                "max_cost_usd": max(costs) if costs else None,
+                "total_cost_usd": sum(costs),
                 "verdict_ok": sum(r.verdict_ok for r in mine),
+                "score": sum(r.scored for r in mine),
+                # kept for older readers: judge-citation based, not the retrieval metric
                 "expected_found": sum(bool(r.expected_found) for r in mine),
-                "schema_failures": sum(r.schema_failures for r in mine),
-                "tool_errors": sum(r.tool_errors for r in mine),
-                "mean_cost_usd": (sum(r.cost_usd for r in ok) / len(ok)) if ok else None,
             }
         )
     return rows
 
 
+def _usd(value: float | None) -> str:
+    return "-" if value is None else f"{value:.4f}"
+
+
 def render_markdown(rows: Sequence[dict[str, Any]], spent: float, max_total: float) -> str:
     lines = [
-        "| model | runs | score | verdict accuracy | expected found | schema failures "
-        "| tool errors | mean cost (USD) |",
+        "| model | runs | schema failures / tool calls | tool errors (total, min-max) "
+        "| expected retrieved (literature) | mean cost / max / total (USD) "
+        "| verdict accuracy | judge-citation score |",
         "|---|---|---|---|---|---|---|---|",
     ]
     for r in rows:
         n = r["runs"]
-        cost = "-" if r["mean_cost_usd"] is None else f"{r['mean_cost_usd']:.4f}"
         failed = f" ({r['failed_runs']} failed)" if r["failed_runs"] else ""
+        rate = r["schema_failure_rate"]
+        rate_txt = "" if rate is None else f" = {rate:.1%}"
+        errs = (
+            f"{r['tool_errors']} ({r['tool_errors_min']}-{r['tool_errors_max']})"
+            if r["tool_errors_min"] is not None
+            else "-"
+        )
         lines.append(
-            f"| {r['model']} | {n}{failed} | {r['score']}/{n} | {r['verdict_ok']}/{n} "
-            f"| {r['expected_found']}/{n} | {r['schema_failures']} | {r['tool_errors']} "
-            f"| {cost} |"
+            f"| {r['model']} | {n}{failed} "
+            f"| {r['schema_failures']}/{r['tool_calls']}{rate_txt} | {errs} "
+            f"| {r['expected_retrieved']}/{r['expected_retrieved_n']} "
+            f"| {_usd(r['mean_cost_usd'])} / {_usd(r['max_cost_usd'])} "
+            f"/ {_usd(r['total_cost_usd'])} "
+            f"| {r['verdict_ok']}/{n} | {r['score']}/{n} |"
         )
     lines.append("")
+    lines.append(
+        "Expected retrieved counts runs where an expected paper is in the merged literature "
+        "(items without expected ids are left out; n is shown). Score = verdict acceptable and "
+        "an expected paper cited with a verified quote."
+    )
     lines.append(f"Measured total cost: ${spent:.4f} of --max-total ${max_total:.2f}.")
     lines.append("Costs are list price (no prompt-cache discount for anthropic/* models).")
     return "\n".join(lines) + "\n"
@@ -497,23 +672,105 @@ def build_parser() -> argparse.ArgumentParser:
         f"(all enabled sources; default {DEFAULT_SOURCES}: Semantic Scholar only when named)",
     )
     parser.add_argument("--out", type=Path, default=None, help="default runs/bakeoff/<timestamp>/")
+    parser.add_argument("--repeats", type=int, default=1, help="runs per (model, idea), default 1")
+    parser.add_argument(
+        "--model-param",
+        action="append",
+        default=[],
+        metavar="MODEL:KEY=VALUE",
+        help="request parameter for one candidate's worker client, in memory only "
+        f"(repeatable; keys: {', '.join(SUPPORTED_PARAMS)}), e.g. "
+        "openai/gpt-5.4-nano-20260317:reasoning_effort=low",
+    )
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="validate everything and print the planned runs and worst-case cost; no calls",
+    )
     return parser
 
 
-def main() -> int:
-    args = build_parser().parse_args()
+class Plan(BaseModel):
+    models: list[str]
+    skipped_models: list[str]  # same provider as the critic: never run
+    ideas: list[str]
+    repeats: int
+    runs: int
+    worst_case_usd: float
+    max_total: float
+    budget_per_run: float
+    sources: list[str]
+    model_params: dict[str, dict[str, str]]
+
+
+def check_sources(settings: Settings, chosen: list[Source] | None) -> list[Source]:
+    """The sources a run would use; a disabled one named explicitly is refused here."""
+    enabled = [s for s in Source if is_enabled(settings, s)]
+    if chosen is None:
+        return enabled
+    off = [s.value for s in chosen if s not in enabled]
+    if off:
+        raise BakeoffSetupError(
+            f"source(s) {', '.join(off)} disabled in config/settings.yaml "
+            "(sources.<name>.enabled: false); enable them there or leave them out"
+        )
+    return chosen
+
+
+def make_plan(settings: Settings, args: argparse.Namespace, items: Sequence[BenchmarkItem]) -> Plan:
+    """Every pre-run check, no LLM or network call. Raises BakeoffSetupError / ConfigError."""
+    models = check_models(settings, args.models.split(","))
+    params = parse_model_params(args.model_param, models)
+    check_budget(
+        settings, len(models), len(items), args.budget_per_run, args.max_total, args.repeats
+    )
+    sources = check_sources(settings, parse_sources(args.sources))
+    critic = provider(settings.models.critic)
+    skipped = [m for m in models if provider(m) == critic]
+    runs = (len(models) - len(skipped)) * len(items) * args.repeats
+    return Plan(
+        models=models,
+        skipped_models=skipped,
+        ideas=[i.id for i in items],
+        repeats=args.repeats,
+        runs=runs,
+        worst_case_usd=round(runs * args.budget_per_run, 6),
+        max_total=args.max_total,
+        budget_per_run=args.budget_per_run,
+        sources=[s.value for s in sources],
+        model_params=params,
+    )
+
+
+def print_plan(plan: Plan) -> None:
+    print("dry run: nothing is called, nothing is written")
+    print(f"models: {', '.join(m for m in plan.models if m not in plan.skipped_models)}")
+    for m in plan.skipped_models:
+        print(f"  skipped: {m} (same provider as critic)")
+    for m, p in plan.model_params.items():
+        print(f"  params for {m}: {p}")
+    print(f"ideas: {len(plan.ideas)} ({', '.join(plan.ideas)}); repeats: {plan.repeats}")
+    print(f"sources: {', '.join(plan.sources)}")
+    print(
+        f"planned runs: {plan.runs}; worst case ${plan.worst_case_usd:.2f} "
+        f"({plan.runs} x ${plan.budget_per_run:.2f}); --max-total ${plan.max_total:.2f}"
+    )
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
 
     try:
         settings = get_settings()
         configure_logging(settings.logging.level)
-        models = check_models(settings, args.models.split(","))
         by_id = {i.id: i for i in load_benchmark(BENCHMARK)}
         ids = list(by_id) if args.ideas == "all" else [i.strip() for i in args.ideas.split(",")]
         unknown = [i for i in ids if i not in by_id]
         if unknown:
             raise BakeoffSetupError(f"unknown idea ids {unknown}; known: {', '.join(by_id)}")
         items = [by_id[i] for i in ids]
-        check_budget(settings, len(models), len(items), args.budget_per_run, args.max_total)
+        plan = make_plan(settings, args, items)
+        models = plan.models
         stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
         out = args.out or OUT_ROOT / stamp
         check_out_dir(out)
@@ -529,8 +786,14 @@ def main() -> int:
         print(f"Setup failed: {exc}", file=sys.stderr)
         return 2
 
+    if args.dry_run:
+        print_plan(plan)
+        return 0
+
     e2e = _load_e2e()
-    print(f"bake-off: {len(models)} models x {len(items)} ideas, out {out}")
+    print(
+        f"bake-off: {len(models)} models x {len(items)} ideas x {args.repeats} repeats, out {out}"
+    )
     try:
         records = run_bakeoff(
             settings,
@@ -539,9 +802,10 @@ def main() -> int:
             budget_per_run=args.budget_per_run,
             max_total=args.max_total,
             out=out,
-            wiring_factory=default_wiring_factory(chosen),
+            wiring_factory=default_wiring_factory(chosen, plan.model_params),
             graph_runner=e2e.run_graph,
             stamp=stamp,
+            repeats=args.repeats,
         )
     except KeyboardInterrupt:
         print("\ninterrupted; partial summary written")
