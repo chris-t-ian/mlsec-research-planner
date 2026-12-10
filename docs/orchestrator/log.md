@@ -217,3 +217,6 @@
 - stream-a returned e25f206 (D35: N1 dropped, nits) + 3696314 (D36/D37: O3); 1404 passed. Reviewer started.
   Correction: my earlier claim "models.critic exists" was wrong; settings.yaml has main/judge/fallback/eval_judge only.
   O3 uses the judge client (gemini) for now. Escalated to Chris: add models.critic + "critic" Role on main?
+- Review e25f206..3696314: FIX FIRST (marker twice in Markdown; shipped critic prompts untested and
+  prompt errors can crash critic_node; blank normalised claim passes guard). Carrier flagged for Chris.
+  Sent back to stream-a with the S2 default change (specs/2026-12-10-stream-a-O3-fixes-s2-default.md).
