@@ -19,7 +19,7 @@ from langchain_core.messages import (
 from langgraph.types import interrupt
 from pydantic import ValidationError
 
-from mlsec_planner.agent.planner import critic_checks
+from mlsec_planner.agent.planner import critic_checks, overclaim
 from mlsec_planner.agent.planner.deps import (
     BudgetGuardDeps,
     CriticDeps,
@@ -714,8 +714,6 @@ def designer_node(state: PlannerState, deps: DesignerDeps) -> StateUpdate:
     return {"design": design, "llm_calls": calls}
 
 
-OVERCLAIM_LLM_IMPLEMENTED = False  # O3 (LLM overclaiming item) is pending
-OVERCLAIM_LLM_PENDING_WARNING = "overclaiming LLM check not implemented"
 NO_REVISIONS_LEFT = "No revisions left: revise is not available. Choose approve or stop."
 
 
@@ -724,8 +722,12 @@ def critic_node(
     deps: CriticDeps,
     coefficients: EstimateCoefficients | None = None,
 ) -> StateUpdate:
-    """Run every deterministic check of critic_checks (no LLM; O3 is pending, D34) and store
-    CriticReport(revision=state revisions, findings).
+    """Run every deterministic check of critic_checks, then O3 (the LLM overclaiming check,
+    overclaim.py, D36) and store CriticReport(revision=state revisions, findings).
+
+    O3 findings are warnings and never route. If O3 fails or is skipped for budget the run
+    goes on: the report carries a marker finding (overclaim.critic_warnings) and its LLMCalls
+    are returned in "llm_calls".
 
     `coefficients` are the ones the designer used (cpu_hours_limit_local for C2).
     When the report needs a redesign and revisions are left, the node increments `revisions`
@@ -749,8 +751,18 @@ def critic_node(
     findings += critic_checks.check_budget(design, limit)
     findings += critic_checks.check_template_runnable(design)
     findings += critic_checks.check_overclaiming(design)
+    calls: list[LLMCall] = []
+    if assessment is not None:
+        o3 = overclaim.run_overclaim_check(state, deps, assessment, design)
+        findings += o3.findings
+        calls = o3.calls
+        marker = overclaim.marker_for(o3)
+        if marker is not None:
+            findings.append(marker)
     report = CriticReport(revision=revisions, findings=findings)
     update: StateUpdate = {"critic": report}
+    if calls:
+        update["llm_calls"] = calls
     if report.needs_redesign and revisions < MAX_REVISIONS:
         update["revisions"] = revisions + 1
     deps.sink.step_finished(
@@ -786,8 +798,7 @@ def gate2_node(state: PlannerState, deps: Gate2Deps) -> StateUpdate:
         revisions_left=max(0, MAX_REVISIONS - revisions),
     )
     shown = request.model_dump(mode="json")
-    if not OVERCLAIM_LLM_IMPLEMENTED:
-        shown["warnings"] = [OVERCLAIM_LLM_PENDING_WARNING]
+    shown["warnings"] = overclaim.critic_warnings(critic)
     deps.sink.step_started("gate2", "Gate 2", shown)
 
     while True:
@@ -846,8 +857,7 @@ def writer_node(state: PlannerState, deps: WriterDeps) -> StateUpdate:
     deps.sink.step_started("writer", "Writer", None)
     status = RunStatus.COMPLETED if is_running(state) else state["status"]
     warnings = [w for s, w in _STATUS_WARNINGS.items() if s == status]
-    if state.get("design") is not None and not OVERCLAIM_LLM_IMPLEMENTED:
-        warnings.append(OVERCLAIM_LLM_PENDING_WARNING)
+    warnings += overclaim.critic_warnings(state.get("critic"))
     report = ResearchReport(
         run_id=state["run_id"],
         status=status,

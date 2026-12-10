@@ -146,3 +146,20 @@ def test_emphasis_strikethrough_and_entities_keep_their_visible_characters() -> 
         assert "<em>" not in html and "<strong>" not in html and "<s>" not in html
         visible = re.sub(r"<[^>]+>", "", html).strip().replace("&amp;", "&")
         assert visible == raw
+
+
+def test_o3_marker_is_a_warning_only_not_a_critic_finding() -> None:
+    from mlsec_planner.agent.planner import overclaim
+
+    marker = overclaim.marker_for(overclaim.OverclaimResult("failed"))
+    assert marker is not None
+    real = f.critic_finding(message="B1: add a baseline.")
+    report = f.research_report(
+        critic=f.critic_report(findings=[real, marker]), warnings=[overclaim.FAILED_WARNING]
+    )
+    md = render_report_markdown(report)
+    findings, warnings = md.split("## Cost")[0], md.split("## Warnings")[1]
+    assert overclaim.FAILED_WARNING not in findings and "B1" in findings
+    assert md.count(overclaim.FAILED_WARNING) == 1 and overclaim.FAILED_WARNING in warnings
+    only = f.research_report(critic=f.critic_report(findings=[marker]), warnings=[])
+    assert "## Critic findings\n\n- none" in render_report_markdown(only)

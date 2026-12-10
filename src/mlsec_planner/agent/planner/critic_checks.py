@@ -29,7 +29,6 @@ QUOTE_MATCHER: Callable[[str, str], bool] = quote_matches
 # Thresholds, one named constant per row (docs/critic-checks.md).
 MIN_BASELINES_MIA = 2  # B2
 RECOMMENDED_SEEDS = 5  # S1, Ward et al. use 5
-TPR_1E2_MIN_NONMEMBERS = 1000  # N1
 MIN_SAE_PROMPTS = 100  # N4
 # N5: d_sae per SAE release. Exactly one entry, taken from the table; invent no others.
 SAE_D_SAE: dict[str, int] = {"gpt2-small-res-jb": 24576}
@@ -40,7 +39,14 @@ OVERCLAIM_FIELDS_O1: tuple[str, ...] = ("rationale", "expected_outcome")
 FORBIDDEN_CLAIM_METRIC = "tpr_at_fpr_0"
 OVERCLAIM_FIELDS_O2: tuple[str, ...] = ("expected_outcome", "falsified_if")
 
-_PHRASE_RES = {p: re.compile(rf"\b{re.escape(p)}\b", re.IGNORECASE) for p in OVERCLAIM_PHRASES}
+
+def _phrase_re(phrase: str) -> re.Pattern[str]:
+    """Whole-word, case-insensitive; any whitespace run (newline, double space) between words."""
+    words = r"\s+".join(re.escape(w) for w in phrase.split())
+    return re.compile(rf"\b{words}\b", re.IGNORECASE)
+
+
+_PHRASE_RES = {p: _phrase_re(p) for p in OVERCLAIM_PHRASES}
 _O2_RE = re.compile(rf"(?<!\w){FORBIDDEN_CLAIM_METRIC}(?!\w|\.\d)", re.IGNORECASE)
 _SAFE_RELEASE = re.compile(r"[A-Za-z0-9._\-]{1,60}")
 
@@ -186,7 +192,7 @@ def _release_text(release: str) -> str:
 
 
 def check_sample_size(design: ExperimentDesign) -> list[CriticFinding]:
-    """N1 to N3 (MIA), N4 and N5 (SAE)."""
+    """N2, N3 (MIA), N4 and N5 (SAE). N1 was dropped by Chris (D35)."""
     c = design.config
     out: list[CriticFinding] = []
 
@@ -194,13 +200,6 @@ def check_sample_size(design: ExperimentDesign) -> list[CriticFinding]:
         out.append(_finding(CheckName.SAMPLE_SIZE, severity, "design", message, ref))
 
     if isinstance(c, MIAGenLRAConfig):
-        if "tpr_at_fpr_1e-2" in c.metrics and c.n_target_nonmembers < TPR_1E2_MIN_NONMEMBERS:
-            add(
-                "warning",
-                f"N1: tpr_at_fpr_1e-2 needs n_target_nonmembers >= {TPR_1E2_MIN_NONMEMBERS} "
-                "for a usable confidence interval.",
-                "config",
-            )
         if c.n_target_members != c.n_target_nonmembers:
             add(
                 "warning", "N2: n_target_members and n_target_nonmembers should be equal.", "config"

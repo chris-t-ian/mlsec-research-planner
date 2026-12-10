@@ -81,7 +81,7 @@ def make_graph(steps: list[Any], tmp_path: Path, sink: Any = None) -> tuple[Any,
         judge_context=JudgeContextDeps(settings, sink),
         judge=JudgeDeps(settings, judge, sink, prompts=pf.PROMPTS),
         designer=DesignerDeps(settings, designer, sink, prompts=pf.PROMPTS),
-        critic=CriticDeps(settings, judge, sink),
+        critic=CriticDeps(settings, pf.critic_llm_deps()[0], sink, prompts=pf.PROMPTS),
         gate2=Gate2Deps(sink),
         writer=WriterDeps(settings, sink),
         budget_guard=BudgetGuardDeps(
@@ -152,7 +152,7 @@ def test_after_critic(findings: list[Any], revisions: int, expected: str) -> Non
 # --------------------------------------------------------------------------- Gate 2 flow
 
 
-def test_interrupt_carries_request_and_overclaim_warning(tmp_path: Path) -> None:
+def test_interrupt_carries_request_and_no_warning_when_o3_ran(tmp_path: Path) -> None:
     sink = RecordingSink()
     g, _, saver, result = at_gate2(design_round(), tmp_path, sink)
     request = request_of(result)
@@ -164,16 +164,16 @@ def test_interrupt_carries_request_and_overclaim_warning(tmp_path: Path) -> None
     started = [
         e.data for e in sink.events if e.kind == "step_started" and e.data["step_id"] == "gate2"
     ]
-    assert started and started[0]["input"]["warnings"] == [nodes.OVERCLAIM_LLM_PENDING_WARNING]
+    assert started and started[0]["input"]["warnings"] == []
     saver.conn.close()
 
 
-def test_approve_completes_with_warning(tmp_path: Path) -> None:
+def test_approve_completes_without_warning(tmp_path: Path) -> None:
     g, _, saver, _ = at_gate2(design_round(), tmp_path)
     final = g.invoke(Command(resume=Gate2Decision(action="approve")), CFG)
     assert final["status"] == RunStatus.COMPLETED
     assert final["report"].design is not None
-    assert nodes.OVERCLAIM_LLM_PENDING_WARNING in final["report"].warnings
+    assert final["report"].warnings == []
     saver.conn.close()
 
 

@@ -117,7 +117,9 @@ def build_graph_deps(
             judge_context=JudgeContextDeps(settings, sink, scorer),
             judge=JudgeDeps(settings, judge_llm, sink),
             designer=DesignerDeps(settings, planner_llm, sink),  # used when planner.design_enabled
-            critic=CriticDeps(settings, judge_llm, sink),  # not wired this session
+            critic=CriticDeps(
+                settings, judge_llm, sink
+            ),  # O3 runs on the judge model (no models.critic yet, D36)
             gate2=Gate2Deps(sink),
             writer=WriterDeps(settings, sink),
             budget_guard=BudgetGuardDeps(

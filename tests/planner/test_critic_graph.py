@@ -58,8 +58,10 @@ def make(
     *,
     design_enabled: bool = True,
     coefficients: EstimateCoefficients | None = None,
+    critic: Any = None,
+    sink: Any = None,
 ) -> tuple[Any, Any, Any]:
-    sink = NullSink()
+    sink = sink or NullSink()
     planner_cfg = SETTINGS.planner.model_copy(update={"design_enabled": design_enabled})
     settings = SETTINGS.model_copy(update={"planner": planner_cfg})
     planner, _ = pf.llm_deps([])
@@ -77,7 +79,7 @@ def make(
         designer=DesignerDeps(
             settings, designer, sink, prompts=pf.PROMPTS, estimate_coefficients=coefficients
         ),
-        critic=CriticDeps(settings, judge, sink),
+        critic=CriticDeps(settings, critic or pf.critic_llm_deps()[0], sink, prompts=pf.PROMPTS),
         gate2=Gate2Deps(sink),
         writer=WriterDeps(settings, sink),
         budget_guard=BudgetGuardDeps(
@@ -172,25 +174,34 @@ def test_clean_design_goes_straight_to_gate2(tmp_path: Path) -> None:
     saver.conn.close()
 
 
-def test_flag_off_graph_has_no_critic(tmp_path: Path) -> None:
+FLAG_OFF_NODES = {
+    "__start__", "__end__", "planner", "gate1", "budget_literature", "literature_worker",
+    "merge", "build_judge_context", "budget_judge", "judge", "writer",
+}  # fmt: skip
+FLAG_OFF_EDGES = {
+    ("__start__", "planner"), ("planner", "gate1"), ("planner", "writer"),
+    ("gate1", "planner"), ("gate1", "budget_literature"), ("gate1", "writer"),
+    ("budget_literature", "literature_worker"), ("budget_literature", "writer"),
+    ("literature_worker", "merge"), ("merge", "literature_worker"),
+    ("merge", "build_judge_context"), ("build_judge_context", "budget_judge"),
+    ("budget_judge", "judge"), ("budget_judge", "writer"),
+    ("judge", "gate1"), ("judge", "writer"), ("writer", "__end__"),
+}  # fmt: skip
+
+
+def test_flag_off_graph_is_exactly_the_pre_design_graph(tmp_path: Path) -> None:
     g, _, saver = make([], tmp_path, design_enabled=False)
-    names = set(g.get_graph().nodes)
-    assert not {"critic", "designer", "gate2", "budget_design"} & names
+    graph = g.get_graph()
+    assert set(graph.nodes) == FLAG_OFF_NODES
+    assert {(e.source, e.target) for e in graph.edges} == FLAG_OFF_EDGES
     saver.conn.close()
-
-
-def test_critic_node_makes_no_llm_call() -> None:
-    sink = NullSink()
-    state = f.planner_state(design=f.design(), revisions=0)
-    out = nodes.critic_node(state, CriticDeps(SETTINGS, None, sink))  # type: ignore[arg-type]
-    assert set(out) == {"critic"}  # no llm_calls, no revisions without a design blocker
-    assert out["critic"].revision == 0
 
 
 def test_no_stand_in_left() -> None:
     assert not hasattr(nodes, "critic_interim_node")
     assert not hasattr(nodes, "CRITIC_IMPLEMENTED")
-    assert nodes.OVERCLAIM_LLM_IMPLEMENTED is False
+    assert not hasattr(nodes, "OVERCLAIM_LLM_IMPLEMENTED")
+    assert not hasattr(nodes, "OVERCLAIM_LLM_PENDING_WARNING")
 
 
 @pytest.mark.parametrize("revisions", [0, MAX_REVISIONS - 1, MAX_REVISIONS])
@@ -198,7 +209,7 @@ def test_critic_node_increments_only_with_revisions_left(revisions: int) -> None
     design = f.design(config=f.mia_config(baselines=["dcr_diff"]), estimate=f.estimate())
     out = nodes.critic_node(
         f.planner_state(design=design, revisions=revisions),
-        CriticDeps(SETTINGS, None, NullSink()),  # type: ignore[arg-type]
+        CriticDeps(SETTINGS, pf.critic_llm_deps()[0], NullSink(), prompts=pf.PROMPTS),
     )
     assert out["critic"].revision == revisions
     if revisions < MAX_REVISIONS:

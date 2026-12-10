@@ -183,3 +183,21 @@ class FakeSource:
     def search(self, req: Any) -> Any:
         self.requests.append(req)
         return self._respond(req)
+
+
+def overclaim_reply(
+    *items: tuple[str, str, str], tokens_in: int = 100, tokens_out: int = 50
+) -> AIMessage:
+    """An OverclaimOut reply with (claim, problem, suggested_rewrite) items."""
+    from mlsec_planner.contracts import OverclaimItemOut, OverclaimOut
+
+    out = OverclaimOut(
+        items=[OverclaimItemOut(claim=c, problem=p, suggested_rewrite=r) for c, p, r in items]
+    )
+    return structured_reply(out, tokens_in, tokens_out)
+
+
+def critic_llm_deps(steps: Sequence[Step] | None = None) -> tuple[LLMClientDeps, ScriptedChat]:
+    """The critic's O3 client. Default: ten empty answers (no findings), more than any test
+    run reaches."""
+    return llm_deps(list(steps) if steps is not None else [overclaim_reply() for _ in range(10)])
