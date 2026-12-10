@@ -214,3 +214,6 @@
 - Chris 2026-12-10: drop S2 from e2e and bake-off. Until the script defaults change, every run uses
   --sources local_kb,arxiv,openalex. Queued for stream-a after O3: default --sources of
   run_planner_e2e.py and run_bakeoff.py -> local_kb,arxiv,openalex (S2 still selectable explicitly).
+- stream-a returned e25f206 (D35: N1 dropped, nits) + 3696314 (D36/D37: O3); 1404 passed. Reviewer started.
+  Correction: my earlier claim "models.critic exists" was wrong; settings.yaml has main/judge/fallback/eval_judge only.
+  O3 uses the judge client (gemini) for now. Escalated to Chris: add models.critic + "critic" Role on main?
