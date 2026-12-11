@@ -365,7 +365,7 @@ Confidence = Literal["low", "medium", "high"]  # categorical on purpose; LLM flo
 
 class QuoteOut(StrictModel):
     passage_id: PassageId
-    quote: str = Field(min_length=20, max_length=500)  # verbatim; checked with quote_matches()
+    quote: str = Field(min_length=1, max_length=1000)  # verbatim; checked with quote_matches()
 
 
 class ClosestWorkOut(StrictModel):
