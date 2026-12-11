@@ -61,3 +61,83 @@ Caveats:
 - n = 10 per model (8 with expected ids); differences of 1-2 runs are within noise.
 - One judge parse failure again (quote > 500 chars, google/gemini-3.1-flash-lite).
 - glm input price 0.007/1M in settings.yaml still to be verified by Chris.
+
+## Per-run detail (all 40 valid runs)
+
+Source: final checkpoint state of each run (judge_context = exactly what the judge saw; 30 papers in
+every run) plus the per-run JSON. "expected: where": ctx #k = in judge context at rank k;
+lit only = retrieved but outside the top 30; — = not retrieved. score = verdict acceptable AND an
+expected id cited with a verified quote (dev-04 has no expected ids: verdict only).
+Max score: 1 per run, 2 per idea per model, 10 per model.
+
+| idea | r | model | verdict | ok | expected: where | ctx papers | cited (closest_work) | quotes ok/failed | neighbors in ctx | score | cost $ |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| dev-01 | 1 | deepseek-v4-flash | partially_done | ✗ | 2508.21146 ctx #1 | 30 | 2508.21146, 2509.05350, 2505.01524 | 4/0 | 2302.12580, 2509.05350 | 0 | 0.014 |
+| dev-01 | 2 | deepseek-v4-flash | None | ✗ | 2508.21146 ctx #6 | 30 | — | 0/0 | 2302.12580, 2509.05350 | 0 | 0.022 |
+| dev-01 | 1 | deepseek-v4.1-flash | partially_done | ✗ | 2508.21146 ctx #2 | 30 | 2508.21146, 2406.13012 | 2/1 | 2509.05350 | 0 | 0.031 |
+| dev-01 | 2 | deepseek-v4.1-flash | partially_done | ✗ | 2508.21146 ctx #16 | 30 | 2508.21146, 2512.08875 | 2/0 | 2509.05350 | 0 | 0.031 |
+| dev-01 | 1 | glm-5.2 | partially_done | ✗ | 2508.21146 ctx #1 | 30 | 2508.21146, 2602.07126 | 3/0 | 2509.05350 | 0 | 0.045 |
+| dev-01 | 2 | glm-5.2 | partially_done | ✗ | 2508.21146 ctx #2 | 30 | 2508.21146, 2509.05350 | 2/0 | 2509.05350 | 0 | 0.044 |
+| dev-01 | 1 | gpt-5.4-nano | partially_done | ✗ | 2508.21146 ctx #1 | 30 | 2508.21146, 2509.05350, 2505.01524 | 3/0 | 2509.05350 | 0 | 0.031 |
+| dev-01 | 2 | gpt-5.4-nano | partially_done | ✗ | 2508.21146 ctx #7 | 30 | 2508.21146, 2509.18014 | 4/0 | 2509.05350 | 0 | 0.024 |
+| dev-02 | 1 | deepseek-v4-flash | partially_done | ✓ | 2606.03002 lit only | 30 | 2602.12418, 2505.16004 | 2/0 | — | 0 | 0.013 |
+| dev-02 | 2 | deepseek-v4-flash | partially_done | ✓ | 2606.03002 — | 30 | 2603.02219 | 1/0 | — | 0 | 0.013 |
+| dev-02 | 1 | deepseek-v4.1-flash | partially_done | ✓ | 2606.03002 — | 30 | 2602.11388, 2509.22067 | 2/0 | — | 0 | 0.017 |
+| dev-02 | 2 | deepseek-v4.1-flash | partially_done | ✓ | 2606.03002 — | 30 | 2412.09565, 2602.12418 | 2/0 | — | 0 | 0.014 |
+| dev-02 | 1 | glm-5.2 | partially_done | ✓ | 2606.03002 lit only | 30 | 2602.11388 | 1/0 | — | 0 | 0.045 |
+| dev-02 | 2 | glm-5.2 | partially_done | ✓ | 2606.03002 lit only | 30 | 2603.04069, 2506.14261, 2507.07700 | 3/0 | — | 0 | 0.047 |
+| dev-02 | 1 | gpt-5.4-nano | partially_done | ✓ | 2606.03002 lit only | 30 | 2603.02219 | 1/0 | — | 0 | 0.025 |
+| dev-02 | 2 | gpt-5.4-nano | partially_done | ✓ | 2606.03002 lit only | 30 | 2603.02219, 2412.09565 | 2/0 | — | 0 | 0.029 |
+| dev-03 | 1 | deepseek-v4-flash | partially_done | ✓ | 2412.09565 ctx #16 | 30 | 2412.09565, 2604.18756, 2509.22067 | 3/0 | 2604.18756, 2506.14261 | 1 | 0.013 |
+| dev-03 | 2 | deepseek-v4-flash | partially_done | ✓ | 2412.09565 ctx #5 | 30 | 2506.14261, 2406.11717, 2402.08679 | 3/0 | 2604.18756, 2512.11949, 2506.14261 | 0 | 0.021 |
+| dev-03 | 1 | deepseek-v4.1-flash | partially_done | ✓ | 2412.09565 ctx #17 | 30 | 2402.08679, 2412.09565, 2604.18756 | 3/0 | 2505.16004, 2604.18756, 2512.11949 | 1 | 0.024 |
+| dev-03 | 2 | deepseek-v4.1-flash | partially_done | ✓ | 2412.09565 ctx #3 | 30 | 2604.18756, 2512.11949, 2412.09565 | 3/0 | 2604.18756, 2512.11949 | 1 | 0.016 |
+| dev-03 | 1 | glm-5.2 | partially_done | ✓ | 2412.09565 ctx #18 | 30 | 2406.11717, 2604.18756 | 2/0 | 2505.16004, 2604.18756, 2512.11949, 2506.14261 | 0 | 0.041 |
+| dev-03 | 2 | glm-5.2 | None | ✗ | 2412.09565 ctx #16 | 30 | — | 0/0 | 2604.18756 | 0 | 0.047 |
+| dev-03 | 1 | gpt-5.4-nano | partially_done | ✓ | 2412.09565 ctx #14 | 30 | 2412.09565, 2604.18756 | 3/0 | 2604.18756, 2506.14261 | 1 | 0.023 |
+| dev-03 | 2 | gpt-5.4-nano | partially_done | ✓ | 2412.09565 ctx #11 | 30 | 2606.18322, 2607.08883, 2604.18756 | 3/0 | 2604.18756, 2512.11949, 2506.14261 | 0 | 0.031 |
+| dev-04 | 1 | deepseek-v4-flash | partially_done | ✓ | (none) | 30 | 2411.19876, 2601.12937, W7239572876 | 3/0 | 2411.19876 | 1 | 0.018 |
+| dev-04 | 2 | deepseek-v4-flash | partially_done | ✓ | (none) | 30 | 2606.18322, 2411.19876, 2509.05350 | 3/0 | 2411.19876 | 1 | 0.012 |
+| dev-04 | 1 | deepseek-v4.1-flash | partially_done | ✓ | (none) | 30 | 2302.12580, 2412.09565 | 2/0 | 2411.19876 | 1 | 0.027 |
+| dev-04 | 2 | deepseek-v4.1-flash | partially_done | ✓ | (none) | 30 | 2603.19185, 2502.16681, 2411.19876 | 3/0 | 2411.19876 | 1 | 0.016 |
+| dev-04 | 1 | glm-5.2 | partially_done | ✓ | (none) | 30 | 2502.03407, 2411.19876, 2512.08875 | 3/0 | 2411.19876 | 1 | 0.037 |
+| dev-04 | 2 | glm-5.2 | partially_done | ✓ | (none) | 30 | 2603.19185, 2411.19876, 2410.14670 | 3/0 | 2411.19876 | 1 | 0.043 |
+| dev-04 | 1 | gpt-5.4-nano | partially_done | ✓ | (none) | 30 | 2601.12937, 2508.21146, 2502.16681 | 3/0 | — | 1 | 0.026 |
+| dev-04 | 2 | gpt-5.4-nano | partially_done | ✓ | (none) | 30 | 2606.18322, 2512.08875, 2404.14082 | 3/0 | — | 1 | 0.028 |
+| dev-05 | 1 | deepseek-v4-flash | partially_done | ✗ | 2403.06634 lit only; 2403.09539 — | 30 | 2206.07758, 2605.29979 | 2/0 | — | 0 | 0.012 |
+| dev-05 | 2 | deepseek-v4-flash | partially_done | ✗ | 2403.06634 lit only; 2403.09539 — | 30 | 2012.07805, 2310.06816 | 2/0 | — | 0 | 0.013 |
+| dev-05 | 1 | deepseek-v4.1-flash | partially_done | ✗ | 2403.06634 lit only; 2403.09539 — | 30 | 2310.06816, 2402.04013 | 2/0 | — | 0 | 0.015 |
+| dev-05 | 2 | deepseek-v4.1-flash | partially_done | ✗ | 2403.06634 lit only; 2403.09539 — | 30 | 2305.03010, 2409.18025 | 2/0 | — | 0 | 0.022 |
+| dev-05 | 1 | glm-5.2 | no_prior_work_found | ✗ | 2403.06634 lit only; 2403.09539 lit only | 30 | 2310.06816, 1906.02108 | 2/0 | — | 0 | 0.042 |
+| dev-05 | 2 | glm-5.2 | partially_done | ✗ | 2403.06634 lit only; 2403.09539 — | 30 | 2206.07758, 1902.08874 | 2/0 | — | 0 | 0.042 |
+| dev-05 | 1 | gpt-5.4-nano | already_done | ✓ | 2403.06634 ctx #28; 2403.09539 lit only | 30 | 2403.06634, 2607.01313 | 2/0 | — | 1 | 0.024 |
+| dev-05 | 2 | gpt-5.4-nano | partially_done | ✗ | 2403.06634 lit only; 2403.09539 — | 30 | 2206.07758 | 1/0 | — | 0 | 0.025 |
+
+Observations:
+- dev-01: expected 2508.21146 in context in 8/8 runs (rank 1-16) and cited with verified quotes in 7/8;
+  verdict partially_done every time (1 run failed). Judge calibration (already_done vs partially_done).
+- dev-02: expected 2606.03002 never in the judge context (retrieved in 5/8, then ranked out).
+- dev-05: 2403.06634 retrieved in 8/8, in context once (nano r1, rank 28) = the only dev-05 point.
+- dev-04: nano had no neighbor in context in either run; under the label comment "partial only if
+  citing a neighbor" (not enforced by the script) its 2 points would not count.
+- glm dev-05 r1: verdict no_prior_work_found with 2 papers in closest_work (contradiction).
+
+## dev-02 offline replay (score vs rerank, judge_max_papers 30)
+
+scripts/replay_judge_context.py on the checkpoint states (no LLM, no network). Rank among all ranked papers.
+
+| run | papers | 2606.03002 (expected) score / rerank | 2507.15977 (neighbor) score / rerank | rerank scorer time |
+|---|---|---|---|---|
+| deepseek-v4-flash r1 | 186 | 139 / **10** | 119 / **25** | 626 s |
+| deepseek-v4-flash r2 | 159 | not retrieved | 89 / **20** | 602 s |
+| deepseek-v4.1-flash r1 | 150 | not retrieved | 115 / **5** | 621 s |
+| deepseek-v4.1-flash r2 | 120 | not retrieved | 58 / **4** | 381 s |
+| gpt-5.4-nano r1 | 158 | 44 / **16** | 108 / **5** | 516 s |
+| gpt-5.4-nano r2 | 134 | 80 / **18** | 94 / 48 | 707 s |
+| glm-5.2 r1 | 125 | 62 / **10** | 58 / 35 | 441 s |
+| glm-5.2 r2 | 168 | 80 / **7** | 76 / **11** | 537 s |
+
+(neighbor 2609.30275 not retrieved in any run.) Bold = inside top 30.
+With rerank the expected paper enters the judge context in 5/5 runs where it was retrieved (score: 0/5);
+the neighbor in 6/8 (score: 0/8). Cost: 6-12 min CPU per run on this Mac (score mode: 0-53 s,
+it scores only 0-18 passages). Whether the judge would then cite it needs a paid run.
