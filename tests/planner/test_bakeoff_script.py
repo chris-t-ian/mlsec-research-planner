@@ -165,7 +165,7 @@ def test_model_override_affects_only_workers(tmp_path: Path) -> None:
     assert d.budget_guard.worker_llm.model == CANDIDATE
     assert d.planner.llm.model == SETTINGS.models.main
     assert d.judge.llm.model == SETTINGS.models.judge
-    assert d.critic.llm.model == SETTINGS.models.judge
+    assert d.critic.llm.model == SETTINGS.models.critic
     # price of the candidate, not of main
     assert d.literature_worker.llm.price == _PRICE
     w.close()
