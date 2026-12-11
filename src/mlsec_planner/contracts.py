@@ -8,6 +8,7 @@ v1.0.1: Gate1Request.error (rejected resume value); ResearchPlan comment fixed (
 v1.0.2: quote matching ignores `$` math delimiters; Gate2Request.error (rejected resume value);
         Gate1Request.error docstring names "refine after a verdict with pivots_left == 0".
 v1.0.3: CriticReport.overclaim_status (O3 ran / failed / skipped / disabled)
+v1.0.4: quote max_length = 1000 (before 500)
 Do not add `from __future__ import annotations`: the checkpoint coverage test resolves
 PlannerState with get_type_hints().
 
