@@ -88,8 +88,12 @@ class FailureCollector(logging.Handler):
 
 
 def state_output(final: PlannerState, failures: list[str]) -> dict[str, Any]:
-    """The dict written as the state JSON: the final state plus `failures`."""
-    return {**dict(final), "failures": failures}
+    """The dict written as the state JSON: the final state plus `failures` and
+    `dimension_conflict` (the verdict / uncovered_dimension conflict that survived the judge
+    retry, recomputed from the assessment; None if there is none or no assessment)."""
+    assessment = final.get("assessment")
+    conflict = assessment.judgement.dimension_conflict() if assessment is not None else None
+    return {**dict(final), "failures": failures, "dimension_conflict": conflict}
 
 
 def show_failures(failures: list[str]) -> None:
@@ -185,6 +189,10 @@ def show_assessment(state: PlannerState) -> None:
     print(a.label)
     print(f"confidence: {a.confidence} (LLM: {a.judgement.confidence})")
     print(f"judge retries: {a.judge_retries}")
+    print(f"uncovered dimension: {a.judgement.uncovered_dimension}")
+    conflict = a.judgement.dimension_conflict()
+    if conflict:
+        print(f"WARNING dimension conflict after retry: {conflict}")
     failed = {(q.passage_id, q.quote) for q in a.failed_quotes}
     for cw in a.judgement.closest_work:
         print(f"  {cw.paper_id}: overlap: {cw.overlap}")
