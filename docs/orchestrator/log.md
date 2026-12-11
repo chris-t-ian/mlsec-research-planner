@@ -314,3 +314,8 @@
 - Rerun done: 2/2 rounds, 10/10 blocks. Actual spend $0.49 (15.7177 -> 16.2077). Both models reached literature. Combined 4-model table appended to docs/proposals/2026-12-10-bakeoff-results.md. All tool errors are arXiv 429 (rate_limited). Reported to Chris.
 - Per-run table (40 runs, from checkpoints copied to scratchpad) and dev-02 offline replay appended to bakeoff-results proposal. dev-02 expected id: score mode never in top 30 (ranks 44-139), rerank 5/5 in top 30 (7-18). Reported to Chris.
 - dev-01 check: no retrieved passage of 2508.21146 mentions Adult in any of 8 runs; appended to bakeoff-results proposal.
+
+## 2026-12-11 Chris decisions after bake-off
+- main = deepseek/deepseek-v4-flash-20260423 (408e808). No rerank (too slow); judge_paper_ranking stays score. run_budget_usd back to 0.15 (bde4351). Tests green.
+- Correction to my dev-01 read: judge.md says a missing exact dataset/model combination is still already_done; the judge gave exactly that reason for partially_done in 7/7 answered runs -> judge rule-following problem. glm dev-05 closest_work with no_prior_work_found is allowed by judge.md (not a contradiction).
+- Both failed runs (v4 dev-01 r2, glm dev-03 r2) = judge quote > 500 chars, parse retry failed too, no assessment.
