@@ -469,5 +469,5 @@ def test_dry_run_multiplies_calls_and_worst_case_by_repeats(tmp_path: Path) -> N
 
     (n1, usd1), (n3, usd3) = totals(lines(1)), totals(lines(3))
     assert (n1, n3) == (1, 3)
-    assert usd3 == pytest.approx(3 * usd1, rel=1e-3)
+    assert usd3 == pytest.approx(3 * usd1, rel=1e-2)  # totals print with 4 decimals
     assert "(3 repeat(s))" in lines(3)[-1]

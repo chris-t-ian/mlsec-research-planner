@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from langchain_core.messages import (
+    AIMessage,
     BaseMessage,
     HumanMessage,
     SystemMessage,
@@ -602,14 +603,18 @@ def judge_node(state: PlannerState, deps: JudgeDeps) -> StateUpdate:
     status: RunStatus | None = None
     if check.problems:
         retry_state = {**state, "llm_calls": [*state.get("llm_calls", []), *calls]}
-        retry_user = judge_retry_message(deps.prompts, user, check.problems)
+        history = [
+            AIMessage(content=out.model_dump_json()),
+            HumanMessage(content=judge_retry_message(deps.prompts, check.problems)),
+        ]
         out2, update2 = guarded_node_call(
             retry_state,  # type: ignore[arg-type]
             deps.llm,
             "judge",
             NoveltyOut,
             system,
-            retry_user,
+            user,
+            history,
         )
         calls += update2["llm_calls"]
         if out2 is not None:
@@ -987,8 +992,9 @@ def phase_estimate_usd(state: PlannerState, deps: BudgetGuardDeps, phase: Guarde
     at the worst-case cost of that worker's first step (prompt incl. tool schemas, plus the
     full output cap). Later steps carry tool results too; the output cap dominates at
     current prices and each worker's hard stop covers the rest (decision log D6).
-    judge: one attempt plus one retry, each at the worst-case cost of the real judge
-    prompt (judge context already built).
+    judge: one attempt plus one retry at the worst-case cost of the real judge prompt
+    (judge context already built); the retry prompt also carries the rejected answer (at most
+    max_tokens) and the retry turn.
     """
     plan = current_plan(state)
     if plan is None:
@@ -1010,7 +1016,11 @@ def phase_estimate_usd(state: PlannerState, deps: BudgetGuardDeps, phase: Guarde
     j = deps.judge_llm
     system, user = judge_prompt(deps.prompts, plan, context)
     tokens = structured_prompt_tokens(j, NoveltyOut, system, user)
-    return (1 + MAX_JUDGE_RETRIES) * worst_case_cost(tokens, j.max_tokens, j.price)
+    total = worst_case_cost(tokens, j.max_tokens, j.price)
+    # retry: the first prompt, the rejected answer (bounded by max_tokens) and the retry turn
+    retry_turn = j.count_tokens(judge_retry_message(deps.prompts, []))
+    retry_tokens = tokens + j.max_tokens + retry_turn
+    return total + MAX_JUDGE_RETRIES * worst_case_cost(retry_tokens, j.max_tokens, j.price)
 
 
 def _design_estimate_usd(state: PlannerState, deps: BudgetGuardDeps, plan: ResearchPlan) -> float:
