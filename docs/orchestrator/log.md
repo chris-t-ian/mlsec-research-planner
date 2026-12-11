@@ -333,3 +333,4 @@
 - Review 660fe0a..4361a99 MERGE (follow-ups: test quote+conflict in one retry; dry_run_lines repeats test). Merged, main green again (1589 passed). Waiting on Chris: llm.py history kwarg (item 4), J1 CheckName/critic-checks row.
 - Chris: llm.py history kwarg approved; keep interim J1 label. Spec 2026-12-11-stream-a-retry-history.md delegated.
 - Chris asked to update docs/handoff.md; direct edit refused by the permission classifier (handoff is on the orchestrator's do-not-edit list). Full updated draft at docs/proposals/2026-12-11-handoff-update.md for Chris to copy.
+- stream-a retry-history: llm.py history kwarg + guarded path (194502e), follow-up tests (f4bbbdd). Judge part stopped: 4 existing tests encode the old retry shape (requests[1][1] problems x2, judge estimate == 2*one, 3-arg judge_retry_message). Orchestrator approved updating them to the Chris-decided new shape, at least as strict, old->new listed in decision log. Agent resumed.
