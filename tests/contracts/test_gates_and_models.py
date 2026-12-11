@@ -103,3 +103,13 @@ def test_extra_field_rejected(instance: BaseModel) -> None:
     type(instance).model_validate(data)  # the dump itself is valid
     with pytest.raises(ValidationError, match="Extra inputs are not permitted"):
         type(instance).model_validate({**data, "unexpected": 1})
+
+
+def test_contracts_version_matches_latest_changelog_entry() -> None:
+    import re
+
+    import mlsec_planner.contracts as c
+
+    versions = re.findall(r"^v(\d+\.\d+\.\d+):", c.__doc__ or "", flags=re.MULTILINE)
+    assert versions, "module docstring has no changelog"
+    assert versions[-1] == c.CONTRACTS_VERSION

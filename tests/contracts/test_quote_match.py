@@ -110,3 +110,52 @@ def test_hyphen_variants_match(quote: str, passage: str) -> None:
 )
 def test_hyphen_rules_do_not_loosen_wording(quote: str, passage: str) -> None:
     assert not quote_matches(quote, passage)
+
+
+# ------------------------------------------------------------- v1.0.2: `$` math delimiters
+
+DEV01_PASSAGE = (
+    "Gen-LRA defines membership evidence as a density ratio, "
+    "$\\frac{p_S(x^*)}{p_R(x^*)}$. However, the estimate is local."
+)
+
+
+@pytest.mark.parametrize(
+    ("quote", "passage"),
+    [
+        (
+            "defines membership evidence as a density ratio, \\frac{p_S(x^*)}{p_R(x^*)}. However",
+            DEV01_PASSAGE,
+        ),
+        (
+            "defines membership evidence as a density ratio, $\\frac{p_S(x^*)}{p_R(x^*)}$. However",
+            DEV01_PASSAGE,
+        ),
+        ("with k = 10 neighbours", "with $k = 10$ neighbours"),
+        ("with $k$ = 10 neighbours", "with k = 10 neighbours"),
+    ],
+    ids=[
+        "dev-01-quote-drops-dollars",
+        "quote-keeps-dollars",
+        "inline-math",
+        "dollar-in-quote-only",
+    ],
+)
+def test_dollar_delimiters_ignored(quote: str, passage: str) -> None:
+    assert quote_matches(quote, passage)
+
+
+@pytest.mark.parametrize(
+    ("quote", "passage"),
+    [
+        (
+            "defines membership evidence as a likelihood ratio, "
+            "\\frac{p_S(x^*)}{p_R(x^*)}. However",
+            DEV01_PASSAGE,
+        ),
+        ("with k = 20 neighbours", "with $k = 10$ neighbours"),
+    ],
+    ids=["changed-word", "changed-number"],
+)
+def test_dollar_rule_does_not_loosen_wording(quote: str, passage: str) -> None:
+    assert not quote_matches(quote, passage)

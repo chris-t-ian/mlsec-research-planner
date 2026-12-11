@@ -162,3 +162,63 @@ def test_label_evidence_verdict() -> None:
 def test_label_never_says_novel() -> None:
     for a in (assessment(), assessment(judgement=NO_PRIOR, confidence="high")):
         assert "novel" not in a.label.lower()
+
+
+# ------------------------------------------------- v1.0.5: uncovered_dimension, quote bound
+
+
+def test_uncovered_dimension_is_required_and_in_llm_schema() -> None:
+    data = novelty_out_data()
+    del data["uncovered_dimension"]
+    with pytest.raises(ValidationError, match="uncovered_dimension"):
+        _validate(data)
+    schema = NoveltyOut.model_json_schema()
+    assert "uncovered_dimension" in schema["required"]
+    assert set(schema["properties"]["uncovered_dimension"]["enum"]) == {
+        "method_family",
+        "threat_model",
+        "target",
+        "measured_quantity",
+        "none",
+    }
+
+
+def test_uncovered_dimension_rejects_unknown_value() -> None:
+    with pytest.raises(ValidationError):
+        _validate(novelty_out_data(uncovered_dimension="dataset"))
+
+
+@pytest.mark.parametrize(
+    ("verdict", "dimension", "conflict"),
+    [
+        (Verdict.PARTIALLY_DONE, "none", True),
+        (Verdict.PARTIALLY_DONE, "target", False),
+        (Verdict.ALREADY_DONE, "none", False),
+        (Verdict.ALREADY_DONE, "method_family", True),
+        (Verdict.NO_PRIOR_WORK_FOUND, "none", False),
+        (Verdict.NO_PRIOR_WORK_FOUND, "threat_model", False),
+    ],
+)
+def test_dimension_conflict(verdict: Verdict, dimension: str, conflict: bool) -> None:
+    extra: dict[str, Any] = {"closest_work": []} if verdict == Verdict.NO_PRIOR_WORK_FOUND else {}
+    out = _validate(novelty_out_data(verdict=verdict, uncovered_dimension=dimension, **extra))
+    problem = out.dimension_conflict()
+    assert (problem is not None) == conflict
+    if problem is not None:
+        assert dimension in problem and str(verdict) in problem
+
+
+def test_dimension_conflict_does_not_invalidate_the_answer() -> None:
+    out = _validate(novelty_out_data(verdict=Verdict.PARTIALLY_DONE, uncovered_dimension="none"))
+    assert out.verdict == Verdict.PARTIALLY_DONE
+
+
+def test_quote_sanity_bound_is_2000() -> None:
+    long_quote = "x" * 2000
+    cw = closest_work_data(quotes=[{"passage_id": PASSAGE_A, "quote": long_quote}])
+    assert _validate(novelty_out_data(closest_work=[cw])).closest_work[0].quotes[0].quote == (
+        long_quote
+    )
+    cw = closest_work_data(quotes=[{"passage_id": PASSAGE_A, "quote": "x" * 2001}])
+    with pytest.raises(ValidationError, match="at most 2000 characters"):
+        _validate(novelty_out_data(closest_work=[cw]))

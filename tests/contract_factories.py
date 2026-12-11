@@ -206,6 +206,7 @@ def novelty_out_data(**over: Any) -> dict[str, Any]:
     data: dict[str, Any] = {
         "verdict": Verdict.PARTIALLY_DONE,
         "confidence": "medium",
+        "uncovered_dimension": "target",
         "closest_work": [closest_work_data()],
         "reasoning": "The attack exists; the generator differs.",
         "open_gaps": ["TVAE not evaluated"],
