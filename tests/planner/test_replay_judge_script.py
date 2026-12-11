@@ -327,3 +327,119 @@ def test_main_rejects_non_positive_cap(
     cfg = f"{prompt_file(tmp_path)}:{PRICED}"
     rc = script.main(["--context", str(ctx.path), "--config", cfg, "--max-total", "0"])
     assert rc == 2 and "max-total" in capsys.readouterr().err
+
+
+# ------------------------------------------- v1.0.5 field, conflict column, --repeats
+
+CONFLICT = {"uncovered_dimension": "none"}  # partially_done + none
+
+
+def test_row_reads_the_contract_field_and_the_report_shows_it(tmp_path: Path) -> None:
+    j = judgement(uncovered_dimension="threat_model")
+    report = run([ctx_at(tmp_path)], [config(tmp_path)], [pf.structured_reply(j)])
+    row = report.rows[0]
+    assert (row.dimension, row.conflict, row.repeat) == ("threat_model", None, 1)
+    md = script.render_markdown(report)
+    assert "| conflict after retry |" in md and "| threat_model | no |" in md
+
+
+def test_surviving_conflict_is_recorded_and_counted(tmp_path: Path) -> None:
+    j = judgement(**CONFLICT)
+    report = run(
+        [ctx_at(tmp_path)],
+        [config(tmp_path)],
+        [pf.structured_reply(j), pf.structured_reply(j)],  # first answer and its one retry
+    )
+    row = report.rows[0]
+    assert row.conflict and "partially_done" in row.conflict
+    md = script.render_markdown(report)
+    assert "| yes |" in md and "conflicts after retry 1/1" in md
+
+
+def test_old_records_fall_back_to_the_reasoning_sentence(tmp_path: Path) -> None:
+    class Old:  # a pre-1.0.5 judgement: no uncovered_dimension, no dimension_conflict()
+        pass
+
+    assert script.dimension_of(Old()) is None
+    assert script.dimension_of({"verdict": "partially_done"}) is None  # dict from an old record
+    assert script.dimension_of({"uncovered_dimension": "target"}) == "target"
+    assert script.conflict_of(Old()) is None
+    row = script.Row(config="c", context="x", idea_id=None, uncovered="Uncovered dimension: X.")
+    assert script.shown_dimension(row) == "Uncovered dimension: X."
+    assert script.shown_dimension(row.model_copy(update={"dimension": "target"})) == "target"
+
+
+def test_checkpoint_with_a_pre_1_0_5_assessment_still_loads(tmp_path: Path) -> None:
+    old = f.assessment().model_dump(mode="python")
+    del old["judgement"]["uncovered_dimension"]
+    path = tmp_path / "old.checkpoints.sqlite"
+    write_checkpoint(path, **full_values(), assessment=old)
+    loaded = script.load_context(path, [])
+    assert isinstance(loaded, script.LoadedContext)
+
+
+def test_repeats_run_each_context_n_times_and_summarise_over_all(tmp_path: Path) -> None:
+    ok = pf.structured_reply(judgement(uncovered_dimension="none", verdict="already_done"))
+    steps = [ok, ok, ok]
+    chats: list[Any] = []
+    report = run([ctx_at(tmp_path)], [config(tmp_path)], steps, chats=chats)  # repeats default
+    assert [r.repeat for r in report.rows] == [1]
+
+    def factory(settings: Settings, model: str) -> LLMClientDeps:
+        deps, _ = pf.llm_deps(steps)
+        return deps
+
+    report = script.run_replay(
+        [ctx_at(tmp_path, "b", idea="dev-01 idea")],
+        [],
+        [config(tmp_path)],
+        SETTINGS,
+        max_total=5.0,
+        llm_factory=factory,
+        base_prompts=pf.PROMPTS.directory,
+        repeats=3,
+    )
+    assert [r.repeat for r in report.rows] == [1, 2, 3]
+    assert [r.status for r in report.rows] == ["ok"] * 3
+
+
+def test_repeats_cap_is_checked_before_every_call(tmp_path: Path) -> None:
+    ok = pf.structured_reply(judgement())
+
+    def factory(settings: Settings, model: str) -> LLMClientDeps:
+        deps, _ = pf.llm_deps([ok, ok, ok])
+        return deps
+
+    ctx = ctx_at(tmp_path)
+    prompts = script.make_prompts(config(tmp_path), tmp_path, pf.PROMPTS.directory)
+    worst = script.estimate_call(ctx, factory(SETTINGS, PRICED), prompts, SETTINGS)
+    report = script.run_replay(
+        [ctx],
+        [],
+        [config(tmp_path)],
+        SETTINGS,
+        max_total=worst * 0.5,  # the worst case of even the first call does not fit
+        llm_factory=factory,
+        base_prompts=pf.PROMPTS.directory,
+        repeats=3,
+    )
+    assert report.rows == [] and report.stop_reason.startswith("cap:")
+
+
+def test_repeats_flag_is_validated_and_scales_the_dry_run(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    args = script.build_parser().parse_args(
+        ["--context", "c", "--config", "p.md:m", "--max-total", "1", "--repeats", "4"]
+    )
+    assert args.repeats == 4
+    assert (
+        script.build_parser()
+        .parse_args(["--context", "c", "--config", "p.md:m", "--max-total", "1"])
+        .repeats
+        == 1
+    )
+    assert (
+        script.main(["--context", "c", "--config", "p.md:m", "--max-total", "1", "--repeats", "0"])
+        == 2
+    )

@@ -326,3 +326,19 @@ def test_every_message_is_short_and_names_its_row() -> None:
     d = with_text(rationale="novel", expected_outcome="never been tpr_at_fpr_0")
     for x in cc.check_overclaiming(d):
         assert x.message[:3] in {"O1:", "O2:"} and len(x.message) <= 800
+
+
+# ------------------------------------------------------- J1: surviving dimension conflict
+
+
+def test_j1_warns_on_a_surviving_conflict_and_names_it() -> None:
+    a = f.assessment(judgement=f.novelty_out(uncovered_dimension="none"))  # partially_done
+    [x] = cc.check_dimension_conflict(a)
+    assert (x.severity, x.target) == ("warning", "assessment")
+    assert x.message.startswith("J1:") and "partially_done" in x.message
+
+
+def test_j1_silent_without_a_conflict() -> None:
+    assert cc.check_dimension_conflict(f.assessment()) == []
+    ok = f.novelty_out(verdict=Verdict.ALREADY_DONE, uncovered_dimension="none")
+    assert cc.check_dimension_conflict(f.assessment(judgement=ok)) == []

@@ -102,3 +102,18 @@ def test_default_sources_leave_out_semantic_scholar() -> None:
     assert script.parse_sources("all") is None  # all four
     assert [s.value for s in script.parse_sources("local_kb,semantic_scholar")] == [
         "local_kb", "semantic_scholar"]  # fmt: skip
+
+
+def test_state_output_records_a_surviving_dimension_conflict() -> None:
+    import contract_factories as f
+
+    from mlsec_planner.contracts import Verdict
+
+    clash = f.assessment(judgement=f.novelty_out(uncovered_dimension="none"))  # partially_done
+    out = script.state_output({"assessment": clash}, [])  # type: ignore[arg-type]
+    assert "partially_done" in out["dimension_conflict"]
+    ok = f.assessment(
+        judgement=f.novelty_out(verdict=Verdict.ALREADY_DONE, uncovered_dimension="none")
+    )
+    assert script.state_output({"assessment": ok}, [])["dimension_conflict"] is None  # type: ignore[arg-type]
+    assert script.state_output({}, [])["dimension_conflict"] is None  # type: ignore[arg-type]

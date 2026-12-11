@@ -21,6 +21,7 @@ Report: Markdown to --out (JSON next to it, same stem) or stdout.
 from __future__ import annotations
 
 import argparse
+import itertools
 import json
 import re
 import shutil
@@ -202,7 +203,10 @@ class Row(BaseModel):
     idea_id: str | None
     verdict: str | None = None
     acceptable: str = "n/a"  # "yes" | "no" | "n/a" (idea not in the benchmark / no verdict)
-    uncovered: str = MISSING
+    repeat: int = 1  # 1-based
+    uncovered: str = MISSING  # the reasoning sentence (parser); fallback for pre-1.0.5 records
+    dimension: str | None = None  # NoveltyOut.uncovered_dimension (None: record without it)
+    conflict: str | None = None  # dimension_conflict() text if it survived the retry
     quotes_verified: int = 0
     quotes_failed: int = 0
     failed_quote_reasons: list[str] = []
@@ -217,6 +221,28 @@ def uncovered_dimension(reasoning: str) -> str:
     a sentence ends at . ! ? followed by whitespace, or at the end of the line)."""
     m = _UNCOVERED_RE.search(reasoning)
     return m.group(0).strip() if m else MISSING
+
+
+def dimension_of(judgement: Any) -> str | None:
+    """`uncovered_dimension` of a NoveltyOut, or of the dict a pre-1.0.5 checkpoint yields
+    (None when the record has no such field)."""
+    value = (
+        judgement.get("uncovered_dimension")
+        if isinstance(judgement, dict)
+        else getattr(judgement, "uncovered_dimension", None)
+    )
+    return str(value) if value is not None else None
+
+
+def conflict_of(judgement: Any) -> str | None:
+    """dimension_conflict() of a NoveltyOut; None for records that cannot have one."""
+    check = getattr(judgement, "dimension_conflict", None)
+    return check() if callable(check) else None
+
+
+def shown_dimension(row: Row) -> str:
+    """The report cell: the contract field, else the reasoning sentence of an old record."""
+    return row.dimension or row.uncovered
 
 
 def _quote_why(quote: str, text: str) -> str:
@@ -287,10 +313,11 @@ def replay_call(
     settings: Settings,
     budget: float,
     worst_case: float,
+    repeat: int = 1,
 ) -> Row:
     """One judge_node run; a failure is a row, never a crash. A raised exception is charged
     the worst case (its cost is unknown)."""
-    row = Row(config=config.label, context=ctx.path.name, idea_id=ctx.idea_id)
+    row = Row(config=config.label, context=ctx.path.name, idea_id=ctx.idea_id, repeat=repeat)
     try:
         update = judge_node(
             replay_state(ctx, budget),
@@ -311,6 +338,8 @@ def replay_call(
     if ctx.acceptable is not None:
         row.acceptable = "yes" if verdict.value in ctx.acceptable else "no"
     row.uncovered = uncovered_dimension(assessment.judgement.reasoning)
+    row.dimension = dimension_of(assessment.judgement)
+    row.conflict = conflict_of(assessment.judgement)
     total = sum(len(cw.quotes) for cw in assessment.judgement.closest_work)
     row.quotes_failed = len(assessment.failed_quotes)
     row.quotes_verified = total - row.quotes_failed
@@ -340,8 +369,10 @@ def run_replay(
     max_total: float,
     llm_factory: LLMFactory = default_llm_factory,
     base_prompts: Path | None = None,
+    repeats: int = 1,
 ) -> Report:
-    """Config-major, contexts innermost. Before each call: measured spend + the worst-case
+    """Config-major, then repeat, contexts innermost (each context runs `repeats` times per
+    config). Before each call: measured spend + the worst-case
     judge phase estimate (this config's deps) must fit max_total (micro-USD), else stop."""
     rows: list[Row] = []
     spent = 0.0
@@ -352,15 +383,18 @@ def run_replay(
         ):
             if stop != "done":
                 break
-            for ctx in contexts:
+            for repeat, ctx in itertools.product(range(1, repeats + 1), contexts):
                 worst = estimate_call(ctx, llm, prompts, settings)
                 if micro_usd(spent + worst) > micro_usd(max_total):
                     stop = (
                         f"cap: spent ${spent:.4f} + worst case ${worst:.4f} for {config.label} "
-                        f"on {ctx.path.name} would exceed --max-total ${max_total:.2f}"
+                        f"on {ctx.path.name} (repeat {repeat}) would exceed "
+                        f"--max-total ${max_total:.2f}"
                     )
                     break
-                row = replay_call(ctx, config, llm, prompts, settings, max_total - spent, worst)
+                row = replay_call(
+                    ctx, config, llm, prompts, settings, max_total - spent, worst, repeat
+                )
                 spent += row.cost_usd
                 rows.append(row)
     return Report(
@@ -382,6 +416,7 @@ def dry_run_lines(
     max_total: float,
     llm_factory: LLMFactory = default_llm_factory,
     base_prompts: Path | None = None,
+    repeats: int = 1,
 ) -> list[str]:
     lines = ["dry run: no LLM call, nothing is written", f"contexts ({len(contexts)}):"]
     lines += [f"  {c.path}  idea: {c.idea_id or 'not in benchmark'}" for c in contexts]
@@ -395,10 +430,11 @@ def dry_run_lines(
             lines.append(f"  {config.label}")
             for ctx in contexts:
                 worst = estimate_call(ctx, llm, prompts, settings)
-                total += worst
+                total += worst * repeats
                 lines.append(f"    {ctx.path.name}: worst case ${worst:.4f} (attempt + retry)")
     lines.append(
-        f"calls planned: {len(contexts) * len(configs)}; worst case total ${total:.4f}; "
+        f"calls planned: {len(contexts) * len(configs) * repeats} ({repeats} repeat(s)); "
+        f"worst case total ${total:.4f}; "
         f"--max-total ${max_total:.2f}"
         + (
             "; the cap would stop the replay early"
@@ -420,9 +456,9 @@ def render_markdown(report: Report) -> str:
     lines = [
         "# Judge replay",
         "",
-        "| config | context | idea | verdict | acceptable | uncovered dimension "
-        "| quotes verified / failed | judge retries | status | cost USD |",
-        "|---|---|---|---|---|---|---|---|---|---|",
+        "| config | context | repeat | idea | verdict | acceptable | uncovered dimension "
+        "| conflict after retry | quotes verified / failed | judge retries | status | cost USD |",
+        "|---|---|---|---|---|---|---|---|---|---|---|---|",
     ]
     for r in report.rows:
         failed = f"{r.quotes_verified} / {r.quotes_failed}"
@@ -430,8 +466,9 @@ def render_markdown(report: Report) -> str:
             failed += " (" + "; ".join(r.failed_quote_reasons) + ")"
         status = r.status if r.error in (None, r.status) else f"{r.status}: {r.error}"
         lines.append(
-            f"| {_cell(r.config)} | {_cell(r.context)} | {r.idea_id or '-'} | {r.verdict or '-'} "
-            f"| {r.acceptable} | {_cell(r.uncovered)} | {_cell(failed)} | {r.judge_retries} "
+            f"| {_cell(r.config)} | {_cell(r.context)} | {r.repeat} | {r.idea_id or '-'} "
+            f"| {r.verdict or '-'} | {r.acceptable} | {_cell(shown_dimension(r))} "
+            f"| {'yes' if r.conflict else 'no'} | {_cell(failed)} | {r.judge_retries} "
             f"| {_cell(status)} | {r.cost_usd:.4f} |"
         )
     lines += ["", "## Per config", ""]
@@ -440,9 +477,11 @@ def render_markdown(report: Report) -> str:
         d1 = [r for r in mine if r.idea_id == "dev-01"]
         d1_done = sum(r.verdict == "already_done" for r in d1)
         d3 = [r.verdict or r.status for r in mine if r.idea_id == "dev-03"]
+        conflicts = sum(bool(r.conflict) for r in mine)
         lines.append(
             f"- {label}: dev-01 already_done {d1_done}/{len(d1)}; "
             f"dev-03 verdicts: {', '.join(d3) or '-'}; "
+            f"conflicts after retry {conflicts}/{len(mine)}; "
             f"cost ${sum(r.cost_usd for r in mine):.4f}"
         )
     if report.skipped:
@@ -485,6 +524,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--max-total", type=float, required=True, help="USD over all calls")
     parser.add_argument("--out", type=Path, default=None, help="Markdown report (+ .json)")
+    parser.add_argument(
+        "--repeats", type=int, default=1, help="runs per (config, context); default 1"
+    )
     parser.add_argument("--dry-run", action="store_true", help="plan and worst case only")
     parser.add_argument("--benchmark", type=Path, default=BENCHMARK)
     return parser
@@ -495,6 +537,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         if args.max_total <= 0:
             raise ReplaySetupError("--max-total must be positive")
+        if args.repeats < 1:
+            raise ReplaySetupError("--repeats must be at least 1")
         settings = get_settings()
         configure_logging(settings.logging.level)
         if args.dry_run:  # no call is made: a placeholder key lets the clients be built
@@ -509,11 +553,20 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.dry_run:
             print(
                 "\n".join(
-                    dry_run_lines(contexts, skipped, configs, settings, max_total=args.max_total)
+                    dry_run_lines(
+                        contexts,
+                        skipped,
+                        configs,
+                        settings,
+                        max_total=args.max_total,
+                        repeats=args.repeats,
+                    )
                 )
             )
             return 0
-        report = run_replay(contexts, skipped, configs, settings, max_total=args.max_total)
+        report = run_replay(
+            contexts, skipped, configs, settings, max_total=args.max_total, repeats=args.repeats
+        )
     except (ReplaySetupError, ConfigError, LLMConfigError, ValidationError, ValueError) as exc:
         print(f"Setup failed: {exc}", file=sys.stderr)
         return 2
