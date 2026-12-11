@@ -331,3 +331,4 @@
 - Chris: judge replay (v1.3 x 3.5, dev-01 x7x3 + dev-03/dev-04 x3) cap $0.35 (option A).
 - stream-a: items 0-3,5 done (117bc7d, c707c8d, d0798c3, 4361a99; 1589 passed). Item 4 blocked: needs history kwarg in src/mlsec_planner/llm.py invoke_structured (outside stream dirs) -> asked Chris. J1 critic warning reported under CheckName.QUOTE_MATCH (no member) -> asked Chris (critic-checks.md row, CheckName). Reviewer started on 660fe0a..4361a99.
 - Review 660fe0a..4361a99 MERGE (follow-ups: test quote+conflict in one retry; dry_run_lines repeats test). Merged, main green again (1589 passed). Waiting on Chris: llm.py history kwarg (item 4), J1 CheckName/critic-checks row.
+- Chris: llm.py history kwarg approved; keep interim J1 label. Spec 2026-12-11-stream-a-retry-history.md delegated.
