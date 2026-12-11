@@ -3,7 +3,8 @@
 
 models:
   main: deepseek/deepseek-v4-flash-20260423
-  judge: google/gemini-3.1-flash-lite-20260507
+  # Judge v1.3 replay 2026-12-11: 3.5-flash-lite beat 3.1 on dev-01 (4/7 vs 1/7, n=1 each).
+  judge: google/gemini-3.5-flash-lite-20260721
   critic: google/gemini-3.1-flash-lite-20260507
   fallback: openai/gpt-oss-120b
   # Additional models offered in the UI model setting (main and fallback are always offered).
@@ -30,9 +31,9 @@ models:
     google/gemini-3.1-flash-lite-20260507:  # list price as of 2026-12-07
       usd_per_1m_in: 0.275
       usd_per_1m_out: 1.65
-    google/gemini-3.5-flash-lite-20260721:
-      usd_per_1m_in: 0.3 
-      usd_per_1m_out: 2.5
+    google/gemini-3.5-flash-lite-20260721:  # list price as of 2026-12-11
+      usd_per_1m_in: 0.30
+      usd_per_1m_out: 2.50
     openai/gpt-oss-120b:  # list price as of 2026-12-07
       usd_per_1m_in: 0.03
       usd_per_1m_out: 0.17
