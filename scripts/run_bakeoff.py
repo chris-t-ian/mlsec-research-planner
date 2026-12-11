@@ -18,6 +18,11 @@ run count and worst-case cost; it makes no LLM or network call.
 Summary columns follow Chris's priority: schema validity, tool-call errors, expected paper
 retrieved (in the merged literature, not the judge context), cost; then verdict accuracy and
 judge-citation score.
+A run whose judge node ran but produced no assessment (status failed: its output failed
+validation or parsing after the retries) is a judge failure, not a worker failure: summary.md
+counts it per model and leaves it out of the verdict-accuracy and judge-citation denominators.
+--summarize-only DIR rebuilds summary.md / summary.json in DIR from the stored per-run JSON
+records, with no model, graph or network call.
 Gate 1 is approved automatically. Writes one JSON per run, summary.json and summary.md to
 runs/bakeoff/<timestamp>/ (git-ignored). Not part of the test suite.
 """
@@ -25,6 +30,7 @@ runs/bakeoff/<timestamp>/ (git-ignored). Not part of the test suite.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import datetime as dt
 import importlib.util
 import itertools
@@ -41,7 +47,7 @@ from typing import Any, Protocol
 from langchain_core.messages import AIMessage, BaseMessage
 from langchain_core.runnables import Runnable
 from langchain_openai import ChatOpenAI
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, ValidationError, model_validator
 
 from mlsec_planner.agent.planner.builder import initial_state
 from mlsec_planner.agent.planner.wiring import Wiring, build_graph_deps, provider
@@ -54,7 +60,13 @@ from mlsec_planner.config import (
     configure_logging,
     get_settings,
 )
-from mlsec_planner.contracts import MergedLiterature, NoveltyAssessment, PlannerState, Source
+from mlsec_planner.contracts import (
+    MergedLiterature,
+    NoveltyAssessment,
+    PlannerState,
+    RunStatus,
+    Source,
+)
 from mlsec_planner.events import NullSink
 from mlsec_planner.llm import AttemptHooks, LLMConfigError
 from mlsec_planner.retrieval.strategies import RetrievalDeps
@@ -232,6 +244,22 @@ class RunRecord(BaseModel):
     tokens_out: int = 0
     per_node: dict[str, NodeCost] = {}
     wall_s: float = 0.0
+    # The judge node ran and produced no assessment (status failed): counted against the judge,
+    # not the worker model. Records written before this field existed get it derived.
+    judge_failed: bool = False
+
+    @model_validator(mode="before")
+    @classmethod
+    def _derive_judge_failed(cls, data: Any) -> Any:
+        if isinstance(data, dict) and "judge_failed" not in data:
+            nodes = data.get("per_node") or {}
+            data = {
+                **data,
+                "judge_failed": data.get("status") == "failed"
+                and data.get("verdict") is None
+                and "judge" in nodes,
+            }
+        return data
 
 
 def _base(
@@ -264,6 +292,10 @@ def record_from_state(
     calls = state.get("llm_calls", [])
     report = state.get("report")
     status = report.status if report is not None else state.get("status")
+    per_node = cost_by_node(state)
+    judge_failed = (
+        "judge" in per_node and state.get("assessment") is None and status == RunStatus.FAILED
+    )
     rec = _base(model, item, "ok", repeat=repeat)
     return rec.model_copy(
         update={
@@ -279,8 +311,9 @@ def record_from_state(
             "cost_usd": sum(c.usd for c in calls),
             "tokens_in": sum(c.tokens_in for c in calls),
             "tokens_out": sum(c.tokens_out for c in calls),
-            "per_node": cost_by_node(state),
+            "per_node": per_node,
             "wall_s": wall_s,
+            "judge_failed": judge_failed,
         }
     )
 
@@ -613,7 +646,8 @@ def _rate(num: int, den: int) -> float | None:
 
 def summarize(records: Sequence[RunRecord]) -> list[dict[str, Any]]:
     """One row per model, aggregated over its runs that finished (skipped runs not counted;
-    repeats are separate runs). Keys follow Chris's priority: schema validity, tool-call
+    repeats are separate runs; judge failures are counted per model and leave the verdict and
+    score denominators). Keys follow Chris's priority: schema validity, tool-call
     errors, expected paper retrieved in the literature, cost; then verdict and score."""
     rows: list[dict[str, Any]] = []
     for model in dict.fromkeys(r.model for r in records):
@@ -623,6 +657,7 @@ def summarize(records: Sequence[RunRecord]) -> list[dict[str, Any]]:
         with_expected = [r for r in ok if r.expected_ids]
         costs = [r.cost_usd for r in ok]
         errs = [r.tool_errors for r in ok]
+        judge_failures = sum(r.judge_failed for r in mine)
         calls = sum(r.tool_calls for r in ok)
         failures = sum(r.schema_failures for r in ok)
         rows.append(
@@ -641,8 +676,10 @@ def summarize(records: Sequence[RunRecord]) -> list[dict[str, Any]]:
                 "mean_cost_usd": (sum(costs) / len(costs)) if costs else None,
                 "max_cost_usd": max(costs) if costs else None,
                 "total_cost_usd": sum(costs),
-                "verdict_ok": sum(r.verdict_ok for r in mine),
-                "score": sum(r.scored for r in mine),
+                "judge_failures": judge_failures,
+                "judged_n": n - judge_failures,  # denominator of verdict accuracy and score
+                "verdict_ok": sum(r.verdict_ok for r in mine if not r.judge_failed),
+                "score": sum(r.scored for r in mine if not r.judge_failed),
                 # kept for older readers: judge-citation based, not the retrieval metric
                 "expected_found": sum(bool(r.expected_found) for r in mine),
             }
@@ -663,8 +700,8 @@ def render_markdown(
     lines = [
         "| model | runs | schema failures / tool calls | tool errors (total, min-max) "
         "| expected retrieved (literature) | mean cost / max / total (USD) "
-        "| verdict accuracy | judge-citation score |",
-        "|---|---|---|---|---|---|---|---|",
+        "| judge failures | verdict accuracy (n) | judge-citation score (n) |",
+        "|---|---|---|---|---|---|---|---|---|",
     ]
     for r in rows:
         n = r["runs"]
@@ -682,13 +719,16 @@ def render_markdown(
             f"| {r['expected_retrieved']}/{r['expected_retrieved_n']} "
             f"| {_usd(r['mean_cost_usd'])} / {_usd(r['max_cost_usd'])} "
             f"/ {_usd(r['total_cost_usd'])} "
-            f"| {r['verdict_ok']}/{n} | {r['score']}/{n} |"
+            f"| {r['judge_failures']} "
+            f"| {r['verdict_ok']}/{r['judged_n']} | {r['score']}/{r['judged_n']} |"
         )
     lines.append("")
     lines.append(
         "Expected retrieved counts runs where an expected paper is in the merged literature "
         "(items without expected ids are left out; n is shown). Score = verdict acceptable and "
-        "an expected paper cited with a verified quote."
+        "an expected paper cited with a verified quote. Judge failures (the judge ran but its "
+        "output failed validation after the retries) are not worker failures: verdict accuracy "
+        "and score use n = runs minus judge failures; the other columns count all runs."
     )
     lines.append(f"Measured total cost: ${spent:.4f} of --max-total ${max_total:.2f}.")
     lines.append("Costs are list price (no prompt-cache discount for anthropic/* models).")
@@ -736,6 +776,43 @@ def write_summary(
     )
 
 
+def summarize_only(directory: Path) -> list[RunRecord]:
+    """Rebuild summary.md / summary.json in `directory` from its stored per-run JSON records
+    (`<model>__<idea>__r<n>.json`); no model, graph or network call. Spent, cap and block
+    stats come from an existing summary.json when there is one, else spent is the sum of the
+    run costs and the cap is not known (shown as the spent total). Records written before the
+    judge_failed field get it derived (RunRecord)."""
+    if not directory.is_dir():
+        raise BakeoffSetupError(f"--summarize-only: {directory} is not a directory")
+    records: list[RunRecord] = []
+    for path in sorted(directory.glob("*__*__r*.json")):
+        try:
+            records.append(RunRecord.model_validate_json(path.read_text(encoding="utf-8")))
+        except (OSError, ValidationError) as exc:
+            raise BakeoffSetupError(f"--summarize-only: cannot read record {path.name}") from exc
+    if not records:
+        raise BakeoffSetupError(f"--summarize-only: no per-run JSON records in {directory}")
+    old: dict[str, Any] = {}
+    with contextlib.suppress(OSError, json.JSONDecodeError):
+        old = json.loads((directory / "summary.json").read_text(encoding="utf-8"))
+    spent = float(old.get("spent_usd", sum(r.cost_usd for r in records if r.outcome == "ok")))
+    max_total = float(old.get("max_total_usd", spent))
+    blocks = old.get("blocks")
+    stats = None
+    if isinstance(blocks, dict):
+        active = list(dict.fromkeys(r.model for r in records if r.outcome != "skipped"))
+        stats = BlockStats(
+            n_ideas=len({r.idea_id for r in records}),
+            repeats=max(r.repeat for r in records),
+            blocks_run=int(blocks.get("blocks_run", 0)),
+            stop_reason=str(blocks.get("stop_reason", "done")),
+            active_models=active,
+            equal_sets=_equal_completed_sets(records, active),
+        )
+    write_summary(directory, records, spent, max_total, stats)
+    return records
+
+
 # --------------------------------------------------------------------------- CLI
 
 
@@ -752,10 +829,18 @@ def parse_sources(value: str) -> list[Source] | None:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--models", required=True, help="comma-separated candidate worker models")
+    parser.add_argument(
+        "--summarize-only",
+        type=Path,
+        default=None,
+        metavar="DIR",
+        help="rebuild summary.md / summary.json in DIR from its per-run JSON records; no calls "
+        "(the options below are then not needed)",
+    )
+    parser.add_argument("--models", help="comma-separated candidate worker models (required)")
     parser.add_argument("--ideas", default="all", help="comma-separated dev ids (default all)")
-    parser.add_argument("--budget-per-run", type=float, required=True, help="USD per run")
-    parser.add_argument("--max-total", type=float, required=True, help="USD for the whole bake-off")
+    parser.add_argument("--budget-per-run", type=float, help="USD per run (required)")
+    parser.add_argument("--max-total", type=float, help="USD for the whole bake-off (required)")
     parser.add_argument(
         "--sources",
         default=DEFAULT_SOURCES,
@@ -873,7 +958,23 @@ def print_plan(plan: Plan) -> None:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    args = build_parser().parse_args(argv)
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if args.summarize_only is not None:
+        try:
+            summarize_only(args.summarize_only)
+        except BakeoffSetupError as exc:
+            print(f"Setup failed: {exc}", file=sys.stderr)
+            return 2
+        print((args.summarize_only / "summary.md").read_text(encoding="utf-8"))
+        return 0
+    missing = [
+        f"--{n.replace('_', '-')}"
+        for n in ("models", "budget_per_run", "max_total")
+        if getattr(args, n) is None
+    ]
+    if missing:
+        parser.error(f"the following arguments are required: {', '.join(missing)}")
 
     try:
         settings = get_settings()

@@ -796,3 +796,98 @@ def test_dry_run_prints_order_blocks_and_warns_instead_of_refusing(
     assert "repeat-major" in out and "blocks (repeat, idea): 4" in out
     assert "per-block worst case $0.30" in out and "fit under the cap at worst case: 2 of 4" in out
     assert "warning:" in out and "exceeds --max-total" in out
+
+
+# ------------------------------------------------------------------ judge failures (D48)
+
+
+def _failed_judge_state() -> Any:
+    return f.planner_state(
+        assessment=None,
+        design=None,
+        critic=None,
+        llm_calls=[
+            f.llm_call(node="literature_worker", usd=0.01),
+            f.llm_call(node="judge", usd=0.0),
+        ],
+        report=f.research_report(
+            status=RunStatus.FAILED, assessment=None, design=None, critic=None
+        ),
+    )
+
+
+def test_judge_failed_needs_judge_ran_no_assessment_and_failed_status() -> None:
+    rec = script.record_from_state("m", item(), _failed_judge_state(), 0, 1.0)
+    assert rec.judge_failed and rec.verdict is None and not rec.scored
+    # budget stop in the judge is not a validation failure
+    budget = f.planner_state(
+        assessment=None,
+        llm_calls=[f.llm_call(node="judge")],
+        report=f.research_report(status=RunStatus.BUDGET_EXHAUSTED, assessment=None),
+    )
+    assert not script.record_from_state("m", item(), budget, 0, 1.0).judge_failed
+    # judge never ran (failed in a worker): not a judge failure
+    no_judge = f.planner_state(
+        assessment=None,
+        llm_calls=[f.llm_call(node="literature_worker")],
+        report=f.research_report(status=RunStatus.FAILED, assessment=None),
+    )
+    assert not script.record_from_state("m", item(), no_judge, 0, 1.0).judge_failed
+    assert not script.record_from_state("m", item(), _state(), 0, 1.0).judge_failed
+
+
+def test_summary_excludes_judge_failures_from_verdict_and_score_denominators() -> None:
+    good = script._base("m", item(), "ok").model_copy(
+        update={"verdict_ok": True, "scored": True, "tool_calls": 2, "cost_usd": 0.1}
+    )
+    bad = script._base("m", item(id="dev-02"), "ok").model_copy(
+        update={"judge_failed": True, "tool_calls": 3, "tool_errors": 1, "cost_usd": 0.2}
+    )
+    (row,) = script.summarize([good, bad])
+    assert (row["runs"], row["judge_failures"], row["judged_n"]) == (2, 1, 1)
+    assert (row["verdict_ok"], row["score"]) == (1, 1)
+    assert (row["tool_calls"], row["tool_errors"]) == (5, 1)  # still count all runs
+    assert row["total_cost_usd"] == pytest.approx(0.3)
+    md = script.render_markdown([row], 0.3, 1.0)
+    assert "judge failures" in md and "| 1 | 1/1 | 1/1 |" in md
+
+
+def test_loop_marks_judge_failure_and_writes_it(tmp_path: Path) -> None:
+    runner = lambda w, s, run_id, gate: _failed_judge_state()  # noqa: E731
+    recs, _ = _bakeoff(tmp_path, runner, [CANDIDATE], [item()])
+    assert recs[0].judge_failed
+    data = json.loads((tmp_path / "out" / "summary.json").read_text())
+    assert data["models"][0]["judge_failures"] == 1
+
+
+def test_summarize_only_rebuilds_from_records_and_derives_old_field(tmp_path: Path) -> None:
+    runner = lambda w, s, run_id, gate: _state()  # noqa: E731
+    _bakeoff(tmp_path, runner, [CANDIDATE], [item(), item(id="dev-02")])
+    out = tmp_path / "out"
+    old = json.loads((out / "summary.json").read_text())
+    # an older record: no judge_failed key, failed judge by status / verdict / per_node
+    p = out / f"{CANDIDATE.replace('/', '_')}__dev-02__r1.json"
+    rec = json.loads(p.read_text())
+    rec.pop("judge_failed")
+    rec.update(status="failed", verdict=None, verdict_ok=False, scored=False)
+    p.write_text(json.dumps(rec))
+    (out / "summary.md").write_text("stale")
+    records = script.summarize_only(out)
+    assert sorted(r.judge_failed for r in records) == [False, True]
+    new = json.loads((out / "summary.json").read_text())
+    assert new["models"][0]["judge_failures"] == 1
+    assert new["spent_usd"] == old["spent_usd"] and new["blocks"]["stop_reason"] == "done"
+    assert "judge failures" in (out / "summary.md").read_text()
+
+
+def test_summarize_only_main_makes_no_call_and_needs_no_other_args(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    runner = lambda w, s, run_id, gate: _state()  # noqa: E731
+    _bakeoff(tmp_path, runner, [CANDIDATE], [item()])
+    monkeypatch.setattr(script, "get_settings", lambda: pytest.fail("settings must not load"))
+    assert script.main(["--summarize-only", str(tmp_path / "out")]) == 0
+    assert "judge failures" in capsys.readouterr().out
+    assert script.main(["--summarize-only", str(tmp_path / "missing")]) == 2
+    with pytest.raises(SystemExit):
+        script.main(["--models", CANDIDATE])  # real runs still need the other options
