@@ -9,6 +9,9 @@ v1.0.2: quote matching ignores `$` math delimiters; Gate2Request.error (rejected
         Gate1Request.error docstring names "refine after a verdict with pivots_left == 0".
 v1.0.3: CriticReport.overclaim_status (O3 ran / failed / skipped / disabled)
 v1.0.4: quote max_length = 1000 (before 500)
+v1.0.5: NoveltyOut.uncovered_dimension + NoveltyOut.dimension_conflict(); quote sanity bound
+        1000 -> 2000 (a judge quote over 1000 chars still killed a whole answer);
+        CONTRACTS_VERSION constant fixed (it had stayed at 1.0.2 since v1.0.3).
 Do not add `from __future__ import annotations`: the checkpoint coverage test resolves
 PlannerState with get_type_hints().
 
@@ -50,7 +53,7 @@ from pydantic import (
     model_validator,
 )
 
-CONTRACTS_VERSION = "1.0.2"
+CONTRACTS_VERSION = "1.0.5"
 
 # ---------------------------------------------------------------------------
 # Constants that define correctness (tunables such as top_k live in settings.yaml)
@@ -366,7 +369,7 @@ Confidence = Literal["low", "medium", "high"]  # categorical on purpose; LLM flo
 
 class QuoteOut(StrictModel):
     passage_id: PassageId
-    quote: str = Field(min_length=1, max_length=1000)  # verbatim; checked with quote_matches()
+    quote: str = Field(min_length=1, max_length=2000)  # verbatim; checked with quote_matches()
 
 
 class ClosestWorkOut(StrictModel):
@@ -391,11 +394,27 @@ class ClosestWorkOut(StrictModel):
         return self
 
 
+# Judge v1.3: the dimension of the core claim that the closest paper does not cover.
+# "none" means the closest paper covers all four, which makes the verdict already_done.
+UncoveredDimension = Literal["method_family", "threat_model", "target", "measured_quantity", "none"]
+
+
 class NoveltyOut(StrictModel):
-    """LLM output of the Novelty judge."""
+    """LLM output of the Novelty judge.
+
+    `uncovered_dimension` vs `verdict` is NOT validated here: a contradiction must not make
+    the whole answer invalid. The judge node calls `dimension_conflict()` and sends a non-None
+    result to the judge retry as a problem line; if it survives the retry, it is recorded.
+    """
 
     verdict: Verdict
     confidence: Confidence
+    uncovered_dimension: UncoveredDimension = Field(
+        description=(
+            "Dimension of the core claim that the closest paper does not cover; "
+            "'none' if it covers all four"
+        )
+    )
     closest_work: list[ClosestWorkOut] = Field(max_length=5)
     reasoning: str = Field(max_length=1500)
     open_gaps: list[str] = Field(max_length=5)  # input for a pivot
@@ -405,6 +424,24 @@ class NoveltyOut(StrictModel):
         if self.verdict != Verdict.NO_PRIOR_WORK_FOUND and not self.closest_work:
             raise ValueError(f"verdict {self.verdict} needs at least one closest_work with a quote")
         return self
+
+    def dimension_conflict(self) -> str | None:
+        """Problem line if verdict and uncovered_dimension contradict judge rule v1.3, else None.
+
+        partially_done needs an uncovered dimension; already_done needs "none".
+        no_prior_work_found accepts any value (there may be no closest paper at all).
+        """
+        if self.verdict == Verdict.PARTIALLY_DONE and self.uncovered_dimension == "none":
+            return (
+                "uncovered_dimension is 'none' but the verdict is partially_done: either name "
+                "the dimension the closest paper does not cover, or the verdict is already_done"
+            )
+        if self.verdict == Verdict.ALREADY_DONE and self.uncovered_dimension != "none":
+            return (
+                f"uncovered_dimension is '{self.uncovered_dimension}' but the verdict is "
+                "already_done: either the verdict is partially_done, or the dimension is 'none'"
+            )
+        return None
 
 
 class NoveltyAssessment(StrictModel):
