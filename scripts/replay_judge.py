@@ -1,0 +1,508 @@
+"""Offline judge replay: the judge node only, on stored judge contexts (REAL OpenRouter calls
+unless --dry-run; costs money, run only with Chris's go).
+
+    uv run python scripts/replay_judge.py \\
+        --context runs/bakeoff/<ts>/<run>.checkpoints.sqlite [--context ...] \\
+        --config <judge.md>:<model_id> [--config ...] --max-total 0.50 [--out report.md] [--dry-run]
+
+Compares judge prompt versions and judge models on identical judge contexts without re-running
+planner, workers or retrieval. Each --context is a run checkpoint database, opened READ-ONLY
+(plans, literature, judge_context, idea of its latest checkpoint). Each --config is a judge.md
+and a judge model ID (needs a price in models.prices); the prompt directory used is a temporary
+copy of the shipped prompts/ with judge.md replaced. The real judge_node runs (same quote check
+and same single retry with judge_retry.md as in the graph); no other node, no source call.
+Order: config-major, contexts innermost. Before each call the measured spend plus the worst-case
+judge phase estimate must fit --max-total, else the replay stops and says why.
+--dry-run prints contexts x configs, the idea id per context and the worst-case cost; it makes no
+LLM call and writes nothing.
+Report: Markdown to --out (JSON next to it, same stem) or stdout.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import shutil
+import sqlite3
+import sys
+import tempfile
+from collections.abc import Callable, Sequence
+from contextlib import closing
+from pathlib import Path
+from typing import Any
+
+from pydantic import BaseModel, SecretStr, ValidationError
+
+from mlsec_planner.agent.planner.checkpoint import _make_serde
+from mlsec_planner.agent.planner.deps import BudgetGuardDeps, JudgeDeps
+from mlsec_planner.agent.planner.llm_client import LLMClientDeps, micro_usd, structured_client
+from mlsec_planner.agent.planner.nodes import judge_node, phase_estimate_usd
+from mlsec_planner.agent.planner.prompt_check import validate_prompts
+from mlsec_planner.agent.planner.prompt_files import PROMPTS_DIR, PromptFiles
+from mlsec_planner.benchmark.novelty import BenchmarkItem, load_benchmark
+from mlsec_planner.config import (
+    PROJECT_ROOT,
+    ConfigError,
+    Settings,
+    configure_logging,
+    get_settings,
+)
+from mlsec_planner.contracts import (
+    JudgeContext,
+    NoveltyAssessment,
+    PlannerState,
+    RunStatus,
+    quote_matches,
+)
+from mlsec_planner.events import NullSink
+from mlsec_planner.llm import LLMConfigError
+
+BENCHMARK = PROJECT_ROOT / "benchmarks" / "novelty" / "dev.yaml"
+MISSING = "(missing)"
+_CONFIG_RE = re.compile(r"^(?P<prompt>.+\.md):(?P<model>[^:\s].*)$")
+_UNCOVERED_RE = re.compile(
+    r"(?:^|(?<=[.!?]\s))Uncovered dimension:[^\n]*?(?:[.!?](?=\s|$)|$)", re.M
+)
+
+LLMFactory = Callable[[Settings, str], LLMClientDeps]
+
+
+class ReplaySetupError(Exception):
+    """A refusal before any call (bad config argument, missing price, invalid prompt)."""
+
+
+# --------------------------------------------------------------------------- contexts
+
+
+class LoadedContext(BaseModel):
+    model_config = {"arbitrary_types_allowed": True}
+
+    path: Path
+    idea: str
+    idea_id: str | None
+    acceptable: list[str] | None  # None: idea not in the benchmark
+    state: dict[str, Any]
+
+
+class SkippedContext(BaseModel):
+    path: str
+    reason: str
+
+
+def _fold(text: str) -> str:
+    return " ".join(text.split())
+
+
+def match_item(idea: str, items: Sequence[BenchmarkItem]) -> BenchmarkItem | None:
+    folded = _fold(idea)
+    return next((i for i in items if _fold(i.idea) == folded), None)
+
+
+def read_channel_values(path: Path) -> dict[str, Any] | str:
+    """channel_values of the latest checkpoint of the database at `path`, opened read-only
+    (sqlite URI mode=ro, no setup(): nothing is created or written), or the reason it cannot
+    be read."""
+    from langgraph.checkpoint.sqlite import SqliteSaver
+
+    if not path.is_file():
+        return "file not found"
+    uri = f"file:{path.resolve().as_posix()}?mode=ro"
+    try:
+        with closing(sqlite3.connect(uri, uri=True, check_same_thread=False)) as conn:
+            saver = SqliteSaver(conn, serde=_make_serde())
+            saver.is_setup = True  # never run setup(): it issues PRAGMA / CREATE / ALTER
+            latest = next(iter(saver.list(None, limit=1)), None)
+    except Exception as exc:  # unreadable or not a checkpoint database
+        return f"cannot read checkpoint ({type(exc).__name__})"
+    if latest is None:
+        return "no checkpoint in the database"
+    values = latest.checkpoint.get("channel_values")
+    return values if isinstance(values, dict) else "checkpoint has no channel values"
+
+
+def load_context(path: Path, items: Sequence[BenchmarkItem]) -> LoadedContext | SkippedContext:
+    values = read_channel_values(path)
+    if isinstance(values, str):
+        return SkippedContext(path=str(path), reason=values)
+    if not values.get("plans"):
+        return SkippedContext(path=str(path), reason="no plan in the checkpoint")
+    if not isinstance(values.get("judge_context"), JudgeContext):
+        return SkippedContext(path=str(path), reason="no judge_context in the checkpoint")
+    idea = str(values.get("idea", ""))
+    item = match_item(idea, items)
+    return LoadedContext(
+        path=path,
+        idea=idea,
+        idea_id=item.id if item else None,
+        acceptable=[v.value for v in item.acceptable_verdicts] if item else None,
+        state=values,
+    )
+
+
+# --------------------------------------------------------------------------- configs
+
+
+class ReplayConfig(BaseModel):
+    prompt: Path
+    model: str
+
+    @property
+    def label(self) -> str:
+        return f"{self.prompt.name}:{self.model}"
+
+
+def parse_config(spec: str, settings: Settings) -> ReplayConfig:
+    m = _CONFIG_RE.match(spec.strip())
+    if m is None:
+        raise ReplaySetupError(f"--config {spec!r}: expected <judge.md path>:<model_id>")
+    prompt, model = Path(m["prompt"]), m["model"].strip()
+    if not prompt.is_file():
+        raise ReplaySetupError(f"--config {spec!r}: prompt file {prompt} does not exist")
+    if model not in settings.models.prices:
+        raise ConfigError(
+            f"missing price: models.prices has no entry for {model}. Add the dated list price to "
+            "config/settings.yaml, then retry. Nothing was run."
+        )
+    return ReplayConfig(prompt=prompt, model=model)
+
+
+def make_prompts(config: ReplayConfig, tmp: Path, base: Path = PROMPTS_DIR) -> PromptFiles:
+    """Temporary prompts directory: a copy of `base` with judge.md replaced by the config's
+    file, validated like the graph's startup check."""
+    target = Path(tempfile.mkdtemp(dir=tmp))
+    shutil.copytree(base, target, dirs_exist_ok=True)
+    shutil.copyfile(config.prompt, target / "judge.md")
+    prompts = PromptFiles(directory=target)
+    try:
+        validate_prompts(prompts)
+    except ConfigError as exc:
+        raise ReplaySetupError(f"{config.prompt}: {exc}") from exc
+    return prompts
+
+
+def judge_settings(settings: Settings, model: str) -> Settings:
+    """In-memory copy: judge model replaced, fallback model off (every call names the model
+    that answered). Never written to disk."""
+    models = settings.models.model_copy(update={"judge": model})
+    planner = settings.planner.model_copy(update={"use_fallback_model": False})
+    return settings.model_copy(update={"models": models, "planner": planner})
+
+
+def default_llm_factory(settings: Settings, model: str) -> LLMClientDeps:
+    return structured_client(judge_settings(settings, model), "judge")
+
+
+# --------------------------------------------------------------------------- one call
+
+
+class Row(BaseModel):
+    config: str
+    context: str
+    idea_id: str | None
+    verdict: str | None = None
+    acceptable: str = "n/a"  # "yes" | "no" | "n/a" (idea not in the benchmark / no verdict)
+    uncovered: str = MISSING
+    quotes_verified: int = 0
+    quotes_failed: int = 0
+    failed_quote_reasons: list[str] = []
+    judge_retries: int = 0
+    status: str = "not_run"  # "ok" or the RunStatus / error kind of a failed call
+    error: str | None = None
+    cost_usd: float = 0.0
+
+
+def uncovered_dimension(reasoning: str) -> str:
+    """The sentence of the reasoning that starts with "Uncovered dimension:" (MISSING if none;
+    a sentence ends at . ! ? followed by whitespace, or at the end of the line)."""
+    m = _UNCOVERED_RE.search(reasoning)
+    return m.group(0).strip() if m else MISSING
+
+
+def failed_quote_reasons(assessment: NoveltyAssessment, context: JudgeContext) -> list[str]:
+    texts = {p.passage_id: p.text for p in context.passages}
+    out = []
+    for q in assessment.failed_quotes:
+        why = (
+            "passage not in the judge context"
+            if q.passage_id not in texts
+            else "quote not found verbatim in the passage"
+            if not quote_matches(q.quote, texts[q.passage_id])
+            else "failed"
+        )
+        out.append(f"{q.passage_id}: {why}")
+    return out
+
+
+def replay_state(ctx: LoadedContext, budget: float) -> PlannerState:
+    """The stored state with llm_calls emptied, budget = remaining cap and nothing downstream
+    of the judge."""
+    state: dict[str, Any] = {
+        k: v
+        for k, v in ctx.state.items()
+        if k not in {"assessment", "design", "critic", "gate2", "report", "errors"}
+    }
+    state.update(llm_calls=[], budget_usd=budget, status=RunStatus.RUNNING)
+    return state  # type: ignore[return-value]
+
+
+def estimate_call(
+    ctx: LoadedContext, llm: LLMClientDeps, prompts: PromptFiles, settings: Settings
+) -> float:
+    guard = BudgetGuardDeps(
+        settings,
+        NullSink(),
+        worker_llm=None,  # type: ignore[arg-type]  # only the literature phase reads it
+        judge_llm=llm,
+        prompts=prompts,
+    )
+    return phase_estimate_usd(replay_state(ctx, 0.0), guard, "judge")
+
+
+def replay_call(
+    ctx: LoadedContext,
+    config: ReplayConfig,
+    llm: LLMClientDeps,
+    prompts: PromptFiles,
+    settings: Settings,
+    budget: float,
+    worst_case: float,
+) -> Row:
+    """One judge_node run; a failure is a row, never a crash. A raised exception is charged
+    the worst case (its cost is unknown)."""
+    row = Row(config=config.label, context=ctx.path.name, idea_id=ctx.idea_id)
+    try:
+        update = judge_node(
+            replay_state(ctx, budget),
+            JudgeDeps(settings, llm, NullSink(), prompts=prompts),
+        )
+    except Exception as exc:
+        row.status, row.error, row.cost_usd = "error", type(exc).__name__, worst_case
+        return row
+    row.cost_usd = sum(c.usd for c in update.get("llm_calls", []))
+    assessment = update.get("assessment")
+    if assessment is None:
+        status = update.get("status", RunStatus.FAILED)
+        row.status = row.error = str(getattr(status, "value", status))
+        return row
+    row.status = "ok" if update.get("status") is None else str(update["status"].value)
+    verdict = assessment.judgement.verdict
+    row.verdict = verdict.value
+    if ctx.acceptable is not None:
+        row.acceptable = "yes" if verdict.value in ctx.acceptable else "no"
+    row.uncovered = uncovered_dimension(assessment.judgement.reasoning)
+    total = sum(len(cw.quotes) for cw in assessment.judgement.closest_work)
+    row.quotes_failed = len(assessment.failed_quotes)
+    row.quotes_verified = total - row.quotes_failed
+    row.failed_quote_reasons = failed_quote_reasons(assessment, ctx.state["judge_context"])
+    row.judge_retries = assessment.judge_retries
+    return row
+
+
+# --------------------------------------------------------------------------- the replay
+
+
+class Report(BaseModel):
+    rows: list[Row]
+    skipped: list[SkippedContext]
+    configs: list[str]
+    spent_usd: float
+    max_total_usd: float
+    stop_reason: str
+
+
+def run_replay(
+    contexts: Sequence[LoadedContext],
+    skipped: Sequence[SkippedContext],
+    configs: Sequence[ReplayConfig],
+    settings: Settings,
+    *,
+    max_total: float,
+    llm_factory: LLMFactory = default_llm_factory,
+    base_prompts: Path = PROMPTS_DIR,
+) -> Report:
+    """Config-major, contexts innermost. Before each call: measured spend + the worst-case
+    judge phase estimate (this config's deps) must fit max_total (micro-USD), else stop."""
+    rows: list[Row] = []
+    spent = 0.0
+    stop = "done"
+    with tempfile.TemporaryDirectory(prefix="replay_judge_") as tmp:
+        for config in configs:
+            if stop != "done":
+                break
+            prompts = make_prompts(config, Path(tmp), base_prompts)
+            llm = llm_factory(settings, config.model)
+            for ctx in contexts:
+                worst = estimate_call(ctx, llm, prompts, settings)
+                if micro_usd(spent + worst) > micro_usd(max_total):
+                    stop = (
+                        f"cap: spent ${spent:.4f} + worst case ${worst:.4f} for {config.label} "
+                        f"on {ctx.path.name} would exceed --max-total ${max_total:.2f}"
+                    )
+                    break
+                row = replay_call(ctx, config, llm, prompts, settings, max_total - spent, worst)
+                spent += row.cost_usd
+                rows.append(row)
+    return Report(
+        rows=rows,
+        skipped=list(skipped),
+        configs=[c.label for c in configs],
+        spent_usd=spent,
+        max_total_usd=max_total,
+        stop_reason=stop,
+    )
+
+
+def dry_run_lines(
+    contexts: Sequence[LoadedContext],
+    skipped: Sequence[SkippedContext],
+    configs: Sequence[ReplayConfig],
+    settings: Settings,
+    *,
+    max_total: float,
+    llm_factory: LLMFactory = default_llm_factory,
+    base_prompts: Path = PROMPTS_DIR,
+) -> list[str]:
+    lines = ["dry run: no LLM call, nothing is written", f"contexts ({len(contexts)}):"]
+    lines += [f"  {c.path}  idea: {c.idea_id or 'not in benchmark'}" for c in contexts]
+    lines += [f"  skipped: {s.path}: {s.reason}" for s in skipped]
+    lines.append(f"configs ({len(configs)}):")
+    total = 0.0
+    with tempfile.TemporaryDirectory(prefix="replay_judge_") as tmp:
+        for config in configs:
+            prompts = make_prompts(config, Path(tmp), base_prompts)
+            llm = llm_factory(settings, config.model)
+            lines.append(f"  {config.label}")
+            for ctx in contexts:
+                worst = estimate_call(ctx, llm, prompts, settings)
+                total += worst
+                lines.append(f"    {ctx.path.name}: worst case ${worst:.4f} (attempt + retry)")
+    lines.append(
+        f"calls planned: {len(contexts) * len(configs)}; worst case total ${total:.4f}; "
+        f"--max-total ${max_total:.2f}"
+        + (
+            "; the cap would stop the replay early"
+            if micro_usd(total) > micro_usd(max_total)
+            else ""
+        )
+    )
+    return lines
+
+
+# --------------------------------------------------------------------------- report
+
+
+def _cell(text: str) -> str:
+    return text.replace("|", "\\|").replace("\n", " ")
+
+
+def render_markdown(report: Report) -> str:
+    lines = [
+        "# Judge replay",
+        "",
+        "| config | context | idea | verdict | acceptable | uncovered dimension "
+        "| quotes verified / failed | judge retries | status | cost USD |",
+        "|---|---|---|---|---|---|---|---|---|---|",
+    ]
+    for r in report.rows:
+        failed = f"{r.quotes_verified} / {r.quotes_failed}"
+        if r.failed_quote_reasons:
+            failed += " (" + "; ".join(r.failed_quote_reasons) + ")"
+        status = r.status if r.error in (None, r.status) else f"{r.status}: {r.error}"
+        lines.append(
+            f"| {_cell(r.config)} | {_cell(r.context)} | {r.idea_id or '-'} | {r.verdict or '-'} "
+            f"| {r.acceptable} | {_cell(r.uncovered)} | {_cell(failed)} | {r.judge_retries} "
+            f"| {_cell(status)} | {r.cost_usd:.4f} |"
+        )
+    lines += ["", "## Per config", ""]
+    for label in report.configs:
+        mine = [r for r in report.rows if r.config == label]
+        d1 = [r for r in mine if r.idea_id == "dev-01"]
+        d1_done = sum(r.verdict == "already_done" for r in d1)
+        d3 = [r.verdict or r.status for r in mine if r.idea_id == "dev-03"]
+        lines.append(
+            f"- {label}: dev-01 already_done {d1_done}/{len(d1)}; "
+            f"dev-03 verdicts: {', '.join(d3) or '-'}; "
+            f"cost ${sum(r.cost_usd for r in mine):.4f}"
+        )
+    if report.skipped:
+        lines += ["", "## Skipped contexts", ""]
+        lines += [f"- {s.path}: {s.reason}" for s in report.skipped]
+    lines += [
+        "",
+        f"Measured total: ${report.spent_usd:.4f}; cap --max-total ${report.max_total_usd:.2f}; "
+        f"stop reason: {report.stop_reason}.",
+    ]
+    return "\n".join(lines) + "\n"
+
+
+def write_report(report: Report, out: Path) -> None:
+    out.write_text(render_markdown(report), encoding="utf-8")
+    out.with_suffix(".json").write_text(
+        json.dumps(report.model_dump(mode="json"), indent=2), encoding="utf-8"
+    )
+
+
+# --------------------------------------------------------------------------- CLI
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument(
+        "--context",
+        action="append",
+        type=Path,
+        required=True,
+        metavar="PATH",
+        help="run checkpoint *.checkpoints.sqlite (repeatable; opened read-only)",
+    )
+    parser.add_argument(
+        "--config",
+        action="append",
+        required=True,
+        metavar="JUDGE_MD:MODEL_ID",
+        help="judge prompt file and judge model (repeatable)",
+    )
+    parser.add_argument("--max-total", type=float, required=True, help="USD over all calls")
+    parser.add_argument("--out", type=Path, default=None, help="Markdown report (+ .json)")
+    parser.add_argument("--dry-run", action="store_true", help="plan and worst case only")
+    parser.add_argument("--benchmark", type=Path, default=BENCHMARK)
+    return parser
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    try:
+        if args.max_total <= 0:
+            raise ReplaySetupError("--max-total must be positive")
+        settings = get_settings()
+        configure_logging(settings.logging.level)
+        if args.dry_run:  # no call is made: a placeholder key lets the clients be built
+            settings = settings.model_copy(update={"openrouter_api_key": SecretStr("dry-run")})
+        items = load_benchmark(args.benchmark)
+        configs = [parse_config(c, settings) for c in args.config]
+        loaded = [load_context(p, items) for p in args.context]
+        contexts = [c for c in loaded if isinstance(c, LoadedContext)]
+        skipped = [c for c in loaded if isinstance(c, SkippedContext)]
+        if not contexts:
+            raise ReplaySetupError("no usable context: " + "; ".join(s.reason for s in skipped))
+        if args.dry_run:
+            print(
+                "\n".join(
+                    dry_run_lines(contexts, skipped, configs, settings, max_total=args.max_total)
+                )
+            )
+            return 0
+        report = run_replay(contexts, skipped, configs, settings, max_total=args.max_total)
+    except (ReplaySetupError, ConfigError, LLMConfigError, ValidationError, ValueError) as exc:
+        print(f"Setup failed: {exc}", file=sys.stderr)
+        return 2
+    if args.out:
+        write_report(report, args.out)
+    else:
+        sys.stdout.write(render_markdown(report))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
