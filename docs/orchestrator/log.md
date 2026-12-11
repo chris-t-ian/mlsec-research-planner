@@ -309,3 +309,4 @@
 - Dry run OK: 40 planned runs, 10 blocks, per-block worst case $0.60, 2 of 10 blocks guaranteed at worst case; actual count depends on measured spend.
 - judge_max_papers = 30 on main (21e522b), tests green. Paid bake-off started per spec command (background), log in scratchpad bakeoff.log.
 - Bake-off done: 2/2 rounds, 10/10 blocks, stop reason done. Actual spend $0.3625 (usage 15.3539 -> 15.7164). gpt-5.4-nano and glm-5.2: all runs budget_exhausted at budget_literature (phase worst case with max_tokens 8192 > $0.15), so not comparable. Results + finding in docs/proposals/2026-12-10-bakeoff-results.md. Escalated to Chris.
+- Chris chose rerun option A (nano+glm, --budget-per-run 0.90 --max-total 2.50). Dry run refused: --budget-per-run must be <= planner.run_budget_usd (0.15, Chris-owned). Usage 15.7177. Held; asked Chris to raise run_budget_usd.
