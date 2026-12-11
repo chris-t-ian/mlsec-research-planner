@@ -443,3 +443,31 @@ def test_repeats_flag_is_validated_and_scales_the_dry_run(
         script.main(["--context", "c", "--config", "p.md:m", "--max-total", "1", "--repeats", "0"])
         == 2
     )
+
+
+def test_dry_run_multiplies_calls_and_worst_case_by_repeats(tmp_path: Path) -> None:
+    def lines(repeats: int) -> list[str]:
+        def factory(settings: Settings, model: str) -> LLMClientDeps:
+            return pf.llm_deps([])[0]
+
+        return script.dry_run_lines(
+            [ctx_at(tmp_path)],
+            [],
+            [config(tmp_path)],
+            SETTINGS,
+            max_total=1.0,
+            llm_factory=factory,
+            base_prompts=pf.PROMPTS.directory,
+            repeats=repeats,
+        )
+
+    def totals(text: list[str]) -> tuple[int, float]:
+        last = text[-1]
+        n = int(last.split("calls planned: ")[1].split(" ")[0])
+        usd = float(last.split("worst case total $")[1].split(";")[0])
+        return n, usd
+
+    (n1, usd1), (n3, usd3) = totals(lines(1)), totals(lines(3))
+    assert (n1, n3) == (1, 3)
+    assert usd3 == pytest.approx(3 * usd1, rel=1e-3)
+    assert "(3 repeat(s))" in lines(3)[-1]

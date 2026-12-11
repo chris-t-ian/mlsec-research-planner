@@ -272,3 +272,16 @@ def test_consistent_answer_has_no_retry_and_no_record() -> None:
     assert len(chat.requests) == 1
     assert metas[-1]["dimension_conflict"] is None
     assert out["assessment"].judge_retries == 0
+
+
+def test_quote_failure_and_conflict_share_the_single_retry() -> None:
+    out, chat, _ = run_with_events(
+        judge_state(),
+        [pf.structured_reply(judgement(BAD, **CONFLICT)), pf.structured_reply(judgement(GOOD))],
+    )
+    assert len(chat.requests) == 2  # one retry for both problems
+    retry_text = "\n".join(str(m.content) for m in chat.requests[1])
+    assert BAD_QUOTE in retry_text  # the quote problem line
+    assert "uncovered_dimension is 'none'" in retry_text  # the conflict problem line
+    a = out["assessment"]
+    assert (a.judge_retries, a.failed_quotes, a.verified) == (1, [], True)
