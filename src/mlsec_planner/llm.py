@@ -125,8 +125,10 @@ T = TypeVar("T", bound=BaseModel)
 class StructuredLLM(Protocol):
     """Returns a Pydantic object for a (system, user) prompt, plus the tokens it used."""
 
-    def invoke_structured(self, schema: type[T], system: str, user: str) -> tuple[T, TokenUsage]:
-        """Raise :class:`LLMCallError` on failure."""
+    def invoke_structured(
+        self, schema: type[T], system: str, user: str, *, history: Sequence[BaseMessage] = ()
+    ) -> tuple[T, TokenUsage]:
+        """Raise :class:`LLMCallError` on failure. `history`: turns sent after (system, user)."""
         ...
 
 
@@ -229,13 +231,24 @@ class ChatStructuredLLM:
         self._backoff_s = backoff_s
 
     def invoke_structured(
-        self, schema: type[T], system: str, user: str, *, hooks: AttemptHooks | None = None
+        self,
+        schema: type[T],
+        system: str,
+        user: str,
+        *,
+        hooks: AttemptHooks | None = None,
+        history: Sequence[BaseMessage] = (),
     ) -> tuple[T, TokenUsage]:
-        """`hooks` (optional) wraps every attempt; see AttemptHooks."""
+        """`hooks` (optional) wraps every attempt; see AttemptHooks. `history` (optional) is
+        sent after (system, user), before any parse-retry feedback."""
         runnable = self._model.with_structured_output(  # type: ignore[attr-defined]
             schema, method="function_calling", include_raw=True
         )
-        base: list[BaseMessage] = [SystemMessage(content=system), HumanMessage(content=user)]
+        base: list[BaseMessage] = [
+            SystemMessage(content=system),
+            HumanMessage(content=user),
+            *history,
+        ]
         feedback: list[BaseMessage] = []
         usage = TokenUsage()
         attempt = 0

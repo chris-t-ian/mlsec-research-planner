@@ -82,7 +82,13 @@ class HookableStructuredLLM(Protocol):
     """StructuredLLM whose retry loop accepts AttemptHooks (llm.ChatStructuredLLM)."""
 
     def invoke_structured[T: BaseModel](
-        self, schema: type[T], system: str, user: str, *, hooks: AttemptHooks | None = None
+        self,
+        schema: type[T],
+        system: str,
+        user: str,
+        *,
+        hooks: AttemptHooks | None = None,
+        history: Sequence[BaseMessage] = (),
     ) -> tuple[T, TokenUsage]: ...
 
 
@@ -287,6 +293,7 @@ def guarded_call[T: BaseModel](
     schema: type[T],
     system: str,
     user: str,
+    history: Sequence[BaseMessage] = (),
 ) -> tuple[T, list[LLMCall]]:
     """Hard stop: no single attempt may push the run over state["budget_usd"].
 
@@ -305,10 +312,12 @@ def guarded_call[T: BaseModel](
     The prompt-token count includes the JSON schema of `schema`: the wrapper sends it as the
     function definition of the structured-output call.
     """
-    prompt_tokens = structured_prompt_tokens(deps, schema, system, user)
+    prompt_tokens = structured_prompt_tokens(deps, schema, system, user, history)
 
     def invoke(hooks: AttemptHooks) -> T:
-        out, _usage = deps.llm.invoke_structured(schema, system, user, hooks=hooks)
+        # `history` is only passed when given, so callers and fakes without it are unchanged
+        extra: dict[str, Any] = {"history": history} if history else {}
+        out, _usage = deps.llm.invoke_structured(schema, system, user, hooks=hooks, **extra)
         return out
 
     return _run_guarded(
@@ -357,12 +366,17 @@ def guarded_messages_call(
 
 
 def structured_prompt_tokens(
-    deps: LLMClientDeps, schema: type[BaseModel], system: str, user: str
+    deps: LLMClientDeps,
+    schema: type[BaseModel],
+    system: str,
+    user: str,
+    history: Sequence[BaseMessage] = (),
 ) -> int:
-    """Prompt-token estimate of one structured call: system, user and the output schema
-    (sent as the function definition). Used by guarded_call and by budget_guard."""
+    """Prompt-token estimate of one structured call: system, user, `history` turns and the
+    output schema (sent as the function definition). Used by guarded_call and budget_guard."""
     schema_json = json.dumps(convert_to_openai_tool(schema), sort_keys=True)
-    return deps.count_tokens("\n".join((system, user, schema_json)))
+    parts = [system, user, *(content_text(m.content) for m in history), schema_json]
+    return deps.count_tokens("\n".join(parts))
 
 
 def messages_prompt_tokens(deps: ToolLLMClientDeps, messages: Sequence[BaseMessage]) -> int:
@@ -420,6 +434,7 @@ def guarded_node_call[T: BaseModel](
     schema: type[T],
     system: str,
     user: str,
+    history: Sequence[BaseMessage] = (),
 ) -> tuple[T | None, StateUpdate]:
     """`guarded_call` for use inside a node: never raises across the node boundary.
 
@@ -431,7 +446,7 @@ def guarded_node_call[T: BaseModel](
     the update as is (plus its own keys) so the graph can route to the writer.
     """
     try:
-        out, calls = guarded_call(state, deps, node, schema, system, user)
+        out, calls = guarded_call(state, deps, node, schema, system, user, history)
     except BudgetExceeded as exc:
         return None, {"llm_calls": exc.llm_calls, "status": RunStatus.BUDGET_EXHAUSTED}
     except GuardedLLMCallError as exc:

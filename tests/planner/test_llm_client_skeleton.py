@@ -244,3 +244,51 @@ def test_tool_deps_from_settings_record_tool_schemas() -> None:
     )
     assert "SearchRequest" in deps.tool_schemas_json
     assert "max_results" in deps.tool_schemas_json
+
+
+def test_guarded_call_without_history_sends_no_history_argument() -> None:
+    """Fakes and callers that predate `history` must keep working unchanged."""
+    seen: list[dict[str, Any]] = []
+
+    class Recording(NoLLM):
+        def invoke_structured(self, schema: Any, system: str, user: str, **kwargs: Any) -> Any:
+            seen.append(kwargs)
+            return f.plan_out(), None
+
+    deps = LLMClientDeps(
+        llm=Recording(),
+        model=pf.MODEL,
+        price=PRICE,
+        max_tokens=1000,
+        count_tokens=lambda t: 1,
+    )
+    guarded_call(f.planner_state(budget_usd=1.0), deps, "planner", PlanOut, "s", "u")
+    assert set(seen[0]) == {"hooks"}
+    guarded_call(
+        f.planner_state(budget_usd=1.0),
+        deps,
+        "planner",
+        PlanOut,
+        "s",
+        "u",
+        [AIMessage(content="a")],
+    )
+    assert [m.content for m in seen[1]["history"]] == ["a"]
+
+
+def test_guarded_call_budget_check_counts_the_history_tokens() -> None:
+    history = [AIMessage(content="x" * 40_000), HumanMessage(content="fix it")]  # ~10k tokens
+    state = f.planner_state(budget_usd=0.0045, llm_calls=[])  # fits without the history
+    deps, chat = pf.llm_deps([pf.structured_reply(f.plan_out())])
+    guarded_call(state, deps, "planner", PlanOut, "s", "u")
+    deps, chat = pf.llm_deps([pf.structured_reply(f.plan_out())])
+    with pytest.raises(BudgetExceeded):
+        guarded_call(state, deps, "planner", PlanOut, "s", "u", history)
+    assert chat.requests == []
+
+
+def test_history_reaches_the_model_after_system_and_user() -> None:
+    deps, chat = pf.llm_deps([pf.structured_reply(f.plan_out())])
+    history = [AIMessage(content="old"), HumanMessage(content="again")]
+    guarded_call(f.planner_state(budget_usd=1.0), deps, "planner", PlanOut, "s", "u", history)
+    assert [m.content for m in chat.requests[0]] == ["s", "u", "old", "again"]
