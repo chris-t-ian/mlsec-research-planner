@@ -27,14 +27,22 @@ the core claim, not just the topic.
 - no_prior_work_found: none of the given papers addresses the core claim. This means
   "not found among the papers you were shown", nothing more.
 
-How to separate already_done from partially_done:
-- A paper does not need to make the comparison its primary contribution: a benchmark
-  that includes the method, the baseline and the setting counts.
-- If a paper covers the method, the baseline and the type of setting but does not
-  report the exact dataset/model combination separately, that is still already_done;
-  name the combination in open_gaps.
-- Use partially_done only when a whole dimension of the claim (method family, threat
-  model or access level, target, measured quantity) was not studied.
+How to separate already_done from partially_done (decide in this order):
+1. Take the closest paper and check four dimensions: method family, threat model or access
+   level, target type (kind of model, data and setting), measured quantity.
+2. If the paper covers all four, the verdict is already_done, even if the exact dataset,
+   model, generator or hyperparameters differ or are not reported separately. Put the exact
+   combination in open_gaps.
+3. Only if at least one whole dimension is not covered is the verdict partially_done.
+The second sentence of reasoning must be: "Uncovered dimension: <method family | threat model |
+target | measured quantity | none>." If it is "none", the verdict must be already_done.
+A paper does not need to make the comparison its primary contribution: a benchmark that
+includes the method, the baseline and the setting counts.
+
+Example (not from any benchmark): idea "compare model inversion attack X against baseline Y on
+a ResNet trained on CIFAR-100"; paper evaluates X against Y on ResNets trained on CIFAR-10 and
+SVHN. Uncovered dimension: none (CIFAR-100 is another dataset of the same type) ->
+already_done; open_gaps: "X vs Y on CIFAR-100 not reported separately."
 
 Do not call the idea or any part of it "novel" in reasoning, overlap, difference or
 open_gaps. Quotes are copied verbatim and may contain the word.
@@ -69,13 +77,15 @@ open_gaps. Quotes are copied verbatim and may contain the word.
 - Prefer one or two complete sentences. Shorter is safer than longer.
 - If no passage contains a sentence that directly supports a claim, do not make the
   claim.
+- A quote longer than about three lines of text is too long: take one sentence instead.
 
 Bad: "We benchmark CTGAN and TVAE ... and report its AUCROC." (two spans joined)
 Good: "Here, we benchmark a wide range of tabular generator strategies including: CTGAN and TVAE [cite]"
 
 ## reasoning
-At most 5 sentences: the core claim, which paper comes closest, and why the verdict
-follows from the decision rules. Refer to papers by paper_id.
+At most 5 sentences, in this order: the core claim; "Uncovered dimension: <method family |
+threat model | target | measured quantity | none>."; which paper comes closest; why the
+verdict follows from the decision rules. Refer to papers by paper_id.
 
 ## open_gaps
 Up to 5 short, concrete statements of what remains untested, each one a possible
