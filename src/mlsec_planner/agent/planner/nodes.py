@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from langchain_core.messages import (
@@ -52,6 +52,7 @@ from mlsec_planner.agent.planner.messages import (
     worker_prompt,
 )
 from mlsec_planner.agent.planner.prompt_files import PromptFiles
+from mlsec_planner.agent.planner.quote_check import REASON_NOT_VERBATIM, quote_failure_reason
 from mlsec_planner.agent.planner.spotlight import new_boundary, untrusted_block
 from mlsec_planner.agent.planner.views import assessment_for, is_running
 from mlsec_planner.agent.planner.worker_tools import (
@@ -95,7 +96,6 @@ from mlsec_planner.contracts import (
     Verdict,
     WorkerTask,
     current_plan,
-    quote_matches,
     spent_usd,
     template_for,
 )
@@ -570,7 +570,8 @@ def judge_node(state: PlannerState, deps: JudgeDeps) -> StateUpdate:
 
     NoveltyOut via the guarded client, then validated against
     judge_context.validation_ctx() (references) and every quote checked with
-    contracts.quote_matches against its passage. Any problem -> at most ONE judge-level
+    quote_check.quote_failure_reason (20..500 characters, then contracts.quote_matches)
+    against its passage. Any problem -> at most ONE judge-level
     retry in total, naming the problems. After it:
     - references still invalid -> no assessment, status FAILED (partial report);
     - quotes still failing -> recorded in failed_quotes (label: UNVERIFIED if none left).
@@ -633,7 +634,11 @@ def judge_node(state: PlannerState, deps: JudgeDeps) -> StateUpdate:
     deps.sink.step_finished(
         "judge",
         assessment.label,
-        {"retries": retries, "failed_quotes": len(check.failed_quotes)},
+        {
+            "retries": retries,
+            "failed_quotes": len(check.failed_quotes),
+            "failed_quote_reasons": check.reasons,
+        },
     )
     result: StateUpdate = {"assessment": assessment, "llm_calls": calls}
     if status is not None:
@@ -646,6 +651,7 @@ class _JudgementCheck:
     judgement: NoveltyOut | None  # None: references outside the judge context
     failed_quotes: list[QuoteOut]
     problems: list[str]  # named in the retry message
+    reasons: list[str] = field(default_factory=list)  # "<passage_id>: <reason>", for the event
 
 
 def _check_judgement(out: NoveltyOut, context: JudgeContext) -> _JudgementCheck:
@@ -659,14 +665,22 @@ def _check_judgement(out: NoveltyOut, context: JudgeContext) -> _JudgementCheck:
         ]
         return _JudgementCheck(None, [], problems)
     texts = {p.passage_id: p.text for p in context.passages}
-    failed = [
-        q
-        for cw in judgement.closest_work
-        for q in cw.quotes
-        if not quote_matches(q.quote, texts[q.passage_id])
-    ]
-    problems = [f'passage {q.passage_id}: quote not found verbatim: "{q.quote}"' for q in failed]
-    return _JudgementCheck(judgement, failed, problems)
+    failed: list[QuoteOut] = []
+    problems: list[str] = []
+    reasons: list[str] = []
+    for cw in judgement.closest_work:
+        for q in cw.quotes:
+            why = quote_failure_reason(q.quote, texts[q.passage_id])
+            if why is None:
+                continue
+            failed.append(q)
+            if why == REASON_NOT_VERBATIM:
+                problems.append(f'passage {q.passage_id}: quote {why}: "{q.quote}"')
+            else:  # a length violation: never echo a long quote in full
+                shown = q.quote if len(q.quote) <= 80 else q.quote[:80] + "..."
+                problems.append(f'passage {q.passage_id}: quote {why}: "{shown}"')
+            reasons.append(f"{q.passage_id}: {why}")
+    return _JudgementCheck(judgement, failed, problems, reasons)
 
 
 def _effective_confidence(judgement: NoveltyOut, sources_failed: list[Source]) -> Confidence:

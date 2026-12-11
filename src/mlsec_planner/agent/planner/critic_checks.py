@@ -9,6 +9,7 @@ from __future__ import annotations
 import re
 from collections.abc import Callable
 
+from mlsec_planner.agent.planner.quote_check import quote_failure_reason
 from mlsec_planner.contracts import (
     CheckName,
     CriticFinding,
@@ -73,16 +74,22 @@ def _failed_pairs(assessment: NoveltyAssessment) -> set[tuple[str, str]]:
     return {(q.passage_id, q.quote) for q in assessment.failed_quotes}
 
 
-def _quote_ok(q: QuoteOut, texts: dict[str, str]) -> bool:
+def _quote_failure(q: QuoteOut, texts: dict[str, str]) -> str | None:
+    """Why the re-check fails a quote (None: valid). Length rules, then QUOTE_MATCHER."""
     text = texts.get(q.passage_id)
-    return text is not None and QUOTE_MATCHER(q.quote, text)
+    if text is None:
+        return "passage not in the judge context"
+    return quote_failure_reason(q.quote, text, QUOTE_MATCHER)
 
 
 def check_quote_match(assessment: NoveltyAssessment, context: JudgeContext) -> list[CriticFinding]:
     """Q1 to Q3: re-check every quote of assessment.judgement against its passage text in
-    `context` with QUOTE_MATCHER. All target "assessment" (never route; shown at Gate 2).
+    `context` with quote_check.quote_failure_reason (QUOTE_MATCHER for the verbatim part).
+    All target "assessment" (never route; shown at Gate 2).
 
-    Q1 (blocker, ref passage_id): a quote fails. A passage not in the context fails too.
+    Q1 (blocker, ref passage_id): a quote fails (shorter than 20 or longer than 500
+    characters, or not verbatim; the reason is in the message). A passage not in the
+    context fails too.
     Q2 (blocker): the verdict needs evidence and no valid quote is left, by the judge's
     failed_quotes (`assessment.verified`) or by the re-check.
     Q3 (warning, ref paper_id): a closest_work entry has no valid quote left.
@@ -94,14 +101,15 @@ def check_quote_match(assessment: NoveltyAssessment, context: JudgeContext) -> l
     for cw in assessment.judgement.closest_work:
         valid_here = False
         for q in cw.quotes:
-            ok = _quote_ok(q, texts)
+            why = _quote_failure(q, texts)
+            ok = why is None
             if not ok:
                 findings.append(
                     _finding(
                         CheckName.QUOTE_MATCH,
                         "blocker",
                         "assessment",
-                        f"Q1: a cited quote does not appear verbatim in passage {q.passage_id}.",
+                        f"Q1: a cited quote is invalid for passage {q.passage_id} ({why}).",
                         q.passage_id,
                     )
                 )

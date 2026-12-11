@@ -363,3 +363,9 @@ session prompts, not here.
 - summary: new column "judge failures"; verdict accuracy and judge-citation score use n = runs minus judge failures (n shown); schema validity, tool errors, expected retrieved and cost still count all runs. summary.json rows gain `judge_failures` and `judged_n`.
 - `--summarize-only DIR` rebuilds summary.md/summary.json in DIR from `*__*__r*.json` records, no settings load and no call; `--models/--budget-per-run/--max-total` are no longer argparse-required but still required (parser.error) for a real run or dry-run. Spent, cap and block stats are taken from the existing summary.json if present (else spent = sum of run costs, cap = spent).
 - Question: should a worker-model run with a failed judge still count in "runs"? Choice: yes (runs shown unchanged), only the two judge-based denominators drop it.
+
+## 2026-12-11: quote length rules (20/500) move into the shared quote check
+- Question: contract QuoteOut.quote is now 1..1000; where do the 20/500 rules live, and how are reasons surfaced without a contract change?
+- Options: (a) in each caller; (b) one shared function in a new module, used by judge, critic, replay.
+- Choice: (b) `agent/planner/quote_check.py` (`QUOTE_MIN_CHARS`/`QUOTE_MAX_CHARS`, `quote_failure_reason`: length first, then verbatim). Judge: length violation is a retry problem line (quote truncated to 80 chars + "...") and goes to failed_quotes; reasons also in the judge step event meta (`failed_quote_reasons`). Critic re-check passes `QUOTE_MATCHER` through, so the existing monkeypatch seam stays; Q1 text now names the reason. `scripts/replay_judge.py` uses the same function; its not-verbatim wording ("quote not found verbatim in the passage") is kept because an existing test asserts it, length reasons print as "quote shorter than 20 characters" / "quote longer than 500 characters".
+- Reason: one definition, no contract change, no existing test touched.
