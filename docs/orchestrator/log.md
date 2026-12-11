@@ -325,3 +325,4 @@
 - Review 3006e16..3913999: FIX FIRST (1 configs built lazily -> paid config 1 lost on bad config 2; 2 main() untested, feasible via monkeypatch). Sent back to stream-a.
 - Re-review MERGE (3006e16..6315fdd). Merged aa3c82d, main 1535 passed. Bake-off summaries rebuilt with --summarize-only: v4-flash 1 judge failure (verdict 6/9, score 3/9), glm 1 (5/9, 2/9). Quote-length spec delegated to stream-a.
 - Review ed0d872 MERGE; merged, main 1557 passed. Judge replay dry run (7 dev-01 + v4-flash r1 dev-02..05, 3 configs, v1.1 = judge.md@5ce825d): 33 calls, worst case $0.037-0.057/call, $1.62 total; est. real ~$0.30, so the $0.30 cap would cut the end of config 3. Usage now 16.5944 (was 16.2077 after rerun: $0.387 not from orchestrator runs). Asked Chris: cap / unexplained spend.
+- Chris: judge replay cap $0.40. Usage before 16.5944. Paid judge replay started (33 calls), out scratchpad judge_replay.md.
