@@ -141,3 +141,10 @@ scripts/replay_judge_context.py on the checkpoint states (no LLM, no network). R
 With rerank the expected paper enters the judge context in 5/5 runs where it was retrieved (score: 0/5);
 the neighbor in 6/8 (score: 0/8). Cost: 6-12 min CPU per run on this Mac (score mode: 0-53 s,
 it scores only 0-18 passages). Whether the judge would then cite it needs a paid run.
+
+## dev-01: is the label reachable?
+
+In all 8 dev-01 runs the judge's stated difference for 2508.21146 is "does not report TVAE on Adult".
+Check of the stored passages: in no run does any retrieved passage of 2508.21146 (1-8 per run,
+1-3 in the judge context) contain "Adult" at all. The label (Adult in the paper's benchmark, checked by
+Chris) needs evidence the pipeline never retrieved, so partially_done is what the passages support.

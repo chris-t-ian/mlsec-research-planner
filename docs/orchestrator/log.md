@@ -313,3 +313,4 @@
 - Chris raised run_budget_usd to 0.90 (56cf628); tests green. Usage before rerun 15.7177. Dry run OK (20 runs, 10 blocks, block starts only while spend <= $0.70). Rerun option A started: nano+glm, --budget-per-run 0.90 --max-total 2.50, log scratchpad bakeoff2.log.
 - Rerun done: 2/2 rounds, 10/10 blocks. Actual spend $0.49 (15.7177 -> 16.2077). Both models reached literature. Combined 4-model table appended to docs/proposals/2026-12-10-bakeoff-results.md. All tool errors are arXiv 429 (rate_limited). Reported to Chris.
 - Per-run table (40 runs, from checkpoints copied to scratchpad) and dev-02 offline replay appended to bakeoff-results proposal. dev-02 expected id: score mode never in top 30 (ranks 44-139), rerank 5/5 in top 30 (7-18). Reported to Chris.
+- dev-01 check: no retrieved passage of 2508.21146 mentions Adult in any of 8 runs; appended to bakeoff-results proposal.
