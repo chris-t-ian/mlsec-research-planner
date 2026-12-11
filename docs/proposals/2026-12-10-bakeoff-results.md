@@ -38,3 +38,26 @@ Observed real output per call is far below the cap (deepseek workers ~300 tokens
 
 Also seen: one judge call (google/gemini-3.1-flash-lite) failed parsing: a quote >500 chars
 (NoveltyOut bound); arXiv relaxed query rate_limited 8 times (strict empty result returned).
+
+## Rerun 2026-12-11: gpt-5.4-nano and glm-5.2 (option A)
+
+Run: runs/bakeoff/20261211-110705, --budget-per-run 0.90 --max-total 2.50 (planner.run_budget_usd 0.90),
+otherwise the same command. 2/2 rounds, 10/10 blocks, stop reason done; equal (idea, repeat) sets: yes.
+OpenRouter usage: before 15.7177, after 16.2077, actual spend $0.4900 (script measured $0.6984 at list price).
+Wall time 42 min (nano 18.4, glm 23.1).
+
+## Combined (DeepSeek from 20261210-163330, nano/glm from 20261211-110705; 10 runs each)
+
+| model | schema failures / tool calls | tool errors | expected retrieved | mean / max cost (USD) | verdict | citation score |
+|---|---|---|---|---|---|---|
+| deepseek-v4.1-flash (control) | 0/722 | 64 | 6/8 | 0.0214 / 0.0310 | 6/10 | 4/10 |
+| deepseek-v4-flash | 0/723 | 52 | 7/8 | 0.0151 / 0.0222 | 6/10 | 3/10 |
+| gpt-5.4-nano (reasoning low) | 0/701 | 5 | 8/8 | 0.0266 / 0.0314 | 7/10 | 4/10 |
+| glm-5.2 | 0/752 | 38 | 8/8 | 0.0433 / 0.0471 | 5/10 | 2/10 |
+
+Caveats:
+- Every tool error in all four rows is kind rate_limited (arXiv HTTP 429), i.e. depends on arXiv load at
+  run time, not on the model. The two runs were on different days; tool errors are not a clean model metric.
+- n = 10 per model (8 with expected ids); differences of 1-2 runs are within noise.
+- One judge parse failure again (quote > 500 chars, google/gemini-3.1-flash-lite).
+- glm input price 0.007/1M in settings.yaml still to be verified by Chris.
