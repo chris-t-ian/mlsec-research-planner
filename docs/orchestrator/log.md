@@ -328,3 +328,4 @@
 - Chris: judge replay cap $0.40. Usage before 16.5944. Paid judge replay started (33 calls), out scratchpad judge_replay.md.
 - Judge replay done: stop done, measured $0.2917, billed $0.165 (16.5944 -> 16.7598). dev-01 already_done: v1.2x3.1 1/7, v1.2x3.5 4/7, v1.1x3.5 2/7; dev-03 partial in all. Written to docs/proposals/2026-12-11-judge-replay.md. Reported to Chris.
 - Chris: judge -> 3.5-flash-lite (15a0e93), contracts 1.0.5 (c5ba67c), judge v1.3 (fd4c848). Main RED: test_model_override_affects_only_workers asserts critic==models.judge (now differ). Spec 2026-12-11-stream-a-dimension-conflict-retry-history.md (item 0 = that test fix) delegated to stream-a. Merges held until main green via item 0.
+- Chris: judge replay (v1.3 x 3.5, dev-01 x7x3 + dev-03/dev-04 x3) cap $0.35 (option A).
