@@ -72,6 +72,20 @@ def judge_state() -> dict[str, Any]:
     }
 
 
+def retry_turn(chat: pf.ScriptedChat) -> str:
+    """The last message of the retry request (system | user | AI | human); the first two are
+    the original request, unchanged."""
+    first, second = chat.requests
+    assert [type(m).__name__ for m in second] == [
+        "SystemMessage",
+        "HumanMessage",
+        "AIMessage",
+        "HumanMessage",
+    ]
+    assert [m.content for m in second[:2]] == [m.content for m in first]
+    return str(second[3].content)
+
+
 def run(steps: list[Any]) -> tuple[dict[str, Any], pf.ScriptedChat]:
     llm, chat = pf.llm_deps(steps)
     deps = JudgeDeps(SETTINGS, llm, NullSink(), prompts=pf.PROMPTS)  # type: ignore[arg-type]
@@ -87,7 +101,7 @@ def test_judge_length_boundaries(n: int, why: str | None) -> None:
         assert len(chat.requests) == 1 and a.failed_quotes == [] and a.judge_retries == 0
     else:
         assert len(chat.requests) == 2  # the one judge retry
-        retry_user = str(chat.requests[1][1].content)
+        retry_user = retry_turn(chat)
         assert f"quote {why}" in retry_user
         assert a.judge_retries == 1 and a.failed_quotes == []
 
@@ -104,7 +118,7 @@ def test_judge_still_failing_lands_in_failed_quotes(n: int, why: str) -> None:
 
 def test_long_quote_is_truncated_in_the_problem_line() -> None:
     _, chat = run([pf.structured_reply(judgement(600)), pf.structured_reply(judgement(20))])
-    retry_user = str(chat.requests[1][1].content)
+    retry_user = retry_turn(chat)
     assert f'longer than 500 characters: "{q(80)}..."' in retry_user
 
 

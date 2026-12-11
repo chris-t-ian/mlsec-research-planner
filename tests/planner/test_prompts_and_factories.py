@@ -69,7 +69,8 @@ def test_shipped_templates_accept_what_the_code_passes() -> None:
     shipped = PromptFiles()
     system, user = judge_prompt(shipped, f.research_plan(), f.judge_context())
     assert system and f.TEXT_A in user and f.research_plan().idea in user
-    assert "PROBLEM-X" in judge_retry_message(shipped, user, ["PROBLEM-X"])
+    turn = judge_retry_message(shipped, ["PROBLEM-X"])  # the retry turn only, no user prefix
+    assert "PROBLEM-X" in turn and "<<SRC-" in turn and f.TEXT_A not in turn
     q = f.sub_question()
     system, user = worker_prompt(shipped, q)
     assert system and q.question in user

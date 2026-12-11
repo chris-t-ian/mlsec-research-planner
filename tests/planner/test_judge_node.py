@@ -88,6 +88,21 @@ def test_prompt_spotlights_every_passage() -> None:
     assert f.TEXT_A in text  # wording unchanged, so quotes copied from it match
 
 
+def assert_retry_shape(chat: pf.ScriptedChat, rejected: NoveltyOut) -> str:
+    """system | user | AI (the rejected answer as JSON) | human (retry turn); returns the
+    retry turn. The original user message is unchanged, the problems are in the last one."""
+    first, second = chat.requests
+    assert [type(m).__name__ for m in second] == [
+        "SystemMessage",
+        "HumanMessage",
+        "AIMessage",
+        "HumanMessage",
+    ]
+    assert [m.content for m in second[:2]] == [m.content for m in first]  # byte-identical
+    assert NoveltyOut.model_validate_json(str(second[2].content)) == rejected
+    return str(second[3].content)
+
+
 def test_retry_succeeds_after_quote_mismatch() -> None:
     out, chat = run(
         judge_state(),
@@ -97,9 +112,9 @@ def test_retry_succeeds_after_quote_mismatch() -> None:
     assert len(chat.requests) == 2
     assert (a.judge_retries, a.failed_quotes, a.verified) == (1, [], True)
     assert len(out["llm_calls"]) == 2
-    retry_user = str(chat.requests[1][1].content)
-    assert BAD_QUOTE in retry_user  # names the failing quote ...
-    assert retry_user.count("<<SRC-") == 3  # ... inside a spotlighted block
+    retry_turn = assert_retry_shape(chat, judgement(BAD))
+    assert BAD_QUOTE in retry_turn  # names the failing quote ...
+    assert retry_turn.count("<<SRC-") == 1  # ... inside one spotlighted block
 
 
 def test_retry_fails_verdict_unverified() -> None:
@@ -131,7 +146,8 @@ def test_invalid_reference_then_valid_answer() -> None:
     )
     out, chat = run(judge_state(), [raw_reply(unknown), pf.structured_reply(judgement(GOOD))])
     assert out["assessment"].judge_retries == 1
-    assert "local:not_in_context" in str(chat.requests[1][1].content)
+    rejected = NoveltyOut.model_validate(unknown)  # the answer with the unknown reference
+    assert "local:not_in_context" in assert_retry_shape(chat, rejected)
 
 
 def test_invalid_reference_twice_fails_the_run() -> None:
@@ -228,7 +244,7 @@ def test_conflict_triggers_the_single_retry_with_a_problem_line() -> None:
         [pf.structured_reply(judgement(GOOD, **CONFLICT)), pf.structured_reply(judgement(GOOD))],
     )
     assert len(chat.requests) == 2
-    assert "uncovered_dimension is 'none'" in str(chat.requests[1][1].content)
+    assert "uncovered_dimension is 'none'" in assert_retry_shape(chat, judgement(GOOD, **CONFLICT))
     a = out["assessment"]
     assert a.judge_retries == 1
     assert a.judgement.dimension_conflict() is None
@@ -261,7 +277,7 @@ def test_already_done_with_a_dimension_is_a_conflict_too() -> None:
         ],
     )
     assert len(chat.requests) == 2
-    assert "already_done" in str(chat.requests[1][1].content)
+    assert "already_done" in assert_retry_shape(chat, judgement(GOOD, **bad))
     assert out["assessment"].judgement.dimension_conflict() is None
 
 
@@ -272,3 +288,16 @@ def test_consistent_answer_has_no_retry_and_no_record() -> None:
     assert len(chat.requests) == 1
     assert metas[-1]["dimension_conflict"] is None
     assert out["assessment"].judge_retries == 0
+
+
+def test_quote_failure_and_conflict_share_the_single_retry() -> None:
+    out, chat, _ = run_with_events(
+        judge_state(),
+        [pf.structured_reply(judgement(BAD, **CONFLICT)), pf.structured_reply(judgement(GOOD))],
+    )
+    assert len(chat.requests) == 2  # one retry for both problems
+    retry_text = assert_retry_shape(chat, judgement(BAD, **CONFLICT))
+    assert BAD_QUOTE in retry_text  # the quote problem line
+    assert "uncovered_dimension is 'none'" in retry_text  # the conflict problem line
+    a = out["assessment"]
+    assert (a.judge_retries, a.failed_quotes, a.verified) == (1, [], True)

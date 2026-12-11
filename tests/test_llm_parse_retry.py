@@ -183,3 +183,32 @@ def test_tool_calling_parse_failure_retries_once_with_feedback() -> None:
     model = FakeToolModel(["not a message", AIMessage(content="ok")])
     llm = ChatToolCallingLLM(model, max_attempts=3, backoff_s=0)  # type: ignore[arg-type]
     assert llm.invoke_messages([HumanMessage(content="hi")]).content == "ok"
+
+
+# ------------------------------------------------------------------ history (retry turns)
+
+
+def test_history_follows_system_and_user_and_feedback_follows_history() -> None:
+    history = [AIMessage(content="earlier answer"), HumanMessage(content="please fix")]
+    model = FakeChat([_bad(), GOOD])
+    _llm(model).invoke_structured(Out, "sys", "user", history=history)
+    first, second = model.requests
+    assert [type(m).__name__ for m in first] == [
+        "SystemMessage",
+        "HumanMessage",
+        "AIMessage",
+        "HumanMessage",
+    ]
+    assert [m.content for m in first] == ["sys", "user", "earlier answer", "please fix"]
+    assert [m.content for m in second[:4]] == [m.content for m in first]
+    assert len(second) == 5 and "rejected" in str(second[-1].content)  # feedback appended
+
+
+def test_default_history_leaves_the_messages_unchanged() -> None:
+    plain, explicit = FakeChat([GOOD]), FakeChat([GOOD])
+    _llm(plain).invoke_structured(Out, "sys", "user")
+    _llm(explicit).invoke_structured(Out, "sys", "user", history=())
+    assert [(type(m), m.content) for m in plain.requests[0]] == [
+        (type(m), m.content) for m in explicit.requests[0]
+    ]
+    assert len(plain.requests[0]) == 2

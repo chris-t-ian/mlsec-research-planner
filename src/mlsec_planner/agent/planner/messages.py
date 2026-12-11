@@ -52,11 +52,12 @@ def judge_prompt(
     return prompts.load("judge"), user
 
 
-def judge_retry_message(prompts: PromptFiles, user: str, problems: Sequence[str]) -> str:
-    """The first user message plus the reasons the previous answer was rejected. The
-    problems quote the judge's own output, which may echo retrieved text: spotlighted."""
+def judge_retry_message(prompts: PromptFiles, problems: Sequence[str]) -> str:
+    """The retry turn only (the reasons the previous answer was rejected); it follows the
+    original user message and the rejected answer as history. The problems quote the judge's
+    own output, which may echo retrieved text: spotlighted."""
     block = untrusted_block(new_boundary(), {"kind": "rejected_answer"}, "\n".join(problems))
-    return user + "\n\n" + prompts.render("judge_retry", problems=block)
+    return prompts.render("judge_retry", problems=block)
 
 
 def worker_prompt(prompts: PromptFiles, sub_question: SubQuestion) -> tuple[str, str]:

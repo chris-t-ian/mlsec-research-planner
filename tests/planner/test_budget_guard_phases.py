@@ -34,7 +34,7 @@ from mlsec_planner.agent.planner.llm_client import (
     structured_prompt_tokens,
     worst_case_cost,
 )
-from mlsec_planner.agent.planner.messages import judge_prompt, worker_prompt
+from mlsec_planner.agent.planner.messages import judge_prompt, judge_retry_message, worker_prompt
 from mlsec_planner.config import Settings
 from mlsec_planner.contracts import Gate1Decision, NoveltyOut, RunStatus
 from mlsec_planner.events import NullSink
@@ -105,11 +105,15 @@ def test_judge_estimate_is_attempt_plus_retry_on_real_context() -> None:
     one = worst_case_cost(
         structured_prompt_tokens(j, NoveltyOut, system, user), j.max_tokens, j.price
     )
-    assert nodes.phase_estimate_usd(guard_state(), deps, "judge") == pytest.approx(2 * one)
+    first_tokens = structured_prompt_tokens(j, NoveltyOut, system, user)
+    retry_turn = j.count_tokens(judge_retry_message(pf.PROMPTS, []))
+    retry = worst_case_cost(first_tokens + j.max_tokens + retry_turn, j.max_tokens, j.price)
+    assert retry > one  # the retry prompt carries the rejected answer and the retry turn
+    assert nodes.phase_estimate_usd(guard_state(), deps, "judge") == pytest.approx(one + retry)
     bigger = f.judge_context(
         passages=[f.passage(), f.passage(f.PASSAGE_B, f.PAPER_B, f.TEXT_B * 20)]
     )
-    assert nodes.phase_estimate_usd(guard_state(judge_context=bigger), deps, "judge") > 2 * one
+    assert nodes.phase_estimate_usd(guard_state(judge_context=bigger), deps, "judge") > one + retry
 
 
 @pytest.mark.parametrize("phase", ["literature", "judge"])
