@@ -30,6 +30,9 @@ models:
     google/gemini-3.1-flash-lite-20260507:  # list price as of 2026-12-07
       usd_per_1m_in: 0.275
       usd_per_1m_out: 1.65
+    google/gemini-3.5-flash-lite-20260721:
+      usd_per_1m_in: 0.3 
+      usd_per_1m_out: 2.5
     openai/gpt-oss-120b:  # list price as of 2026-12-07
       usd_per_1m_in: 0.03
       usd_per_1m_out: 0.17
