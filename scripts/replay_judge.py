@@ -167,11 +167,11 @@ def parse_config(spec: str, settings: Settings) -> ReplayConfig:
     return ReplayConfig(prompt=prompt, model=model)
 
 
-def make_prompts(config: ReplayConfig, tmp: Path, base: Path = PROMPTS_DIR) -> PromptFiles:
+def make_prompts(config: ReplayConfig, tmp: Path, base: Path | None = None) -> PromptFiles:
     """Temporary prompts directory: a copy of `base` with judge.md replaced by the config's
     file, validated like the graph's startup check."""
     target = Path(tempfile.mkdtemp(dir=tmp))
-    shutil.copytree(base, target, dirs_exist_ok=True)
+    shutil.copytree(base or PROMPTS_DIR, target, dirs_exist_ok=True)
     shutil.copyfile(config.prompt, target / "judge.md")
     prompts = PromptFiles(directory=target)
     try:
@@ -244,6 +244,18 @@ def replay_state(ctx: LoadedContext, budget: float) -> PlannerState:
     }
     state.update(llm_calls=[], budget_usd=budget, status=RunStatus.RUNNING)
     return state  # type: ignore[return-value]
+
+
+def prepare(
+    configs: Sequence[ReplayConfig],
+    settings: Settings,
+    llm_factory: LLMFactory,
+    tmp: Path,
+    base: Path | None,
+) -> list[tuple[ReplayConfig, PromptFiles, LLMClientDeps]]:
+    """Prompts and client of every config, built and validated before any call is made, so a
+    bad config fails before any spend."""
+    return [(c, make_prompts(c, tmp, base), llm_factory(settings, c.model)) for c in configs]
 
 
 def estimate_call(
@@ -319,7 +331,7 @@ def run_replay(
     *,
     max_total: float,
     llm_factory: LLMFactory = default_llm_factory,
-    base_prompts: Path = PROMPTS_DIR,
+    base_prompts: Path | None = None,
 ) -> Report:
     """Config-major, contexts innermost. Before each call: measured spend + the worst-case
     judge phase estimate (this config's deps) must fit max_total (micro-USD), else stop."""
@@ -327,11 +339,11 @@ def run_replay(
     spent = 0.0
     stop = "done"
     with tempfile.TemporaryDirectory(prefix="replay_judge_") as tmp:
-        for config in configs:
+        for config, prompts, llm in prepare(
+            configs, settings, llm_factory, Path(tmp), base_prompts
+        ):
             if stop != "done":
                 break
-            prompts = make_prompts(config, Path(tmp), base_prompts)
-            llm = llm_factory(settings, config.model)
             for ctx in contexts:
                 worst = estimate_call(ctx, llm, prompts, settings)
                 if micro_usd(spent + worst) > micro_usd(max_total):
@@ -361,7 +373,7 @@ def dry_run_lines(
     *,
     max_total: float,
     llm_factory: LLMFactory = default_llm_factory,
-    base_prompts: Path = PROMPTS_DIR,
+    base_prompts: Path | None = None,
 ) -> list[str]:
     lines = ["dry run: no LLM call, nothing is written", f"contexts ({len(contexts)}):"]
     lines += [f"  {c.path}  idea: {c.idea_id or 'not in benchmark'}" for c in contexts]
@@ -369,9 +381,9 @@ def dry_run_lines(
     lines.append(f"configs ({len(configs)}):")
     total = 0.0
     with tempfile.TemporaryDirectory(prefix="replay_judge_") as tmp:
-        for config in configs:
-            prompts = make_prompts(config, Path(tmp), base_prompts)
-            llm = llm_factory(settings, config.model)
+        for config, prompts, llm in prepare(
+            configs, settings, llm_factory, Path(tmp), base_prompts
+        ):
             lines.append(f"  {config.label}")
             for ctx in contexts:
                 worst = estimate_call(ctx, llm, prompts, settings)

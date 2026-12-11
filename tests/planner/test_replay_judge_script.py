@@ -249,3 +249,81 @@ def test_dry_run_makes_no_call_and_writes_nothing(
     text = "\n".join(lines)
     assert "worst case" in text and ctx.path.name in text and "not in benchmark" in text
     assert chats and all(not c.requests for c in chats)  # estimated, never called
+
+
+def test_invalid_second_config_fails_before_any_call(tmp_path: Path) -> None:
+    good = config(tmp_path)
+    calls: list[str] = []
+
+    def factory(settings: Settings, model: str) -> LLMClientDeps:
+        calls.append(model)
+        if len(calls) == 2:
+            raise script.ReplaySetupError("client for config 2 cannot be built")
+        deps, _chat = pf.llm_deps([pf.structured_reply(judgement())])
+        return deps
+
+    with pytest.raises(script.ReplaySetupError, match="config 2"):
+        script.run_replay(
+            [ctx_at(tmp_path)],
+            [],
+            [good, good],
+            SETTINGS,
+            max_total=5.0,
+            llm_factory=factory,
+            base_prompts=pf.PROMPTS.directory,
+        )
+    assert calls == [PRICED, PRICED]  # both clients built first; no judge call was possible
+
+
+def test_invalid_prompt_in_second_config_is_a_setup_error(tmp_path: Path) -> None:
+    good = config(tmp_path)
+    broken = tmp_path / "base_missing"
+    broken.mkdir()
+    (broken / "judge.md").write_text("x", encoding="utf-8")  # other prompts missing
+    with pytest.raises(script.ReplaySetupError):
+        script.prepare(
+            [good],
+            SETTINGS,
+            lambda s, m: pf.llm_deps([])[0],
+            tmp_path,
+            broken,
+        )
+
+
+@pytest.fixture
+def patched_main(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(script, "get_settings", lambda: SETTINGS)
+    monkeypatch.setattr(script, "configure_logging", lambda *_: None)
+    monkeypatch.setattr(script, "PROMPTS_DIR", pf.PROMPTS.directory)  # never the shipped prompts
+
+
+def test_main_dry_run_prints_plan_and_writes_nothing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], patched_main: None
+) -> None:
+    ctx = ctx_at(tmp_path)
+    judge_md = tmp_path / "copy_judge.md"
+    judge_md.write_text((pf.PROMPTS.directory / "judge.md").read_text(encoding="utf-8"))
+    out = tmp_path / "report.md"
+    before = sorted(p.name for p in tmp_path.iterdir())
+    rc = script.main(
+        [
+            "--context", str(ctx.path),
+            "--config", f"{judge_md}:{PRICED}",
+            "--max-total", "1",
+            "--dry-run",
+            "--out", str(out),
+        ]
+    )  # fmt: skip
+    text = capsys.readouterr().out
+    assert rc == 0 and "dry run" in text and "worst case" in text and ctx.path.name in text
+    assert sorted(p.name for p in tmp_path.iterdir()) == before
+    assert not out.exists() and not out.with_suffix(".json").exists()
+
+
+def test_main_rejects_non_positive_cap(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], patched_main: None
+) -> None:
+    ctx = ctx_at(tmp_path)
+    cfg = f"{prompt_file(tmp_path)}:{PRICED}"
+    rc = script.main(["--context", str(ctx.path), "--config", cfg, "--max-total", "0"])
+    assert rc == 2 and "max-total" in capsys.readouterr().err
