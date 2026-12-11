@@ -40,6 +40,7 @@ from mlsec_planner.agent.planner.llm_client import LLMClientDeps, micro_usd, str
 from mlsec_planner.agent.planner.nodes import judge_node, phase_estimate_usd
 from mlsec_planner.agent.planner.prompt_check import validate_prompts
 from mlsec_planner.agent.planner.prompt_files import PROMPTS_DIR, PromptFiles
+from mlsec_planner.agent.planner.quote_check import REASON_NOT_VERBATIM, quote_failure_reason
 from mlsec_planner.benchmark.novelty import BenchmarkItem, load_benchmark
 from mlsec_planner.config import (
     PROJECT_ROOT,
@@ -53,7 +54,6 @@ from mlsec_planner.contracts import (
     NoveltyAssessment,
     PlannerState,
     RunStatus,
-    quote_matches,
 )
 from mlsec_planner.events import NullSink
 from mlsec_planner.llm import LLMConfigError
@@ -219,6 +219,16 @@ def uncovered_dimension(reasoning: str) -> str:
     return m.group(0).strip() if m else MISSING
 
 
+def _quote_why(quote: str, text: str) -> str:
+    """The graph's reason (quote_check.quote_failure_reason), worded for the report."""
+    why = quote_failure_reason(quote, text)
+    if why is None:
+        return "failed"
+    return (
+        "quote not found verbatim in the passage" if why == REASON_NOT_VERBATIM else f"quote {why}"
+    )
+
+
 def failed_quote_reasons(assessment: NoveltyAssessment, context: JudgeContext) -> list[str]:
     texts = {p.passage_id: p.text for p in context.passages}
     out = []
@@ -226,9 +236,7 @@ def failed_quote_reasons(assessment: NoveltyAssessment, context: JudgeContext) -
         why = (
             "passage not in the judge context"
             if q.passage_id not in texts
-            else "quote not found verbatim in the passage"
-            if not quote_matches(q.quote, texts[q.passage_id])
-            else "failed"
+            else _quote_why(q.quote, texts[q.passage_id])
         )
         out.append(f"{q.passage_id}: {why}")
     return out
