@@ -216,3 +216,18 @@ def test_critic_node_increments_only_with_revisions_left(revisions: int) -> None
         assert out["revisions"] == revisions + 1
     else:
         assert "revisions" not in out
+
+
+def test_surviving_dimension_conflict_is_a_warning_and_never_blocks() -> None:
+    a = f.assessment(judgement=f.novelty_out(uncovered_dimension="none"))  # partially_done
+    design = f.design(config=f.mia_config(), estimate=f.estimate())
+    out = nodes.critic_node(
+        f.planner_state(design=design, assessment=a),
+        CriticDeps(SETTINGS, pf.critic_llm_deps()[0], NullSink(), prompts=pf.PROMPTS),
+    )
+    j1 = [x for x in out["critic"].findings if x.message.startswith("J1:")]
+    assert [(x.severity, x.target) for x in j1] == [("warning", "assessment")]
+    assert "revisions" not in out
+    assert not any(
+        x.message.startswith("J1:") for x in out["critic"].findings if x.severity == "blocker"
+    )

@@ -199,3 +199,76 @@ def test_assessment_tagged_with_current_pivot() -> None:
     state = judge_state(pivots=1, plans=[f.research_plan(), f.research_plan(pivot=1)])
     out, _ = run(state, [pf.structured_reply(judgement(GOOD))])
     assert out["assessment"].pivot == 1
+
+
+# ------------------------------------------------ v1.3: verdict / uncovered_dimension conflict
+
+CONFLICT = {"uncovered_dimension": "none"}  # with verdict partially_done (the default)
+CONSISTENT = {"verdict": Verdict.ALREADY_DONE, "uncovered_dimension": "none"}
+
+
+def run_with_events(
+    state: dict[str, Any], steps: list[Any]
+) -> tuple[dict[str, Any], pf.ScriptedChat, list[dict[str, Any] | None]]:
+    metas: list[dict[str, Any] | None] = []
+
+    class Sink(NullSink):
+        def step_finished(self, step_id: str, output: Any, metadata: Any = None) -> None:
+            if step_id == "judge":
+                metas.append(metadata)
+
+    llm, chat = pf.llm_deps(steps)
+    deps = JudgeDeps(SETTINGS, llm, Sink(), prompts=pf.PROMPTS)  # type: ignore[arg-type]
+    return nodes.judge_node(state, deps), chat, metas
+
+
+def test_conflict_triggers_the_single_retry_with_a_problem_line() -> None:
+    out, chat, metas = run_with_events(
+        judge_state(),
+        [pf.structured_reply(judgement(GOOD, **CONFLICT)), pf.structured_reply(judgement(GOOD))],
+    )
+    assert len(chat.requests) == 2
+    assert "uncovered_dimension is 'none'" in str(chat.requests[1][1].content)
+    a = out["assessment"]
+    assert a.judge_retries == 1
+    assert a.judgement.dimension_conflict() is None
+    assert metas[-1]["dimension_conflict"] is None  # resolved: nothing recorded
+
+
+def test_surviving_conflict_keeps_the_verdict_and_is_recorded_in_the_event() -> None:
+    out, chat, metas = run_with_events(
+        judge_state(),
+        [
+            pf.structured_reply(judgement(GOOD, **CONFLICT)),
+            pf.structured_reply(judgement(GOOD, **CONFLICT)),
+        ],
+    )
+    assert len(chat.requests) == 2  # still at most one retry
+    a = out["assessment"]
+    assert a.judgement.verdict == Verdict.PARTIALLY_DONE  # no forced flip
+    assert a.verified
+    assert "uncovered_dimension is 'none'" in metas[-1]["dimension_conflict"]
+    assert "status" not in out
+
+
+def test_already_done_with_a_dimension_is_a_conflict_too() -> None:
+    bad = {"verdict": Verdict.ALREADY_DONE, "uncovered_dimension": "target"}
+    out, chat, _ = run_with_events(
+        judge_state(),
+        [
+            pf.structured_reply(judgement(GOOD, **bad)),
+            pf.structured_reply(judgement(GOOD, **CONSISTENT)),
+        ],
+    )
+    assert len(chat.requests) == 2
+    assert "already_done" in str(chat.requests[1][1].content)
+    assert out["assessment"].judgement.dimension_conflict() is None
+
+
+def test_consistent_answer_has_no_retry_and_no_record() -> None:
+    out, chat, metas = run_with_events(
+        judge_state(), [pf.structured_reply(judgement(GOOD, **CONSISTENT))]
+    )
+    assert len(chat.requests) == 1
+    assert metas[-1]["dimension_conflict"] is None
+    assert out["assessment"].judge_retries == 0

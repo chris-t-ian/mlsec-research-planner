@@ -574,7 +574,10 @@ def judge_node(state: PlannerState, deps: JudgeDeps) -> StateUpdate:
     against its passage. Any problem -> at most ONE judge-level
     retry in total, naming the problems. After it:
     - references still invalid -> no assessment, status FAILED (partial report);
-    - quotes still failing -> recorded in failed_quotes (label: UNVERIFIED if none left).
+    - quotes still failing -> recorded in failed_quotes (label: UNVERIFIED if none left);
+    - a verdict / uncovered_dimension conflict (NoveltyOut.dimension_conflict) is a retry
+      problem line too; if it survives, the verdict is kept (no forced flip) and the text is
+      in the step event meta "dimension_conflict" (the critic recomputes it, check J1).
     If the retry itself is refused (budget) or fails after a first answer with valid
     references, that first answer is kept with its failed quotes and the guard's status.
     N for "no prior work found" = unique papers in JudgeContext; n_papers_retrieved from
@@ -638,6 +641,7 @@ def judge_node(state: PlannerState, deps: JudgeDeps) -> StateUpdate:
             "retries": retries,
             "failed_quotes": len(check.failed_quotes),
             "failed_quote_reasons": check.reasons,
+            "dimension_conflict": check.conflict,
         },
     )
     result: StateUpdate = {"assessment": assessment, "llm_calls": calls}
@@ -652,6 +656,9 @@ class _JudgementCheck:
     failed_quotes: list[QuoteOut]
     problems: list[str]  # named in the retry message
     reasons: list[str] = field(default_factory=list)  # "<passage_id>: <reason>", for the event
+    conflict: str | None = (
+        None  # NoveltyOut.dimension_conflict(): a problem line, kept if it survives
+    )
 
 
 def _check_judgement(out: NoveltyOut, context: JudgeContext) -> _JudgementCheck:
@@ -680,7 +687,10 @@ def _check_judgement(out: NoveltyOut, context: JudgeContext) -> _JudgementCheck:
                 shown = q.quote if len(q.quote) <= 80 else q.quote[:80] + "..."
                 problems.append(f'passage {q.passage_id}: quote {why}: "{shown}"')
             reasons.append(f"{q.passage_id}: {why}")
-    return _JudgementCheck(judgement, failed, problems, reasons)
+    conflict = judgement.dimension_conflict()
+    if conflict is not None:
+        problems.append(conflict)
+    return _JudgementCheck(judgement, failed, problems, reasons, conflict)
 
 
 def _effective_confidence(judgement: NoveltyOut, sources_failed: list[Source]) -> Confidence:
@@ -808,6 +818,7 @@ def critic_node(
     context = state.get("judge_context")
     if context is not None:
         findings += critic_checks.check_quote_match(assessment, context)
+    findings += critic_checks.check_dimension_conflict(assessment)
     findings += critic_checks.check_baseline(design)
     findings += critic_checks.check_seeds(design)
     findings += critic_checks.check_sample_size(design)

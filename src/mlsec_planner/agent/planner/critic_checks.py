@@ -346,3 +346,24 @@ DETERMINISTIC_CHECKS: dict[CheckName, Callable[..., list[CriticFinding]]] = {
     CheckName.BUDGET: check_budget,
     CheckName.TEMPLATE_RUNNABLE: check_template_runnable,
 }
+
+
+def check_dimension_conflict(assessment: NoveltyAssessment) -> list[CriticFinding]:
+    """J1 (warning, target "assessment"): the judgement's verdict and uncovered_dimension
+    contradict each other (NoveltyOut.dimension_conflict, recomputed from the assessment) and
+    the judge's single retry did not resolve it. The verdict is kept; Gate 2 shows the warning.
+    There is no row for J1 in docs/critic-checks.md yet and CheckName has no member for it:
+    it is reported under QUOTE_MATCH (evidence of the verdict), id "J1" in the message.
+    """
+    conflict = assessment.judgement.dimension_conflict()
+    if conflict is None:
+        return []
+    return [
+        _finding(
+            CheckName.QUOTE_MATCH,
+            "warning",
+            "assessment",
+            f"J1: the verdict and the uncovered dimension contradict each other ({conflict}).",
+            None,
+        )
+    ]
