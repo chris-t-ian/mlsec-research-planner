@@ -9,7 +9,7 @@ Worktree: /Users/chris/Desktop/Weiterbildung/mlsec-planner-A (branch stream-a).
 Prefix EVERY shell command with: cd /Users/chris/Desktop/Weiterbildung/mlsec-planner-A &&
 Never use git -C. Edit only files inside that worktree.
 
-Read CLAUDE.md and docs/decisions/stream-A.md in the worktree first.
+Read CLAUDE.md, docs/autonomy.md and docs/decisions/stream-A.md in the worktree first.
 You own src/mlsec_planner/agent/ and its tests. Never edit: contracts.py, llm.py,
 tools/sources/, experiments/, run.py, configs/, benchmarks/, CLAUDE.md, docs/handoff.md,
 model IDs and prices in config/settings.yaml, any prompt file in
@@ -21,7 +21,8 @@ Rules: one commit per task item; `uv run just test` green after each commit; all
 offline (fake LLMs, no network); remove strict xfail markers only for implemented
 behaviour; never push; never run paid scripts.
 
-Stop and report (do not work around) if: (a) contracts.py would need to change,
+Stop and report (do not work around) if: (a) contracts.py would need to change: report
+the exact change you need; the orchestrator handles it under docs/autonomy.md section 2,
 (b) the task touches Chris-owned content, (c) a dependency from another stream is
 missing on main, (d) tests fail and cannot be fixed within these rules.
 Other ambiguities: choose the option most consistent with CLAUDE.md, contract docstrings

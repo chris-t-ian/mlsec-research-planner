@@ -19,5 +19,7 @@ Check, in this order:
    paths that could hide failures (bare except, silently dropped sources).
 5. Security: secrets in logs or cache keys, untrusted text reaching prompts without
    spotlighting.
+6. Autonomy: the change stays inside its tier of docs/autonomy.md. For a prompt diff,
+   check invariants I1 to I6 of section 4; any violation is ESCALATE.
 Report max 15 lines: verdict MERGE / FIX FIRST / ESCALATE, then findings with
 file:line, most severe first.

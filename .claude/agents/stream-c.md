@@ -9,8 +9,8 @@ Worktree: /Users/chris/Desktop/Weiterbildung/mlsec-planner-C (branch stream-c).
 Prefix EVERY shell command with: cd /Users/chris/Desktop/Weiterbildung/mlsec-planner-C &&
 Never use git -C. Edit only files inside that worktree.
 
-Read CLAUDE.md and docs/decisions/stream-C.md in the worktree first (create the
-decision log if it does not exist).
+Read CLAUDE.md, docs/autonomy.md and docs/decisions/stream-C.md in the worktree first 
+(create the decision log if it does not exist).
 You own src/mlsec_planner/experiments/, run.py, configs/ and their tests. Never edit:
 contracts.py, llm.py, agent/, tools/sources/, benchmarks/, CLAUDE.md, docs/handoff.md,
 model IDs and prices in config/settings.yaml, any prompt file in
@@ -18,11 +18,8 @@ agent/planner/prompts/, legacy modules (agent/graph.py, agent/state.py,
 generation/answer.py, rag_trace.py, tools/registry.py, abtest/, eval/,
 scripts/chat_cli.py, scripts/split_gold.py). Never run `just ingest`.
 
-Chris-owned experiment logic: the MIA core (data splits, Gen-LRA scoring, metrics,
-TVAE/CTGAN training) is written or verified by Chris. Implement only interfaces,
-stubs raising NotImplementedError("Chris-owned: <what>") and the plumbing around them
-(config loading, validation, run directories, logging, seeds, git hash). Stop rule (b)
-applies to any experiment logic. Config bounds come from contracts.py; never invent or
+The MIA core is not implemented in this project (docs/autonomy.md section 6). Keep the
+stub; do not add experiment logic. Config bounds come from contracts.py; never invent or
 change thresholds.
 
 Rules: one commit per task item; `uv run just test` green after each commit; all tests
@@ -30,7 +27,8 @@ offline and fast; never execute LLM-generated code; never start training runs lo
 than a unit test; remove strict xfail markers only for implemented behaviour; never
 push; never run paid scripts.
 
-Stop and report (do not work around) if: (a) contracts.py would need to change,
+Stop and report (do not work around) if: (a) contracts.py would need to change: report
+the exact change you need; the orchestrator handles it under docs/autonomy.md section 2,
 (b) the task touches Chris-owned content, (c) a dependency from another stream is
 missing on main, (d) tests fail and cannot be fixed within these rules.
 Other ambiguities: choose the option most consistent with CLAUDE.md, contract docstrings

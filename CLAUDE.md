@@ -2,26 +2,28 @@
 
 ## Project
 LangGraph agent that takes an ML security research idea, maps prior work, gives a quote-backed
-novelty verdict and designs an experiment as a validated YAML config for a hand-written, tested
-runner. Graded course project (live walkthrough, deadline 2026-12-23) and portfolio piece.
-Builds on MLsec-Research-Assistant (hybrid RAG, arXiv LaTeX ingest, spotlighting, canary tokens,
-claim verification).
+novelty verdict and designs an experiment as a schema-validated plan (YAML config plus design
+text), shown as an Experiment Card at Gate 2. Experiments are not executed in this project; the
+runner is plumbing for later. Graded course project (live walkthrough, deadline 2026-12-23) and
+portfolio piece.
 
 Graph: Planner -> Gate 1 (HITL) -> Literature workers (fan-out via `Send`, max 3) -> Novelty judge
 -> Experiment designer -> Critic -> Gate 2 (HITL) -> Writer. Budget guard on every LLM call.
 
-Verdicts are exactly: "already done", "partially done", "no prior work found in N sources".
+Verdicts are exactly: "already done", "partially done", "among N papers judged".
 Never output or claim "novel". Every verdict cites quotes that exist verbatim in a retrieved source.
 
-## Ownership (non-negotiable)
-Chris owns everything that defines correctness. Do NOT write or change these unless the prompt
-explicitly asks for it; if you think one needs a change, stop and propose it:
-- `src/mlsec_planner/contracts.py` (graph state, node I/O, tool I/O, config schemas): frozen.
-- Prompts, verdict categories, critic checks and thresholds, schema bounds.
-- Experiment logic of the MIA template (splits, scoring, metrics).
-- Eval ground truth: benchmark ideas, labels, planted errors.
-Claude Code writes plumbing, boilerplate and tests from specs.
-
+## Ownership and autonomy
+Full rules: docs/autonomy.md (Chris-owned). It wins over this summary.
+- Free: plumbing, tests, sources, ranking code, caching, UI, price updates read from the
+  OpenRouter API.
+- With Chris's explicit yes, done by the orchestrator on main: src/mlsec_planner/contracts.py.
+- Only inside the guardrails of docs/autonomy.md sections 3 to 5, and only once Chris marked
+  the section ACTIVE: tuning parameters, judge/worker/critic prompts, paid runs.
+- Chris only: benchmark ideas, labels, planted errors, the test set; model IDs;
+  docs/critic-checks.md; push, history, deleting branches or worktrees; budgets above the
+  caps; the walkthrough story; CLAUDE.md, docs/autonomy.md, docs/handoff.md, .claude/.
+  
 ## Architecture rules
 - All logic lives in `src/mlsec_planner/`. It must NEVER import `chainlit`.
 - `app/` is a thin Chainlit layer: it calls core functions and renders events, nothing else.
@@ -29,9 +31,8 @@ Claude Code writes plumbing, boilerplate and tests from specs.
   No print(), no UI calls in core.
 - `tests/test_architecture.py` enforces this. Never weaken or skip it.
 - Dependencies are injected via `*Deps` objects; no module-level clients or globals.
-- No LLM-generated code is ever executed. Experiments run only as
-  `python run.py --config configs/<id>.yaml` with a config that passed schema validation.
-  Runs write `runs/<id>/` (config.yaml, metrics.json, seed, git hash).
+- No LLM-generated code is ever executed. Experiment configs are validated plans; run.py
+  refuses templates that are not runnable.
 - Legacy Q&A path (see docs/cleanup-proposal.md): do not extend it or build new code on it;
   reuse only by copying what the prompt names (e.g. the security wrapper).
 
@@ -57,7 +58,7 @@ with jitter) and a typed error.
 - Semantic Scholar: no API key (unauthenticated shared pool). One global rate limiter (about
   1 request/s), never more than 3 concurrent requests, backoff on 429, persistent response cache.
   Optional `SEMANTIC_SCHOLAR_API_KEY` env var is used if set.
-- OpenAlex: same wrapper pattern; access terms not yet verified.
+- OpenAlex: same wrapper pattern.
 - Demo mode serves cached responses only and must work fully offline.
 
 ## Conventions
@@ -77,8 +78,9 @@ with jitter) and a typed error.
 - Never disable input validation, injection checks or canary checks to make a test pass.
 
 ## Cost
-- Budget: about $5 OpenRouter credit for the whole project.
-- Never run commands that call OpenRouter or other paid APIs unless the prompt says so.
+- OpenRouter key with an org limit; check with `uv run python scripts/openrouter_usage.py`.
+- Paid runs: docs/autonomy.md section 5. Until that section is ACTIVE, every paid run needs
+  Chris's go.
 
 ## Testing
 - pytest. Unit tests never touch the network: use fakes or recorded fixtures (S2, OpenAlex, arXiv).
@@ -90,8 +92,8 @@ with jitter) and a typed error.
 - Each stream works in its own git worktree and only edits its own directories:
   A graph `src/mlsec_planner/agent/`, B sources `src/mlsec_planner/tools/sources/`,
   C experiments `experiments/`, D UI `app/`, E eval `eval/`.
-- Shared files (contracts.py, pyproject.toml, config/*.yaml, CLAUDE.md) change only on `main`,
-  after Chris approves.
+- Shared files (pyproject.toml, config/*.yaml) change only on `main`. contracts.py:
+  docs/autonomy.md section 2. CLAUDE.md: Chris only.
 
 ## Working style
 - Implement only what the current prompt asks. No stubs or placeholders unless the prompt says so;

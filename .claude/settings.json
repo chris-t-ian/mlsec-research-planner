@@ -4,7 +4,8 @@
     "additionalDirectories": [
       "/Users/chris/Desktop/Weiterbildung/mlsec-planner-A",
       "/Users/chris/Desktop/Weiterbildung/mlsec-planner-B",
-      "/Users/chris/Desktop/Weiterbildung/mlsec-planner-C"
+      "/Users/chris/Desktop/Weiterbildung/mlsec-planner-C",
+      "/Users/chris/Desktop/Weiterbildung/mlsec-planner-D"
     ],
     "allow": [
       "Bash(uv run *)",
@@ -26,7 +27,10 @@
     "ask": [
       "Bash(uv add *)",
       "Bash(uv remove *)",
-      "Bash(uv run python scripts/run_planner_e2e.py *)"
+      "Bash(uv run python scripts/run_planner_e2e.py *)",
+      "Bash(uv run python scripts/run_bakeoff.py *)",
+      "Bash(uv run python scripts/replay_judge.py *)",
+      "Edit(//Users/chris/Desktop/Weiterbildung/MLsec-research-planner/src/mlsec_planner/contracts.py)"
     ],
     "deny": [
       "Read(./.env)",
@@ -69,11 +73,18 @@
       "Bash(just ingest *)",
       "Bash(uv run just ingest *)",
       "Bash(uv run python scripts/record_source_fixtures.py *)",
-      "Edit(//Users/chris/Desktop/Weiterbildung/**/src/mlsec_planner/contracts.py)",
+      "Edit(//Users/chris/Desktop/Weiterbildung/mlsec-planner-A/src/mlsec_planner/contracts.py)",
+      "Edit(//Users/chris/Desktop/Weiterbildung/mlsec-planner-B/src/mlsec_planner/contracts.py)",
+      "Edit(//Users/chris/Desktop/Weiterbildung/mlsec-planner-C/src/mlsec_planner/contracts.py)",
+      "Edit(//Users/chris/Desktop/Weiterbildung/mlsec-planner-D/src/mlsec_planner/contracts.py)",
       "Edit(//Users/chris/Desktop/Weiterbildung/**/src/mlsec_planner/agent/planner/prompts/**)",
       "Edit(//Users/chris/Desktop/Weiterbildung/**/benchmarks/**)",
+      "Read(//Users/chris/Desktop/Weiterbildung/**/benchmarks/novelty/test*.yaml)",
       "Edit(//Users/chris/Desktop/Weiterbildung/**/CLAUDE.md)",
-      "Edit(//Users/chris/Desktop/Weiterbildung/**/docs/handoff.md)"
+      "Edit(//Users/chris/Desktop/Weiterbildung/**/docs/handoff.md)",
+      "Edit(//Users/chris/Desktop/Weiterbildung/**/docs/autonomy.md)",
+      "Edit(//Users/chris/Desktop/Weiterbildung/**/docs/critic-checks.md)",
+      "Edit(//Users/chris/Desktop/Weiterbildung/**/.claude/**)"
     ]
   },
   "env": {
