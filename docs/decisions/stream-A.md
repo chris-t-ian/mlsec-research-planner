@@ -438,3 +438,14 @@ session prompts, not here.
   4. Not in stream-a's scope, to watch when recording: the worker's retrieved passages come from the live sources. Replay is exact only if the source layer returns the same passages in the same order (sources.demo_mode with a cache from the recording run). Different search results change the worker/judge messages and miss. Recording must therefore run with the source cache filled by the same run; the orchestrator should record both caches together.
 - Tests: tests/planner/test_llm_replay.py (28 tests). Script: scripts/llm_cache_info.py (read-only, groups by model and role, no text or keys printed).
 - Review fix (replay cache): ReplayChatOpenAI is built with disable_streaming=True, so stream(), astream(), ainvoke() and calls with a streaming callback handler all fall back to one _generate/_agenerate call (recorded, replayed, never the provider). Test fails with disable_streaming=False. The store keeps only allowlisted response_metadata keys (model_name, finish_reason, id, system_fingerprint, service_tier, model_provider, token_usage); headers and other entries are dropped. Streaming is thus supported through the store (supersedes the earlier "streaming not recorded" note).
+
+## 2026-12-14: legacy removal step 1, EvalRecord for verification/agreement.py
+
+- Question: `verification/records.py` with the full `EvalRecord` (plan section 2) or a minimal
+  local model with the 8 fields `agreement.py` reads.
+- Options: (a) full record copy with the two Literals inlined; (b) minimal model, extra ignored.
+- Choice: (a). Reason: I tried (b) first; `test_label_claims_script` appends the test record to the
+  legacy `abtest.ResultStore`, which re-reads it as the full abtest record, so a minimal model
+  fails that test (not to be loosened). (a) is a copy only until step 3 deletes `abtest/records.py`.
+- Also: `ARXIV_ABS_URL` moved to `verification/citations.py` (parse_citations needs it);
+  `generation/answer.py` imports it and the private regexes `render_with_references` still uses.
