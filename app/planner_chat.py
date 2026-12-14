@@ -15,6 +15,7 @@ import chainlit as cl
 from card_render import ask_gate2
 from demo_mode import REPLAY_MISS_LINE, badge, welcome_lines
 from gate1_render import ask_gate1
+from idea_check import check_idea
 from planner_run import run_planner
 from progress_render import ChainlitLayer, ProgressSink
 from run_end import RUN_FAILED, run_end_markdown
@@ -34,6 +35,7 @@ WELCOME = (
     "You confirm the plan before the search (Gate 1) and the design card (Gate 2). "
     "Nothing is executed."
 )
+INVALID_IDEA = "Please enter your research idea as text."
 SETUP_ERROR = (
     "The planner is not configured correctly, so it cannot start. "
     "Please check config/settings.yaml and the API keys in .env."
@@ -83,12 +85,16 @@ async def handle_idea(idea: str) -> None:
 
     try:
         settings = get_settings()
+        checked = check_idea(idea, settings)  # the one place the idea is prepared
+        if not checked.ok:
+            await cl.Message(content=checked.message or INVALID_IDEA).send()
+            return
         header = badge(settings.llm.replay_mode)
         if header:
             await cl.Message(content=header).send()
         state = await run_planner(
             settings,
-            idea,
+            checked.text,
             wiring_factory=lambda s, p: wiring_factory(s, p, sink),
             ask_gate1=gate1,
             ask_gate2=gate2,

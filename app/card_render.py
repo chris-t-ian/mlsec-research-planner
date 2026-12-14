@@ -15,8 +15,10 @@ from card_figure import figure_from_spec
 from card_markdown import actions_text, card_markdown
 from card_model import ActionKind, ExperimentCard, build_card, decision_for
 from gate1_render import timed_out
+from idea_check import check_idea
 from pydantic import ValidationError
 
+from mlsec_planner.config import get_settings
 from mlsec_planner.contracts import Gate2Decision, Gate2Request
 
 _LABELS = {
@@ -84,6 +86,12 @@ async def ask_gate2(
                 await timed_out(on_timeout)
                 return Gate2Decision(action="stop")
             feedback = reply.get("output")
+            if isinstance(feedback, str) and feedback.strip():
+                checked = check_idea(feedback, get_settings(), "feedback")
+                if not checked.ok:
+                    await cl.Message(content=f"{checked.message} Please choose again.").send()
+                    continue
+                feedback = checked.text
         try:
             return decision_for(chosen, feedback, card.revisions_left)
         except (ValidationError, ValueError):

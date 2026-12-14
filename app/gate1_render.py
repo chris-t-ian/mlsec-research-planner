@@ -14,8 +14,10 @@ from gate1_model import (
     decision_for_gate1,
     gate1_markdown,
 )
+from idea_check import check_idea
 from pydantic import ValidationError
 
+from mlsec_planner.config import get_settings
 from mlsec_planner.contracts import Gate1Decision, Gate1Request
 
 
@@ -60,6 +62,12 @@ async def ask_gate1(
                 await timed_out(on_timeout)
                 return Gate1Decision(action="stop")
             refined = reply.get("output")
+            if isinstance(refined, str) and refined.strip():
+                checked = check_idea(refined, get_settings())
+                if not checked.ok:
+                    await cl.Message(content=f"{checked.message} Please choose again.").send()
+                    continue
+                refined = checked.text
         try:
             return decision_for_gate1(chosen, refined, view.pivots_left)
         except (ValidationError, ValueError):
