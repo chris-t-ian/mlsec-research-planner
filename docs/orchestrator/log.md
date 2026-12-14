@@ -404,3 +404,5 @@
 - Re-review 711aaf5: MERGE (1872). Low, not logged yet: leading punctuation on secret word ("token" / (token)), x-api-key/client_secret/api.key/secrets/keys/pwd not in the word set, "my token is X". Short values only (12+ mixed chars dropped anyway). Follow-up candidate.
 - MERGED stream-d polish: 38841b6, main 1872 passed, 3 skipped, 6 deselected, 1 xfailed.
 - Review dev-01 retrieval check: FIX FIRST (proposal blames only lit_top_k; hybrid strategy caps 2 chunks/paper via max_chunks_per_paper=2, fetch_k=30 in strategies.yaml). Code and numbers verified, full suite 1613 at f501391. Sent back (text + cheap check of the cap).
+- stream-a ca487d2 (docs: max_chunks_per_paper/fetch_k named; pooled findings cannot locate the cut). Re-review MERGE. Notes: T4 reading for lit_top_k (paid repeats vs offline retrieval-only) for Chris; rerank_k irrelevant under rerank false; offline check must finish before the Dec 18 freeze (T7).
+- MERGED dev-01 retrieval check: 5fa8b76, main 1879 passed, 3 skipped, 6 deselected, 1 xfailed.
