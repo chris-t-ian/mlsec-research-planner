@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import re
 
-from card_model import STATUS_WORD, ExperimentCard, FindingView
+from card_model import STATUS_WORD, EvidenceView, ExperimentCard, FindingView
 
 from mlsec_planner.agent.planner.report_markdown import escape_md
 
@@ -126,15 +126,10 @@ def design_block(card: ExperimentCard) -> str:
     return "\n".join(lines)
 
 
-def evidence_block(card: ExperimentCard) -> str:
-    lines = [
-        "### Evidence for the verdict",
-        "",
-        "These quotes support the novelty verdict, not the experiment parameters.",
-    ]
-    if not card.evidence:
-        lines += ["", "No closest work cited."]
-    for e in card.evidence:
+def evidence_entry_lines(evidence: tuple[EvidenceView, ...]) -> list[str]:
+    """Closest-work entries with their quotes (shared with the Gate 1 view)."""
+    lines: list[str] = []
+    for e in evidence:
         lines += [
             "",
             f"**{escape_md(e.paper_id)}**",
@@ -149,6 +144,18 @@ def evidence_block(card: ExperimentCard) -> str:
                 lines.append(f'- verified: "{text}" ({escape_md(q.passage_id)})')
             else:
                 lines.append(f'- ~~"{text}"~~ not found in source ({escape_md(q.passage_id)})')
+    return lines
+
+
+def evidence_block(card: ExperimentCard) -> str:
+    lines = [
+        "### Evidence for the verdict",
+        "",
+        "These quotes support the novelty verdict, not the experiment parameters.",
+    ]
+    if not card.evidence:
+        lines += ["", "No closest work cited."]
+    lines += evidence_entry_lines(card.evidence)
     return "\n".join(lines)
 
 

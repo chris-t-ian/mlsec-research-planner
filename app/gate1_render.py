@@ -1,0 +1,54 @@
+"""Chainlit layer of Gate 1: sends the plan (and verdict) and collects the decision."""
+
+from __future__ import annotations
+
+import chainlit as cl
+from gate1_model import (
+    TIMEOUT_NOTICE,
+    Gate1Action,
+    Gate1View,
+    actions_text,
+    build_gate1_view,
+    decision_for_gate1,
+    gate1_markdown,
+)
+from pydantic import ValidationError
+
+from mlsec_planner.contracts import Gate1Decision, Gate1Request
+
+_LABELS = {
+    Gate1Action.CONTINUE: "Continue",
+    Gate1Action.REFINE: "Refine idea",
+    Gate1Action.STOP: "Stop",
+}
+
+
+async def ask_gate1(request: Gate1Request) -> Gate1Decision:
+    """Show Gate 1 and return the user's decision. Never returns None."""
+    view: Gate1View = build_gate1_view(request)
+    await cl.Message(content=gate1_markdown(view)).send()
+    while True:
+        actions = [
+            cl.Action(name=a.value, payload={"action": a.value}, label=_LABELS[a])
+            for a in view.actions
+        ]
+        answer = await cl.AskActionMessage(
+            content=actions_text(view), actions=actions, timeout=3600
+        ).send()
+        if answer is None:  # timeout: stop instead of asking forever with the wiring open
+            await cl.Message(content=TIMEOUT_NOTICE).send()
+            return Gate1Decision(action="stop")
+        chosen = answer.get("payload", {}).get("action")
+        if chosen not in {a.value for a in view.actions}:
+            continue
+        refined: str | None = None
+        if chosen == Gate1Action.REFINE:
+            reply = await cl.AskUserMessage(content="Your refined idea:", timeout=3600).send()
+            if reply is None:
+                await cl.Message(content=TIMEOUT_NOTICE).send()
+                return Gate1Decision(action="stop")
+            refined = reply.get("output")
+        try:
+            return decision_for_gate1(chosen, refined, view.pivots_left)
+        except (ValidationError, ValueError):
+            await cl.Message(content="Refine needs an idea text. Please choose again.").send()

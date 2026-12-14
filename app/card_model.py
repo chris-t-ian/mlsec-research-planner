@@ -450,7 +450,7 @@ def param_rows(config: ExperimentConfigBase, findings_card: dict[str, Any]) -> t
 # --------------------------------------------------------------------------- build
 
 
-def _evidence(assessment: NoveltyAssessment) -> tuple[EvidenceView, ...]:
+def evidence_views(assessment: NoveltyAssessment) -> tuple[EvidenceView, ...]:
     failed = {(q.passage_id, q.quote) for q in assessment.failed_quotes}
     out: list[EvidenceView] = []
     for cw in assessment.judgement.closest_work:
@@ -577,7 +577,7 @@ def build_card(request: Gate2Request) -> ExperimentCard:
         expected_outcome=design.design.expected_outcome,
         falsified_if=design.design.falsified_if,
         threats_to_validity=tuple(design.design.threats_to_validity),
-        evidence=_evidence(request.assessment),
+        evidence=evidence_views(request.assessment),
         revisions_left=request.revisions_left,
         revise_note=REVISE_UNAVAILABLE if request.revisions_left == 0 else None,
         actions=tuple(actions),
