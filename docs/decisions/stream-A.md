@@ -449,3 +449,9 @@ session prompts, not here.
   fails that test (not to be loosened). (a) is a copy only until step 3 deletes `abtest/records.py`.
 - Also: `ARXIV_ABS_URL` moved to `verification/citations.py` (parse_citations needs it);
   `generation/answer.py` imports it and the private regexes `render_with_references` still uses.
+
+## 2026-12-14 Replay-miss signal via step_finished metadata
+- Question: how does a failed node tell the app a replay miss from other failures, and what do other failures carry?
+- Options: contracts field; extra event; metadata on the existing step_finished. Other failures: unchanged or {"failure": "llm_error"}.
+- Choice: metadata {FAILURE_KEY: FAILURE_REPLAY_MISS | FAILURE_LLM_ERROR} (constants in events.py). Budget exhaustion carries no failure key. guarded_node_call returns a NodeUpdate (dict subclass with `.failure`) so nodes read `failure_meta(update)`; no new state key. Worker loop sets it from the caught exception. Judge: also on the kept-first-answer path when the retry hit a miss. Overclaim (O3) unchanged: it is a skip, not a node failure.
+- Reason: CLAUDE.md event channel, no contracts change, no duplicate step_finished.

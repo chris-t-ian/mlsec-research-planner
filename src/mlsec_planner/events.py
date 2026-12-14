@@ -10,6 +10,15 @@ if TYPE_CHECKING:
     from mlsec_planner.models import Answer
 
 
+# step_finished metadata: a node that stopped on a failed LLM call carries
+# {FAILURE_KEY: FAILURE_REPLAY_MISS} (demo replay had no recording) or
+# {FAILURE_KEY: FAILURE_LLM_ERROR} (any other failure after retries). Budget exhaustion
+# carries no failure key (its status says so).
+FAILURE_KEY = "failure"
+FAILURE_REPLAY_MISS = "replay_miss"
+FAILURE_LLM_ERROR = "llm_error"
+
+
 @runtime_checkable
 class EventSink(Protocol):
     """Receives progress events from core logic."""

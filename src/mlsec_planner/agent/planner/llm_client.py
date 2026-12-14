@@ -33,6 +33,7 @@ from pydantic import BaseModel
 
 from mlsec_planner.config import ModelPrice, Settings
 from mlsec_planner.contracts import LLMCall, PlannerState, RunStatus, WorkerTask, spent_usd
+from mlsec_planner.events import FAILURE_KEY, FAILURE_LLM_ERROR, FAILURE_REPLAY_MISS
 from mlsec_planner.llm import (
     AttemptHooks,
     AttemptRefused,
@@ -408,6 +409,20 @@ def _messages_text(messages: Sequence[BaseMessage]) -> str:
 StateUpdate = dict[str, Any]
 
 
+class NodeUpdate(dict[str, Any]):
+    """A StateUpdate that remembers why a guarded call failed (`failure`: FAILURE_* value
+    from events, None otherwise). It is a plain dict for LangGraph; the node reads
+    `failure_meta` to put the reason into its step_finished metadata."""
+
+    failure: str | None = None
+
+
+def failure_meta(update: StateUpdate | None) -> dict[str, Any]:
+    """step_finished metadata for a failed guarded call: {} unless `update` carries one."""
+    failure = getattr(update, "failure", None)
+    return {FAILURE_KEY: failure} if failure else {}
+
+
 FAILURE_MESSAGE_MAX_CHARS = 300
 
 _SECRET_PATTERNS = (
@@ -463,5 +478,9 @@ def guarded_node_call[T: BaseModel](
         logger.warning(
             "%s: LLM call failed after retries (model %s): %s: %s", node, deps.model, cls, message
         )
-        return None, {"llm_calls": exc.llm_calls, "status": RunStatus.FAILED}
+        failed = NodeUpdate(llm_calls=exc.llm_calls, status=RunStatus.FAILED)
+        failed.failure = (
+            FAILURE_REPLAY_MISS if isinstance(exc, GuardedReplayMissError) else FAILURE_LLM_ERROR
+        )
+        return None, failed
     return out, {"llm_calls": calls}
