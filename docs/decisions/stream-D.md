@@ -141,3 +141,14 @@ Decisions:
 - Accepted residual leaks (for Chris): (1) two-segment values with each segment under 12 chars (`Zq9Xv7Lm.4Kp2Wd`); (2) long all-letter tokens made of short parts (`abcdefgh-ijklmnop-qrstuvwx-yz`); (3) lowercase values after password/token/secret/key without digit or interior capital (`password letmein`). All are the price of keeping model names and plain queries readable.
 - Unchanged: 1000-char input cap, 200-char output clip, `key:` / `key=` drops the next two words, traceback hides all, linear time (timing test now includes `bearer ` and `a-b.c-` floods).
 - Gate timeout stop: the gate UI functions take an optional `on_timeout` callback; handle_idea records it and passes `timed_out` to run_end_markdown, which shows a distinct line. Core untouched.
+
+## 2026-12-14 Legacy removal map
+- Question: where does the legacy Q&A removal split between streams and what is kept?
+- Options: follow the spec list literally; extend the removal to the orphaned legacy `tools/` package.
+- Choice: spec list literally; the orphans (tools/ package, security/*, verification/*, streaming types in llm.py) are reported as open questions Q1 to Q4 in docs/proposals/2026-12-14-legacy-removal-plan.md.
+- Reason: CLAUDE.md "never delete a test to make a change pass" and Chris-owned security guarantees; removing more than approved is not mine to decide.
+- Question: owner of tests/test_app_render.py (outside tests/app, tests app/render.py).
+- Choice: D, same commit as render.py. Reason: it cannot be deleted separately without leaving main red.
+- Question: orchestrator assumed `get_tool_calling_llm` becomes unused.
+- Finding: it stays used by agent/planner/llm_client.py; only the streaming types of llm.py become unused, and tests/planner/test_budget_guard_nodes.py imports them (stream A), so they stay for now (Q3).
+- Rule for held tests (removal plan): a Q&A e2e test whose security guarantee has no planner-path test is marked HELD and is deleted only after Q1 is answered or a planner-path test replaces it (8 tests: 4 in test_agent, 4 in test_injection_e2e).
