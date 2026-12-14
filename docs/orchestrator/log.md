@@ -415,3 +415,5 @@
 - Review replay cache: FIX FIRST (_astream not overridden -> astream/streaming-callback ainvoke reach network in replay, unrecorded in record; weak no-headers test). Spotlight neutralisation, key coverage, guard, concurrency, off mode verified. Sent back.
 - Re-review removal plan 9debf50: FIX FIRST (visible-injections e2e must be HELD until a planner poisoned-chunk spotlight test exists; LocalKBSource note; wording; decision log). Sent back.
 - Final re-review removal plan 8262957: MERGE (118 deleted incl. 8 held, 79 re-pointed; note: ingest-flag part of the visible-injections test survives, so ~80/~1766). MERGED c5391ea.
+- Re-review replay cache 0705324: MERGE (disable_streaming mutation-checked, response_metadata allowlist, 1908). Nits: async no_stream patched onto sync _stream; decision note omits "model"; record mode delivers writer stream as one chunk.
+- MERGED replay cache: dba7f97. Added llm.replay_mode: "off" to config/settings.yaml on main (bare off parsed as YAML false -> 21 collection errors; quoted, comment says so). Main 1908 passed, 3 skipped, 6 deselected, 1 xfailed.

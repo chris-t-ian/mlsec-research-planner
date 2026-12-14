@@ -46,6 +46,7 @@ llm:
   temperature: 0.0
   max_tokens: 8192      # output cap per call; also caps OpenRouter's per-request credit reservation
   prompt_cache: true    # automatic prompt caching in the agent tool loop (anthropic/* models)
+  replay_mode: "off"    # "off" | "record" | "replay" (keep the quotes: YAML reads bare off as false); replay = offline demo from llm_replay.sqlite3 (with sources.demo_mode: true)
 
 paths:
   raw_dir: data/raw
