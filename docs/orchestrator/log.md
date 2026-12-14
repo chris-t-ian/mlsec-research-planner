@@ -375,3 +375,5 @@
 - Delegated stream-d: planner wiring + Gate 1 UI (specs/2026-12-14-stream-d-planner-wiring-gate1.md), on top of 3ee8f3e.
 - Chris committed .claude/settings.json and autonomy line 7 (4294845): sections 3, 4 decided Dec 14; 5 still proposed. Note: settings has no planner*/designer* prompt denies (7.3); treated as off-limits.
 - MERGED stream-d card (3ee8f3e): 76d8764, main 1743 passed, 3 skipped, 6 deselected, 1 xfailed. Suite took 608 s (usual ~45 s), likely CPU contention with stream-a's background job; recheck when idle.
+- stream-d returned 3ec2f7e, 51bcfe9 (planner wiring, Gate 1, run end; tests/app + architecture 155 passed). Full suite stalled in the worktree: load average ~300, only heavy job = stream-a check_dev01_retrieval.py (19 min). Reviewer started with targeted tests only; full suite on main/D after stream-a's job ends.
+- S2 question from stream-d: no decision needed, settings.yaml semantic_scholar.enabled: false (Chris 2026-12-10), so "all enabled sources" = local_kb, arxiv, openalex.
