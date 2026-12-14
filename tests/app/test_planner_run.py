@@ -217,3 +217,21 @@ async def test_gate_timeouts_stop(monkeypatch: pytest.MonkeyPatch, chainlit_cont
     d2 = await card_render.ask_gate2(mia_request())
     assert d1.action == "stop" and d2.action == "stop"
     assert _Msg.sent.count(TIMEOUT_NOTICE) == 2
+
+
+def test_get_settings_logging_does_not_leak_first() -> None:
+    """Guard: get_settings() may raise the root level inside a test; the conftest fixture
+    restores it afterwards (see test_logging_restored_after_previous_test)."""
+    import logging
+
+    _LEVEL_BEFORE.append(logging.getLogger().level)
+    get_settings()
+
+
+def test_logging_restored_after_previous_test() -> None:
+    import logging
+
+    assert _LEVEL_BEFORE and logging.getLogger().level == _LEVEL_BEFORE[0]
+
+
+_LEVEL_BEFORE: list[int] = []
