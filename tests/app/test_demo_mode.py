@@ -55,7 +55,10 @@ def chat_module(monkeypatch: pytest.MonkeyPatch, mode: str, sources: bool) -> An
     FakeMessage.sent = []
     monkeypatch.setattr(planner_chat.cl, "Message", FakeMessage)
     settings = SimpleNamespace(
-        llm=SimpleNamespace(replay_mode=mode), sources=SimpleNamespace(demo_mode=sources)
+        llm=SimpleNamespace(replay_mode=mode),
+        sources=SimpleNamespace(demo_mode=sources),
+        limits=SimpleNamespace(max_question_chars=2000),
+        security=SimpleNamespace(max_token_chars=200),
     )
     monkeypatch.setattr(planner_chat, "get_settings", lambda: settings)
     return planner_chat
