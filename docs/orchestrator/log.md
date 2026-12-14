@@ -459,3 +459,4 @@
 
 ## 2026-12-14 critic O3 replay (stream-a)
 - Chris committed planted errors v1.1 (6dc3859). Orchestrator read the dev file only; the held-out file stays unread. Spec: docs/orchestrator/specs/2026-12-14-stream-a-critic-o3-replay.md. Worktree A fast-forwarded to main; delegated to stream-a.
+- Chris decision: O3 critic check with gemini-3.1-flash-lite only (settings critic model), 3 repeats (45 calls), no fallback comparison for now. Run after the replay tool is merged: dry-run first, usage check before and after, cap --max-total 0.50.
