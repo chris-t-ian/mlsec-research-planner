@@ -49,3 +49,19 @@ def test_escape_llm_text_leaves_nothing_the_frontend_would_link(text: str) -> No
 def test_visible_text_is_unchanged_apart_from_word_joiners() -> None:
     out = escape_md("see https://evil.example/x or bob@evil.example")
     assert out.replace("⁠", "").replace("\\", "") == "see https://evil.example/x or bob@evil.example"
+
+
+def test_unicode_punctuation_and_symbols_are_boundaries() -> None:
+    assert autolinks("\u20achttps://evil.example/x") == ["https://evil.example/x"]
+    assert autolinks("\u00a9www.evil.example") == ["www.evil.example"]
+
+
+def test_js_whitespace_is_a_boundary_python_only_whitespace_is_not() -> None:
+    assert autolinks("\ufeffhttps://evil.example/x") == ["https://evil.example/x"]
+    assert autolinks("\u00a0https://evil.example/x") == ["https://evil.example/x"]
+    assert autolinks("\x85https://evil.example/x") == []  # not JS whitespace, not P/S
+    assert autolinks("\x1chttps://evil.example/x") == []
+
+
+def test_search_restarts_after_a_rejected_match() -> None:
+    assert autolinks("xhttps://a.b/(www.evil.example") == ["www.evil.example"]
