@@ -337,3 +337,12 @@
 - Review retry-history: FIX FIRST (replay test tolerance 1e-2 -> tight; guarded_call docstring; decision-log estimate wording). Sent back. Security note for Chris: rejected NoveltyOut JSON sent as AIMessage outside spotlight (may echo retrieved text).
 - Re-review MERGE (f9d5a3b..8bf2eb5). Merged; main tests above. Waiting: Chris judge_retry.md (above) + security option a/b/c.
 - Chris: security option (a) keep rejected answer JSON unwrapped in retry AIMessage.
+
+## 2026-12-14 Orchestrator session (rules of docs/autonomy.md, handoff section 11)
+- Main 3693b84 clean, `uv run just test` green: 1596 passed, 3 skipped, 6 deselected, 1 xfailed.
+- Worktrees A, B, C had no own commits (behind main 7 / 59 / 182): fast-forwarded to 3693b84, no agent running. D already at 3693b84.
+- v1.0.6 impact measured without editing contracts.py (scratch pytest plugin flips MIAGenLRAConfig.RUNNABLE): 19 failures (loader 1, runner 12, critic/graph 6 = T1 now fires). Proposal docs/proposals/2026-12-14-contracts-1.0.6-mia-not-runnable.md (Part A RUNNABLE + docstring; Part B optional ADULT_N_RECORDS, needed by the card's dataset node). Asked Chris.
+- Card spec check: no missing contract field except the Adult record count (docstring only) -> Part B of the proposal. Asked Chris D2 to D4 before delegating stream-d.
+- Stream-a open items listed for Chris: v1.3 judge replay (paid), saturation offline check (free; spec draft specs/2026-12-14-stream-a-saturation-offline-check.md), judge_retry.md "(above)" swap (Chris).
+- Judge replay dry run (judge.md v1.3 x gemini-3.5-flash-lite, 7 dev-01 + dev-03/dev-04 v4-flash r1, --repeats 3): 27 calls, worst case $1.54, cap $0.35 approved -> cap stops the replay once spend reaches $0.35.
+- OpenRouter usage 16.8780 (limit 20, remaining 3.1220). Last logged 16.7598 after the Dec 11 replay: $0.118 not explained by this log -> reported to Chris (B6 threshold $0.05).
