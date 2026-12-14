@@ -421,3 +421,4 @@
 - Review step 2 7a848de: MERGE (1878; on_chat_resume removal not a regression: planner resume was a no-op; reopened threads now read-only, Chris to confirm in click-through; nits: re-export gap in static check, weak "planner" assert, decision log not updated).
 - MERGED step 2: fc61db6. Removed custom_js claims.js line from .chainlit/config.toml on main (step 4 item). Main 1878 passed, 3 skipped, 6 deselected, 1 xfailed.
 - Flake: one full run after the config.toml commit reported 1 failed (test not captured; my chain committed on grep success, process gap: I now check the summary line for 'failed'). Three reruns green 1878. Suspect: a timing test under load. Watch for recurrence. stream-a step 1 returned 0fe7f9e (1908; citations.py, records.py full EvalRecord copy, 18 tests moved). Reviewer started.
+- Spec demo badge (stream-d) after step 2 merge; delegated.
