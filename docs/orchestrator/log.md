@@ -353,3 +353,5 @@
 - Delegated stream-d: card (specs/2026-12-12-stream-d-experiment-card.md + specs/2026-12-14-stream-d-experiment-card-delegation.md).
 - Delegated stream-a: saturation offline check (specs/2026-12-14-stream-a-saturation-offline-check.md).
 - Judge replay (item 5): Chris asked for context; held.
+- stream-a returned 51bff6f (saturation offline check; 1603 passed). 49 usable pivots / 133 rounds: today's rule never stopped a pivot early; top-30 rule t=1..5 saves 2-8 rounds but loses an expected/neighbour paper in 1-3 pivots (dev-03, dev-04). Agent recommends keeping the rule (tuning = Chris). Reviewer started on 51d78d3..51bff6f.
+- Side effect reported: sqlite mode=ro left ~140 empty -shm/-wal files in main runs/ (also from replay_judge.py). Agent's delete was refused by permissions; not deleted by me either -> Chris. Script now uses immutable=1; replay_judge.py unchanged.
