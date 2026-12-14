@@ -369,3 +369,4 @@
 - Review stream-d 51d78d3..917d7b2: FIX FIRST (1 cell() double-escapes leading pipe -> table break; 2 env save/restore in test_card_render is a no-op, init_http_context is the real fix). Lows sent too: revise omitted at 0 revisions, C1 tags on parameters, overclaiming not_run ranked as pass, sae row tests. Sent back. Main-side note: unit tests run with the real .env loaded via chainlit import at collection (test_app_render.py, test_persistence.py) -> candidate follow-up.
 - stream-d fix commit 3ee8f3e (1737 passed): all 6 items. Re-review started.
 - Spec written for queue 5 part 1: specs/2026-12-14-stream-d-planner-wiring-gate1.md (delegate after the card merges).
+- Chris: dev-01 -> option 3, look at retrieval first. Spec specs/2026-12-14-stream-a-dev01-retrieval-check.md (offline, free). Delegated to stream-a.
