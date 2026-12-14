@@ -456,3 +456,6 @@
 ## 2026-12-14 designer previous version (stream-a)
 - Chris committed Designer v1.0 (69e7359) and sent a task: pass the previous ExperimentDesign to the designer on revision, with two authorized prompt edits. Spec: docs/orchestrator/specs/2026-12-14-stream-a-designer-previous-version.md. Worktree A fast-forwarded to main; delegated to stream-a.
 - stream-a delivered 7f57a08 (hand-back report empty; reviewer verified from the diff). Reviewer: MERGE (spec 1-5 done, only the two authorized prompt edits, injection stays in the previous_design block, FIXED_FIELDS excluded, no test loosened; test_shipped_stubs_render now asserts not DRAFT as the spec asked). Merged as 7d8c723; main green: 1912 passed, 3 skipped, 6 deselected, 1 xfailed. Follow-up (non-blocking): no test for revision > 0 with state design None, or previous config None.
+
+## 2026-12-14 critic O3 replay (stream-a)
+- Chris committed planted errors v1.1 (6dc3859). Orchestrator read the dev file only; the held-out file stays unread. Spec: docs/orchestrator/specs/2026-12-14-stream-a-critic-o3-replay.md. Worktree A fast-forwarded to main; delegated to stream-a.
