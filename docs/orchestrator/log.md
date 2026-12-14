@@ -391,3 +391,4 @@
 - Review progress events (main..88daacb): FIX FIRST (redaction gaps; UNVERIFIED shown plain); lows: dead LogSink, chainlit .env load in app tests. Sent back. Fix ed4ee1c (1818 passed). Re-review started.
 - Chris asked about planted errors and the test set; answered (no format/file exists yet; offered free plumbing: planted-error format + loader + critic-eval runner, and a test-set check Chris runs himself).
 - Re-review ed4ee1c: FIX FIRST (sanitize_text still leaks JSON/header/URL-encoded/scheme secrets; ReDoS on long input; over-redaction of normal words). Items 2-4 verified. Sent back with an allowlist design (plain-word tokens only, credential-shaped tokens dropped, input cap, linear time).
+- stream-d 34324f1: allowlist sanitize_text (cap 1000, plain words, credential shapes dropped, 2 words after ':'/'=' dropped); 1841 passed. Re-review started.
