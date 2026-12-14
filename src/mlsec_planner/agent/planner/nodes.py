@@ -39,6 +39,8 @@ from mlsec_planner.agent.planner.designer_config import config_out_model, finali
 from mlsec_planner.agent.planner.llm_client import (
     BudgetExceeded,
     GuardedLLMCallError,
+    GuardedReplayMissError,
+    failure_meta,
     fits_budget,
     guarded_messages_call,
     guarded_node_call,
@@ -100,6 +102,7 @@ from mlsec_planner.contracts import (
     spent_usd,
     template_for,
 )
+from mlsec_planner.events import FAILURE_KEY, FAILURE_LLM_ERROR, FAILURE_REPLAY_MISS
 from mlsec_planner.experiments.estimate import EstimateCoefficients, compute_estimate
 from mlsec_planner.tools.sources.base import SourceClient
 from mlsec_planner.tools.sources.dedupe import dedupe
@@ -140,7 +143,9 @@ def planner_node(state: PlannerState, deps: PlannerDeps) -> StateUpdate:
         state, deps.llm, "planner", PlanOut, deps.prompts.load("planner"), user
     )
     if out is None:
-        deps.sink.step_finished("planner", None, {"status": str(update.get("status"))})
+        deps.sink.step_finished(
+            "planner", None, {"status": str(update.get("status")), **failure_meta(update)}
+        )
         return update
     plan = ResearchPlan(idea=idea, pivot=pivot, plan=out, avoid_paper_ids=avoid)
     deps.sink.step_finished("planner", out.model_dump(), {"llm_calls": len(update["llm_calls"])})
@@ -290,6 +295,7 @@ def literature_worker_node(task: WorkerTask, deps: LiteratureWorkerDeps) -> Stat
     errors: list[ToolError] = []
     n_tool_calls = 0
     spent = 0.0
+    failure: str | None = None
 
     while n_tool_calls < task.max_tool_calls:
         try:
@@ -298,6 +304,12 @@ def literature_worker_node(task: WorkerTask, deps: LiteratureWorkerDeps) -> Stat
             )
         except (BudgetExceeded, GuardedLLMCallError) as exc:
             logger.info("%s: stopped early (%s)", step_id, type(exc).__name__)
+            if isinstance(exc, GuardedLLMCallError):
+                failure = (
+                    FAILURE_REPLAY_MISS
+                    if isinstance(exc, GuardedReplayMissError)
+                    else FAILURE_LLM_ERROR
+                )
             calls += exc.llm_calls
             break
         calls += step_calls
@@ -325,7 +337,12 @@ def literature_worker_node(task: WorkerTask, deps: LiteratureWorkerDeps) -> Stat
     deps.sink.step_finished(
         step_id,
         {"papers": len(papers), "passages": len(passages)},
-        {"tool_calls": n_tool_calls, "llm_calls": len(calls), "errors": len(errors)},
+        {
+            "tool_calls": n_tool_calls,
+            "llm_calls": len(calls),
+            "errors": len(errors),
+            **({FAILURE_KEY: failure} if failure else {}),
+        },
     )
     return {"findings": [findings], "llm_calls": calls, "errors": errors}
 
@@ -597,10 +614,11 @@ def judge_node(state: PlannerState, deps: JudgeDeps) -> StateUpdate:
     out, update = guarded_node_call(state, deps.llm, "judge", NoveltyOut, system, user)
     calls: list[LLMCall] = list(update["llm_calls"])
     if out is None:
-        return _judge_stop(deps, calls, update["status"])
+        return _judge_stop(deps, calls, update["status"], update)
     check = _check_judgement(out, context)
     retries = 0
     status: RunStatus | None = None
+    retry_failure: StateUpdate | None = None
     if check.problems:
         retry_state = {**state, "llm_calls": [*state.get("llm_calls", []), *calls]}
         history = [
@@ -622,8 +640,9 @@ def judge_node(state: PlannerState, deps: JudgeDeps) -> StateUpdate:
             check = _check_judgement(out2, context)
         else:
             status = update2["status"]
+            retry_failure = update2
     if check.judgement is None:
-        return _judge_stop(deps, calls, status or RunStatus.FAILED)
+        return _judge_stop(deps, calls, status or RunStatus.FAILED, retry_failure)
 
     literature = state.get("literature")
     judged = list(dict.fromkeys(p.paper_id for p in context.papers))
@@ -647,6 +666,7 @@ def judge_node(state: PlannerState, deps: JudgeDeps) -> StateUpdate:
             "failed_quotes": len(check.failed_quotes),
             "failed_quote_reasons": check.reasons,
             "dimension_conflict": check.conflict,
+            **failure_meta(retry_failure),
         },
     )
     result: StateUpdate = {"assessment": assessment, "llm_calls": calls}
@@ -710,8 +730,13 @@ def _effective_confidence(judgement: NoveltyOut, sources_failed: list[Source]) -
     return judgement.confidence
 
 
-def _judge_stop(deps: JudgeDeps, calls: list[LLMCall], status: RunStatus) -> StateUpdate:
-    deps.sink.step_finished("judge", None, {"status": str(status)})
+def _judge_stop(
+    deps: JudgeDeps,
+    calls: list[LLMCall],
+    status: RunStatus,
+    failed: StateUpdate | None = None,
+) -> StateUpdate:
+    deps.sink.step_finished("judge", None, {"status": str(status), **failure_meta(failed)})
     return {"llm_calls": calls, "status": status}
 
 
@@ -740,15 +765,16 @@ def designer_node(state: PlannerState, deps: DesignerDeps) -> StateUpdate:
     if revision > 0:
         extra = {"critic": state.get("critic"), "gate2": state.get("gate2")}
 
-    def stop(calls: list[LLMCall], status: RunStatus) -> StateUpdate:
-        deps.sink.step_finished("designer", None, {"status": str(status)})
+    def stop(calls: list[LLMCall], failed: StateUpdate) -> StateUpdate:
+        status = failed["status"]
+        deps.sink.step_finished("designer", None, {"status": str(status), **failure_meta(failed)})
         return {"llm_calls": calls, "status": status}
 
     system, user = designer_prompt(deps.prompts, plan, assessment, template=template, **extra)
     prose, update = guarded_node_call(state, deps.llm, "designer", DesignOut, system, user)
     calls: list[LLMCall] = list(update["llm_calls"])
     if prose is None:
-        return stop(calls, update["status"])
+        return stop(calls, update)
 
     config: ExperimentConfig | None = None
     if template is not None:
@@ -767,7 +793,7 @@ def designer_node(state: PlannerState, deps: DesignerDeps) -> StateUpdate:
         )
         calls += update2["llm_calls"]
         if out is None:
-            return stop(calls, update2["status"])
+            return stop(calls, update2)
         config = finalize_config(template, out)
 
     estimate = None
