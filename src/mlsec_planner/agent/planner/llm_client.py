@@ -37,6 +37,7 @@ from mlsec_planner.llm import (
     AttemptHooks,
     AttemptRefused,
     LLMCallError,
+    ReplayMissError,
     Role,
     content_text,
     get_structured_llm,
@@ -76,6 +77,10 @@ class GuardedLLMCallError(LLMCallError):
     ) -> None:
         super().__init__(message, parsing_error)
         self.llm_calls = list(llm_calls)
+
+
+class GuardedReplayMissError(GuardedLLMCallError, ReplayMissError):
+    """Demo-mode replay found no recording for a step (friendly text in str())."""
 
 
 class HookableStructuredLLM(Protocol):
@@ -282,6 +287,8 @@ def _run_guarded[R](
         return invoke(AttemptHooks(before=before, after=after)), calls
     except BudgetExceeded:
         raise
+    except ReplayMissError as exc:
+        raise GuardedReplayMissError(str(exc), calls) from exc
     except LLMCallError as exc:
         raise GuardedLLMCallError(str(exc), calls, exc.parsing_error) from exc
 
