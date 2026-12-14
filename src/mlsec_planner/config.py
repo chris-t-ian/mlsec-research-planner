@@ -39,10 +39,11 @@ class ModelsConfig(BaseModel):
     fallback: str
     # Extra models a user may pick for answering (UI model setting), besides main and fallback.
     selectable: list[str] = Field(default_factory=list)
-    # Query rewriter for eval/tune_retrieval.py (query translation, self-query); judge if unset.
+    # Query rewriter for query translation / self-query strategies; judge if unset.
+    # (Its former user eval/tune_retrieval.py was removed with the legacy Q&A path.)
     retrieval_tuning: str | None = None
-    # Independent claim judge for eval/run_eval.py: re-checks the final answers of every arm
-    # with a model other than the verifier (judge). Unset: the verifier's own checks are used.
+    # Independent claim judge of the removed Q&A eval (eval/run_eval.py, deleted 2026-12-14).
+    # Kept because model IDs are Chris-owned; currently unused except in the price check.
     eval_judge: str | None = None
     # Price per model ID (budget guard). Every configured model ID needs an entry.
     prices: dict[str, ModelPrice] = Field(default_factory=dict)
@@ -206,7 +207,7 @@ class GenerationConfig(BaseModel):
 
 
 class AgentConfig(BaseModel):
-    """LangGraph agent (see mlsec_planner.agent.graph)."""
+    """Settings of the removed Q&A agent; only default_strategy is still read (startup check)."""
 
     default_strategy: str = Field(default="hybrid", pattern=r"^[a-z0-9_]+$")
     # Completed earlier turns (question + final answer) passed to the model.

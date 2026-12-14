@@ -3,6 +3,14 @@
 Status: the drops approved by Chris are done; the commit is named in the Proposal column. Every
 other "drop" or "replace-later" below still needs Chris's approval before it happens.
 
+Update 2026-12-14: Chris approved removing the legacy Q&A path. All rows of that path
+(agent/graph.py, agent/state.py, generation/answer.py, rag_trace.py, tools/registry.py, abtest/
+except stats.py, the Q&A eval scripts and gold data, scripts/chat_cli.py, scripts/split_gold.py,
+scripts/try_tools.py, app/render.py and the legacy app profile) are removed; plan and test mapping
+in docs/proposals/2026-12-14-legacy-removal-plan.md, merges fc61db6, c0cd781, 41bf0b5.
+matplotlib was dropped from pyproject.toml. Open: the orphaned legacy tools/ package and
+security/tool_policy.py (Q4), streaming types in llm.py (Q3).
+
 Target system (MLsec Research Planner): planner, HITL gates, literature workers (local KB +
 arXiv + Semantic Scholar + OpenAlex), novelty judge, experiment designer, critic (deterministic
 quote/baseline/seed checks), writer, Chainlit UI, DeepEval-based eval. Kept from the Research

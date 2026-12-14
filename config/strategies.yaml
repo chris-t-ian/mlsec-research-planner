@@ -54,7 +54,7 @@ strategies:
     retriever: hybrid
     rerank: true
 
-  # `full` tuned retrieval-only on the dev split (eval/tune_retrieval.py, run
+  # `full` tuned retrieval-only on the dev split (eval/tune_retrieval.py, since removed; run
   # tuning-20261123-102932): more chunks and more reranked candidates. Confirmed against
   # `full` on test (confirm-20261123-132343: +0.10 [0.06, 0.15] gold papers found), not
   # against baseline_dense (+0.07 [-0.04, 0.17]).

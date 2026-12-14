@@ -1,5 +1,6 @@
 """Judge validation: sample judged claims from an eval run, collect hand labels, and report
-the judge's accuracy and Cohen's kappa against them (used by ``eval/label_claims.py``).
+the judge's accuracy and Cohen's kappa against them (its CLI eval/label_claims.py was removed
+with the legacy Q&A path on 2026-12-14).
 
 Only cited claims the judge labelled are sampled (uncited sentences get no verdict). The judge
 is compared twice: with its raw label and with the final status after the evidence check

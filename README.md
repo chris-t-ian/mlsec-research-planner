@@ -29,6 +29,7 @@ Fill in `.env` (see `.env.example`) before using anything that calls OpenRouter.
 ## Documentation
 
 - `CLAUDE.md`: project rules and target architecture.
-- `docs/cleanup-proposal.md`: inherited modules, what was removed, and the legacy Q&A path.
+- `docs/cleanup-proposal.md`: inherited modules and what was removed (the legacy Q&A path was
+  removed on 2026-12-14; see `docs/proposals/2026-12-14-legacy-removal-plan.md`).
 - `docs/legacy-README.md`: the predecessor's README (setup details, design notes, eval results).
   It describes the old Q&A app, not this project.

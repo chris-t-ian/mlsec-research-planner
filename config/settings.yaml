@@ -9,7 +9,7 @@ models:
   fallback: openai/gpt-oss-120b
   # Additional models offered in the UI model setting (main and fallback are always offered).
   selectable: []
-  # Query rewriter for retrieval-only tuning (eval/tune_retrieval.py); judge if unset.
+  # Query rewriter for query translation / self-query strategies; judge if unset.
   retrieval_tuning: deepseek/deepseek-v4.1-flash-20260910
   # Scores outputs of main (writer, novelty judge); must be a different model family than main.
   eval_judge: google/gemini-3.1-flash-lite-20260507
