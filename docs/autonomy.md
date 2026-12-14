@@ -31,7 +31,7 @@ Rule for everything not listed: if it changes what counts as a correct result, i
 
 First case, waiting for Chris's yes: v1.0.6, `MIAGenLRAConfig.RUNNABLE = False` plus docstring (section 6).
 
-## 3. Tuning parameters (PROPOSED, inactive)
+## 3. Tuning parameters
 
 Scope and bounds (keys in `config/settings.yaml`; the handoff's `max_chunks_per_paper` is `judge_max_passages_per_paper`):
 
@@ -55,7 +55,7 @@ Not in scope: `judge_paper_ranking` (rerank was rejected on Dec 11 as too slow),
 - T7. Freeze: no tuning after the Day 11 freeze commit (Dec 18). Afterwards Chris only.
 - T8. After 2 accepted changes to the same key, stop and report before a third.
 
-## 4. Prompt iteration (PROPOSED, inactive)
+## 4. Prompt iteration
 
 Scope: `judge.md`, `judge_user.md`, `judge_retry.md`, `worker.md`, `worker_user.md`, `critic_overclaim.md`, `critic_overclaim_user.md`. Not in scope: `planner*.md`, `designer*.md` (A4).
 
