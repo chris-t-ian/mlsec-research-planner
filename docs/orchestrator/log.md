@@ -356,3 +356,7 @@
 - stream-a returned 51bff6f (saturation offline check; 1603 passed). 49 usable pivots / 133 rounds: today's rule never stopped a pivot early; top-30 rule t=1..5 saves 2-8 rounds but loses an expected/neighbour paper in 1-3 pivots (dev-03, dev-04). Agent recommends keeping the rule (tuning = Chris). Reviewer started on 51d78d3..51bff6f.
 - Side effect reported: sqlite mode=ro left ~140 empty -shm/-wal files in main runs/ (also from replay_judge.py). Agent's delete was refused by permissions; not deleted by me either -> Chris. Script now uses immutable=1; replay_judge.py unchanged.
 - Review 51d78d3..51bff6f: FIX FIRST (1 proposal prose numbers vs tables; 2 seven single-round e2e pivots from Dec 9 inflate denominators -> headline over comparable pivots; 3 lost/gained summary untested; 4 immutable=1 ignores non-empty -wal -> skip+warn; 5 alt=0 test case; 6 return type hints). Core reuse of merge_node/build_judge_context confirmed. Sent back to stream-a.
+
+## 2026-12-14 Chris: judge_retry.md final, replay go; $0.118 was Chris's own use; sections 3 and 4 confirmed in chat
+- Sections 3/4: confirmed by Chris in chat, but docs/autonomy.md still says "PROPOSED, inactive" (Chris-only file); section 4 also needs the prompts deny change (autonomy 7.3). Treated as active once the file is updated; asked Chris.
+- Paid judge replay v1.3 x gemini-3.5-flash-lite: dev-03, dev-04 (v4-flash r1) first, then 7 dev-01 contexts; --repeats 3 (27 calls), --max-total 0.35 (Dec 11 approval). Usage before 16.8780. Out: scratchpad judge_replay_v13.md.
