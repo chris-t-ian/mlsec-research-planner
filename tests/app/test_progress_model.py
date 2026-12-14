@@ -181,3 +181,36 @@ def test_tool_error_object_and_bad_kind() -> None:
 def test_odd_tool_name_and_args() -> None:
     view = tool_view("<b>evil</b>", "not a dict", None)
     assert view.name == "Search tool" and view.lines == []
+
+
+@pytest.mark.parametrize(
+    ("probe", "secret"),
+    [
+        ("Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.payload.sigsig", "eyJhbGci"),
+        ("OPENROUTER_API_KEY=abcd1234efgh5678", "abcd1234"),
+        ("access_token=zzz987654321", "zzz9876"),
+        ("db_password=hunter2hunter2", "hunter2"),
+        ("see www.evil.com/x?api=1&k=2 now", "evil"),
+        ("evil.com/x?a=b", "evil"),
+        ("key ghp_abcdefghijklmnop1234 end", "ghp_abcd"),
+        ("key github_pat_11ABCDEFG0123456789 end", "github_pat"),
+        ("key AKIAIOSFODNN7EXAMPLE end", "AKIAIOSF"),
+        ("key sk-or-v1-abcdef0123456789 end", "abcdef01"),
+    ],
+)
+def test_redaction_probes(probe: str, secret: str) -> None:
+    assert secret not in sanitize_text(probe)
+    assert secret not in "\n".join(tool_view("search_arxiv", {"query": probe}, {}).lines)
+
+
+def test_plain_query_survives_redaction() -> None:
+    assert sanitize_text("membership inference on tabular data") == (
+        "membership inference on tabular data"
+    )
+
+
+def test_unverified_verdict_is_never_shown_plain() -> None:
+    plain = "Already done (sources: arxiv)"
+    flagged = "Already done [UNVERIFIED: no quote matched its source] (sources: arxiv)"
+    assert finish_lines("judge", plain, None) == ["- result: Already done"]
+    assert finish_lines("judge", flagged, None) == ["- result: Already done (unverified)"]

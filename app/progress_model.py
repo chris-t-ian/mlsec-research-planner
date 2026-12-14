@@ -28,11 +28,17 @@ _ID = re.compile(r"^[A-Za-z0-9_-]{1,20}$")
 _VERDICT = re.compile(
     r"^(Already done|Partially done|No prior work found among \d{1,6} papers? judged)\b"
 )
+_UNVERIFIED = "[UNVERIFIED"
 _SECRET = re.compile(
-    r"(?i)\b(?:api[_-]?key|token|secret|authorization|password|bearer)\b\s*[=:]?\s*\S+"
+    r"(?i)(?<![A-Za-z0-9])(?:[A-Za-z0-9_]*(?:api[_-]?key|token|secret|password|passwd|auth"
+    r"|authorization|credential)[A-Za-z0-9_]*|bearer)\s*[=:]?\s*(?:bearer\s+)?\S+"
 )
-_KEY_LIKE = re.compile(r"\b(?:sk|pk|or)-[A-Za-z0-9_-]{8,}")
-_URL = re.compile(r"(?i)\b(?:https?|ftp)://\S+")
+_KEY_LIKE = re.compile(
+    r"(?<![A-Za-z0-9])(?:(?:sk|pk|or)-[A-Za-z0-9_-]{8,}|gh[pousr]_[A-Za-z0-9]{8,}"
+    r"|github_pat_[A-Za-z0-9_]{8,}|(?:AKIA|ASIA)[A-Z0-9]{12,}|eyJ[A-Za-z0-9_-]{10,}[.\w-]*)"
+)
+_URL = re.compile(r"(?i)(?<![A-Za-z0-9])(?:(?:https?|ftp)://\S+|www\.\S+)")
+_QUERY_URL = re.compile(r"\S*\?\S*=\S*")
 _TRACEBACK = re.compile(r"Traceback \(most recent call last\)|\bFile \"[^\"]+\", line \d+")
 
 # kind per whitelisted key: int, usd, bool, enum, name, verdict
@@ -179,8 +185,9 @@ def sanitize_text(text: str, limit: int = MAX_TEXT) -> str:
     if _TRACEBACK.search(text):
         return "[hidden]"
     text = _URL.sub("[url]", text)
-    text = _SECRET.sub("[redacted]", text)
+    text = _QUERY_URL.sub("[url]", text)
     text = _KEY_LIKE.sub("[redacted]", text)
+    text = _SECRET.sub("[redacted]", text)
     return escape_md(_clip(" ".join(text.split()), limit))
 
 
@@ -199,7 +206,9 @@ def _value(kind: str, v: Any) -> str | None:
         return v if isinstance(v, str) and _NAME.match(v) else None
     if kind == "verdict":
         m = _VERDICT.match(v) if isinstance(v, str) else None
-        return m.group(1) if m else None
+        if not m:
+            return None
+        return m.group(1) + (" (unverified)" if _UNVERIFIED in v else "")
     return None
 
 

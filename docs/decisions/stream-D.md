@@ -124,3 +124,9 @@ Decisions:
 - UI updates use `cl.run_sync` like the legacy sink; a failing update is logged and never breaks the run.
 - Tests: global-state safe (private event loops instead of asyncio.run, `monkeypatch.syspath_prepend` for tests/planner fakes, fake `cl.Step` via monkeypatch).
 - Test finding: a test module that imports chainlit at module level loads `.env` into `os.environ` at collection time (chainlit does this on import). tests/sources builds BASE_SETTINGS at collection, so it then saw OPENALEX_API_KEY and `test_openalex_without_key_records_unauthenticated` failed in the full run only. tests/app/test_progress_render.py therefore imports progress_render lazily (`pr()`); other app tests already import chainlit inside test bodies. Rule for later app tests: no module-level `import chainlit` or import of a chainlit-importing app module in a test file.
+
+## 2026-12-14 Review fixes (progress events)
+- Redaction: `(?<![A-Za-z0-9])` instead of `\b` so `OPENROUTER_API_KEY=`, `access_token=`, `db_password=` match; optional `Bearer ` before the value; scheme-less `www.` URLs and anything with `?...=` removed; known token shapes (sk-/or-, ghp_/gho_/..., github_pat_, AKIA/ASIA, JWT `eyJ`) dropped. Probes are tests.
+- Judge result: a label with `[UNVERIFIED` is shown as "<verdict> (unverified)", never plain.
+- `planner_run.LogSink` removed (no references).
+- Env isolation: tests/app/conftest.py sets `CHAINLIT_ENV_FILE` to a missing file before chainlit's first import (its `__init__` reads that variable for `load_dotenv`), and an autouse `env_guard` fails and restores when a test leaves new environment variables. Supersedes the "import lazily" rule as the main protection; the lazy import in test_progress_render stays.
