@@ -183,3 +183,30 @@ def test_main_is_deterministic_and_reports_kb(tmp_path: Path) -> None:
     assert "2 chunks" in text and "Adult-mentioning chunks: 1" in text
     assert f"| {EXPECTED}#5:0 | Data | 33 | Adult, TVAE | 0 |" in text
     assert "## Counterfactual" in text and "cap 5: Adult passage of E" in text
+
+
+def test_focus_only_scorer_skips_other_papers(tmp_path: Path) -> None:
+    seen: list[str] = []
+
+    class Spy:
+        name = "spy"
+
+        def score(self, queries: list[str], passages: list[Passage]) -> list[float]:
+            seen.extend(p.paper_id for p in passages)
+            return [1.0 if "Adult" in p.text else 0.0 for p in passages]
+
+    make_run(tmp_path, "r1", adult_retrieved=True)
+    other = "arxiv:2501.00050"
+    row_scorer = script.CachingScorer(Spy(), focus_only=True)
+    values = script.read_channel_values(tmp_path / "r1.checkpoints.sqlite")
+    lit = values["literature"]
+    extra = [f.passage(f"{other}#{i}:0", other, f"Other text {i}.", score=0.1) for i in range(5)]
+    values["literature"] = lit.model_copy(
+        update={
+            "papers": [*lit.papers, f.paper(other)],
+            "passages": [*lit.passages, *extra],
+        }
+    )
+    row = script.analyse_run(values, item(), "r1", SETTINGS, row_scorer)
+    assert other not in seen and EXPECTED in seen
+    assert [len(row.counterfactual[c]) for c in (1, 2, 3)] == [1, 1, 1]

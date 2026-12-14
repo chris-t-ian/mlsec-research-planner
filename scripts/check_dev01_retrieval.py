@@ -65,21 +65,30 @@ def _cell(names: Sequence[str]) -> str:
 class CachingScorer:
     """Scores every (queries, text) once, so the five caps and the rebuild share one pass."""
 
-    def __init__(self, inner: PassageScorer) -> None:
+    def __init__(self, inner: PassageScorer, *, focus_only: bool = False) -> None:
         self._inner = inner
         self.name = inner.name
+        self.focus_only = focus_only
+        self.focus: frozenset[str] | None = None  # paper ids; set per run by analyse_run
         self._cache: dict[tuple[tuple[str, ...], str], float] = {}
 
     def score(self, queries: list[str], passages: list[Passage]) -> list[float]:
         key = tuple(queries)
-        todo = [p for p in passages if (key, p.text) not in self._cache]
+        skip = self.focus_only and self.focus is not None
+        # focus_only: passages of other papers get 0.0 (their cut is then not the run's cut, but
+        # the cut of one paper does not depend on the others; the cross-encoder is the slow part)
+        todo = [
+            p
+            for p in passages
+            if (key, p.text) not in self._cache and not (skip and p.paper_id not in self.focus)  # type: ignore[operator]
+        ]
         if todo:
             for p, s in zip(todo, self._inner.score(queries, todo), strict=True):
                 self._cache[(key, p.text)] = s
-        return [self._cache[(key, p.text)] for p in passages]
+        return [self._cache.get((key, p.text), 0.0) for p in passages]
 
 
-def local_scorer(settings: Settings) -> PassageScorer:
+def local_scorer(settings: Settings, *, focus_only: bool = False) -> PassageScorer:
     """The run's own passage scorer: local cross-encoder, weights from the local HF cache only
     (no network, no LLM)."""
     import os
@@ -90,7 +99,7 @@ def local_scorer(settings: Settings) -> PassageScorer:
     from mlsec_planner.retrieval.rerank import CrossEncoderReranker
 
     reranker = CrossEncoderReranker.from_config(settings.retrieval)
-    return CachingScorer(RerankerPassageScorer(reranker))
+    return CachingScorer(RerankerPassageScorer(reranker), focus_only=focus_only)
 
 
 def _context(
@@ -148,6 +157,19 @@ class RunRow:
     counterfactual: dict[int, list[str]] = field(default_factory=dict)  # cap -> adult passage ids
 
 
+def _same(
+    rebuilt: JudgeContext,
+    stored_ids: list[str],
+    by_pid: dict[str, str],
+    only: frozenset[str] | None,
+) -> bool:
+    mine = [x.passage_id for x in rebuilt.passages]
+    if only is not None:  # focus-only scoring: compare the E/N papers' passages only
+        mine = [i for i in mine if by_pid[i] in only]
+        stored_ids = [i for i in stored_ids if by_pid.get(i) in only]
+    return mine == stored_ids
+
+
 def _groups(lit: MergedLiterature) -> dict[str, list[Passage]]:
     out: dict[str, list[Passage]] = {}
     for x in lit.passages:
@@ -173,6 +195,15 @@ def analyse_run(
     top = settings.planner.judge_max_papers
     plans = list(values.get("plans", []))
     kw: dict[str, Any] = {"plans": plans, "scorer": scorer}
+    focus = frozenset(
+        x.paper_id
+        for i in (*item.expected_ids, *item.neighbor_ids)
+        for x in _passages_of(lit, normalize_paper_id(i))
+    )
+    if isinstance(scorer, CachingScorer):
+        scorer.focus = focus
+    narrow = isinstance(scorer, CachingScorer) and scorer.focus_only
+    by_pid = {x.passage_id: x.paper_id for x in lit.passages}
     full = _context(lit, settings, cap=BIG, papers=BIG)  # the whole ranking, score order
     rebuilt = _context(lit, settings, cap=cap, papers=top, **kw)
     stored_ids = [x.passage_id for x in stored.passages] if stored else []
@@ -199,7 +230,7 @@ def analyse_run(
         adult_retrieved=[],
         adult_in_context=[],
         paper_rank={},
-        stored_matches_rebuild=[x.passage_id for x in rebuilt.passages] == stored_ids,
+        stored_matches_rebuild=_same(rebuilt, stored_ids, by_pid, focus if narrow else None),
         queries=len(queries),
         adult_queries=sum(1 for q in queries if TERMS["Adult"].search(q)),
     )
@@ -441,10 +472,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     ap.add_argument("--processed-dir", type=Path, default=PROJECT_ROOT / "data/processed")
     ap.add_argument(
         "--scorer",
-        choices=("local", "none"),
-        default="local",
+        choices=("local", "local-focus", "none"),
+        default="local-focus",
         help="passage scorer of build_judge_context: the run's local cross-encoder (default; "
-        "weights from the local cache only) or none (cut by source score)",
+        "weights from the local cache only; slow: scores every passage of the pool), local-focus "
+        "(same scorer, only the passages of the expected/neighbour papers; about 10x faster) or "
+        "none (cut by source score)",
     )
     ap.add_argument("--out", type=Path)
     args = ap.parse_args(argv)
@@ -452,7 +485,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     item = next((i for i in load_benchmark(args.benchmark) if i.id == args.idea), None)
     if item is None:
         ap.error(f"idea {args.idea!r} is not in {args.benchmark}")
-    scorer = local_scorer(settings) if args.scorer == "local" else None
+    scorer = (
+        None if args.scorer == "none" else local_scorer(settings, focus_only="focus" in args.scorer)
+    )
     rows, skipped = collect(args.root, item, settings, scorer)
     text = render(
         rows, item, skipped, settings, args.processed_dir, scorer.name if scorer else "none"
