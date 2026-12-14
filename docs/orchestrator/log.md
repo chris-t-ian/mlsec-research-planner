@@ -388,3 +388,5 @@
 - MERGED stream-d planner wiring + Gate 1 + run end: a3d63de, main 1763 passed, 3 skipped, 6 deselected, 1 xfailed (94 s; load gone).
 - Spec written and delegated: specs/2026-12-14-stream-d-progress-events.md (queue 5 part 2).
 - stream-d returned 9481977, 88daacb (progress model + ProgressSink; full suite 1806 passed). Notes: gate step shown twice (core re-emits after resume); LogSink now unused; chainlit import at test module level loads .env at collection (render test imports lazily). Optional core idea (not requested): worker step id on tool_result. Reviewer started.
+- Review progress events (main..88daacb): FIX FIRST (redaction gaps; UNVERIFIED shown plain); lows: dead LogSink, chainlit .env load in app tests. Sent back. Fix ed4ee1c (1818 passed). Re-review started.
+- Chris asked about planted errors and the test set; answered (no format/file exists yet; offered free plumbing: planted-error format + loader + critic-eval runner, and a test-set check Chris runs himself).
