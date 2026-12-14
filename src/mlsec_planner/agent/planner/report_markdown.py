@@ -19,6 +19,7 @@ from mlsec_planner.contracts import (
     QuoteOut,
     ResearchReport,
 )
+from mlsec_planner.security.output_filter import filter_markdown
 
 _SPECIAL = re.compile(r"([\\`\[\]<>*_~&])")
 _AUTOLINK_SCHEME = re.compile(r"://")
@@ -40,6 +41,22 @@ def escape_md(text: str) -> str:
     return _LEADING_BLOCK.sub(
         lambda m: f"\\{m.group(1)}" if m.group(1) else f"{m.group(2)}\\{m.group(3)}", flat
     )
+
+
+def filter_llm_text(text: str) -> str:
+    """``text`` with non-allowlisted images and links removed (security.output_filter).
+
+    Display only, on a copy: stored contract values (quotes, config) stay as they are, so
+    quote verification never sees filtered text."""
+    return filter_markdown(text).text
+
+
+def escape_llm_text(text: str) -> str:
+    """filter_llm_text, then escape_md: for LLM or retrieved text the app renders. Escaping
+    alone leaves no live link or image (tests/planner/test_output_filter_core.py renders the
+    report to HTML to prove it); this also removes the external target and leaves a visible
+    "(external link removed)" notice. Never for config YAML or other non-markdown values."""
+    return escape_md(filter_llm_text(text))
 
 
 def _code(text: str) -> str:

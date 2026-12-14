@@ -36,6 +36,7 @@ from mlsec_planner.agent.planner.deps import (
     WriterDeps,
 )
 from mlsec_planner.agent.planner.designer_config import config_out_model, finalize_config
+from mlsec_planner.agent.planner.idea_guard import IdeaRejected, prepare_idea
 from mlsec_planner.agent.planner.llm_client import (
     BudgetExceeded,
     GuardedLLMCallError,
@@ -130,6 +131,15 @@ def planner_node(state: PlannerState, deps: PlannerDeps) -> StateUpdate:
     idea = state["idea"]
     if refine is not None:
         idea = refine.refined_idea or (previous.idea if previous else idea)
+    try:
+        idea = prepare_idea(idea, deps.settings)  # defence in depth, see idea_guard
+    except IdeaRejected as exc:
+        logger.warning("planner: idea rejected (%s)", exc.reason)
+        deps.sink.step_started("planner", "Planner", {"pivot": pivot})
+        deps.sink.step_finished(
+            "planner", None, {"status": str(RunStatus.FAILED), "reason": exc.reason}
+        )
+        return {"status": RunStatus.FAILED}
     avoid = _avoid_paper_ids(state, previous)
     deps.sink.step_started("planner", "Planner", {"pivot": pivot, "idea": idea})
 
