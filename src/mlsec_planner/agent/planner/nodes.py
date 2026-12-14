@@ -777,7 +777,11 @@ def designer_node(state: PlannerState, deps: DesignerDeps) -> StateUpdate:
     deps.sink.step_started("designer", "Experiment designer", {"template": template})
     extra: dict[str, Any] = {}
     if revision > 0:
-        extra = {"critic": state.get("critic"), "gate2": state.get("gate2")}
+        extra = {
+            "critic": state.get("critic"),
+            "gate2": state.get("gate2"),
+            "previous": state.get("design"),
+        }
 
     def stop(calls: list[LLMCall], failed: StateUpdate) -> StateUpdate:
         status = failed["status"]
@@ -1076,7 +1080,11 @@ def _design_estimate_usd(state: PlannerState, deps: BudgetGuardDeps, plan: Resea
     template = template_for(plan.plan.topic)
     extra: dict[str, Any] = {}
     if state.get("revisions", 0) > 0:
-        extra = {"critic": state.get("critic"), "gate2": state.get("gate2")}
+        extra = {
+            "critic": state.get("critic"),
+            "gate2": state.get("gate2"),
+            "previous": state.get("design"),
+        }
     system, user = designer_prompt(deps.prompts, plan, assessment, template=template, **extra)
     total = 2 * worst_case_cost(
         structured_prompt_tokens(d, DesignOut, system, user), d.max_tokens, d.price

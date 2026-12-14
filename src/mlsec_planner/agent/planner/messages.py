@@ -12,8 +12,10 @@ from collections.abc import Sequence
 from mlsec_planner.agent.planner.prompt_files import PromptFiles
 from mlsec_planner.agent.planner.spotlight import new_boundary, untrusted_block
 from mlsec_planner.contracts import (
+    TEMPLATES,
     CriticReport,
     DesignOut,
+    ExperimentDesign,
     Gate2Decision,
     JudgeContext,
     NoveltyAssessment,
@@ -77,11 +79,14 @@ def designer_prompt(
     critic: CriticReport | None = None,
     gate2: Gate2Decision | None = None,
     design: DesignOut | None = None,
+    previous: ExperimentDesign | None = None,
 ) -> tuple[str, str]:
     """(system, user) of the experiment designer, for the prose call (design None) and the
     config call (design = the prose just produced). The assessment (quotes, overlaps, gaps)
     derives from retrieved text and the critic/Gate 2 input from LLM output or the user, so
-    all of it is spotlighted data; only the labels in designer_user.md are instructions."""
+    all of it is spotlighted data. `previous` (revision > 0) is the last design and config,
+    LLM output, spotlighted as one block without the template's FIXED_FIELDS; only the
+    labels in designer_user.md are instructions."""
     boundary = new_boundary()
     j = assessment.judgement
 
@@ -100,6 +105,12 @@ def designer_prompt(
         ]
         + ([f"user feedback: {gate2.feedback}"] if gate2 and gate2.feedback else [])
     )
+    previous_text = ""
+    if previous is not None:
+        previous_text = previous.design.model_dump_json(indent=1)
+        if previous.config is not None:
+            fixed = TEMPLATES[previous.config.template].FIXED_FIELDS
+            previous_text += "\n" + previous.config.model_dump_json(indent=1, exclude=set(fixed))
     user = prompts.render(
         "designer_user",
         idea=plan.idea,
@@ -109,6 +120,7 @@ def designer_prompt(
         open_gaps=block("open_gaps", "\n".join(j.open_gaps)),
         closest_work=block("closest_work", closest),
         revision_input=block("revision_input", revision),
+        previous_design=block("previous_design", previous_text),
         design=block("design", design.model_dump_json(indent=1)) if design else "none yet",
     )
     return prompts.load("designer"), user
