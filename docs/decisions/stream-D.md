@@ -151,3 +151,4 @@ Decisions:
 - Choice: D, same commit as render.py. Reason: it cannot be deleted separately without leaving main red.
 - Question: orchestrator assumed `get_tool_calling_llm` becomes unused.
 - Finding: it stays used by agent/planner/llm_client.py; only the streaming types of llm.py become unused, and tests/planner/test_budget_guard_nodes.py imports them (stream A), so they stay for now (Q3).
+- Rule for held tests (removal plan): a Q&A e2e test whose security guarantee has no planner-path test is marked HELD and is deleted only after Q1 is answered or a planner-path test replaces it (8 tests: 4 in test_agent, 4 in test_injection_e2e).
