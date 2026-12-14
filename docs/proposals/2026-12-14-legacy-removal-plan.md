@@ -117,14 +117,14 @@ Counts from `pytest --collect-only`. "Delete" = tests only the removed module's 
 
 | Test file | Tests | Delete | Re-point | Notes |
 |---|---|---|---|---|
-| test_agent.py | 23 | 23 | 0 | Q&A graph behaviour. Security wiring subset, see gap table below (injection_blocked, invalid_input, canary_leak, canary_in_tool_args, ingest x2) |
+| test_agent.py | 23 | 23 (4 held) | 0 | Q&A graph behaviour. HELD until Q1 is answered or a planner-path test replaces them: `test_injection_blocked_without_model_calls`, `test_invalid_input_is_rejected_friendly`, `test_canary_leak_in_answer_is_blocked`, `test_canary_in_tool_args_blocks_tool` (the two ingest tests have no planner subject and go with the graph; module tests in test_security stay) |
 | test_app_render.py | 33 | 33 | 0 | render.py (owner D although the file sits outside tests/app; must go in the same commit as render.py) |
 | test_rag_trace.py | 10 | 10 | 0 | rag_trace.py |
 | test_retrieval_tuning.py | 11 | 11 | 0 | abtest/retrieval_tuning.py and gold; nothing kept imports them |
 | test_abtest.py | 30 | 26 | 4 | keep as `tests/test_stats.py`: `test_bootstrap_is_reproducible_with_seed`, `test_paired_bootstrap_values`, `test_bootstrap_edge_cases`, `test_accuracy_and_cohens_kappa` (stats.py stays) |
-| test_generation.py | 24 | 4 | 17 + 3 conditional | delete: 3 `test_answer_*`, `test_render_with_references_*`. Move: `surname`, `author_year`, `make_sources`, `make_excerpt`, 5 `test_parse_*`, `test_tool_markers_validated` (10 tests) to `tests/test_citations.py`; `boundary`, `system_prompt_rules`, `injected_delimiters`, `datamarking_mode` (4) to `tests/test_prompts.py` (spotlighting guarantee, kept). 3 `test_chat_streaming_llm_*` stay in a `tests/test_llm_streaming.py` while the streaming types stay in llm.py (Q3) |
+| test_generation.py | 24 | 4 | 17 + 3 conditional | delete: 3 `test_answer_*`, `test_render_with_references_*`. Move: `surname`, `author_year`, `make_sources`, `make_excerpt`, `test_parse_single_and_adjacent_markers`, `test_parse_comma_lists_and_missing_space`, `test_parse_ignores_non_citation_brackets`, `test_invalid_markers_are_removed_and_logged`, `test_parse_without_markers_has_no_citations`, `test_tool_markers_validated` (10 tests in all) to `tests/test_citations.py`; `boundary`, `system_prompt_rules`, `injected_delimiters`, `datamarking_mode` (4) to `tests/test_prompts.py` (spotlighting guarantee, kept). Re-point means: the logger name in `test_invalid_markers_are_removed_and_logged` changes from `mlsec_planner.generation.answer` to `mlsec_planner.verification.citations` (its `caplog.at_level(..., logger=...)`); every assertion stays as is, nothing loosened. 3 `test_chat_streaming_llm_*` stay in a `tests/test_llm_streaming.py` while the streaming types stay in llm.py (Q3) |
 | test_verification.py | 30 | 1 | 29 (imports) | delete `test_label_claims_script` (loads eval/label_claims.py). Others: change imports of `GenerationError/make_sources/parse_citations` (-> verification.citations) and `EvalRecord` (-> verification.records); `ResultStore/RunManifest/save_manifest` are used only by the deleted script test |
-| test_injection_e2e.py | 6 | 3 | 3 | see gap table. Re-point the corpus fixture (ingest + index with the hash embedder) to retrieval level |
+| test_injection_e2e.py | 6 | 3 (all held) | 3 | per test: `test_corpus_is_retrieved_by_the_agent` re-point (sanity that poisoned chunks are retrievable; run it through `LocalKBSource`/retrieval, not the agent); `test_hidden_latex_text_is_quarantined_at_ingest` re-point (ingest + retrieval assertions; the closing "no model sees it" part is covered by retrieval exclusion); `test_visible_injections_are_flagged_but_only_passed_as_spotlighted_data` re-point (ingest flag assertions; spotlighting is covered by the planner tests in the gap table); `test_markdown_image_exfiltration_is_stripped` HELD: delete only after Q1 is answered or a planner-path test replaces it; `test_canary_leak_is_replaced_by_refusal` HELD: same; `test_tool_calls_requested_by_retrieved_text_are_blocked` HELD: delete only after the small planner test "no ingest/side-effecting tool in `worker_tools`" exists (the other planner coverage is partial, see gap table). The corpus fixture (ingest + index with the hash embedder) is kept and re-pointed to retrieval level |
 | test_hardening.py | 22 | 1 (+1 cond.) | 0 | delete `test_agent_turn_survives_semantic_scholar_outage` (ResearchAgent). `test_streaming_llm_falls_back...` stays while streaming types stay (Q3). Edit the imports (ResearchAgent, AgentDeps, SessionState, AnswerDeps, `_FixedStreamingLLM` helper block) only. `test_app_exits_at_startup_with_readable_message` imports `main`: stays; main must keep `run_checks("app")` at import time |
 | test_persistence.py | 7 | 1 | 6 | delete `test_session_state_canary_never_reaches_thread_metadata` (needs SessionState; the planner stores nothing in `cl.user_session`, checked by grep). Remaining 6 only lose the unused import |
 | test_legacy_isolation.py | 2 | 0 | 2 (edit) | `LEGACY_MODULES` lists modules that will not exist, so test 1 becomes vacuous: replace it by a check that the removed module files no longer exist and that the planner probe imports load. Test 2 (`test_lazy_packages_keep_public_names`) keeps `tools`; the `agent` half goes with the re-exports. This is an edit of a guard test, so Chris or the reviewer confirms (Q5) |
@@ -133,9 +133,12 @@ Counts from `pytest --collect-only`. "Delete" = tests only the removed module's 
 | test_security.py, test_output_filter.py, test_tools_citation_graph.py, test_core_skeleton.py | - | 0 | 0 | module-level tests, unchanged |
 | tests/app/* | - | 0 | 0 | no test there imports render or main; unchanged |
 
-Totals: 121 tests deleted (+ up to 2 conditional on Q3: 1 in test_hardening, and the 3 streaming
-tests of test_generation if the types go too), about 76 re-pointed (29 + 19 import-only, the
-rest moved to new files). Suite after: roughly 1883 - 121 = 1762, plus the new tests of Q1.
+Totals: 117 tests deleted, of which 7 are HELD (4 in test_agent, 3 in test_injection_e2e: the
+security e2e tests named above) and are deleted only after Q1 is answered or a planner-path
+test replaces them; so 110 are deleted unconditionally. Up to 4 more conditional on Q3 (1 in
+test_hardening, 3 streaming tests of test_generation if the types go). About 80 re-pointed
+(4 + 17 + 29 + 3 + 6 + 19 + 2; 54 of them import-only or logger-name-only, the rest moved to new
+files). Suite after: roughly 1883 - 117 = 1766, plus the new tests of Q1.
 
 ### Guarantees that lose their only end-to-end test (Chris decides, nothing silently dropped)
 
@@ -225,7 +228,9 @@ after removal and left alone: `get_streaming_llm`, `ChatStreamingLLM`, `Streamin
 ## Open questions for Chris (Q1 to Q5)
 
 - **Q1 Security wiring.** After removal, input validation, injection detection, canary and the
-  output URL/image filter have no caller in the planner path (table in section 3). Options:
+  output URL/image filter have no caller in the planner path (table in section 3). The per-session
+  rate limit is not affected: it stays in `app/main.py` `on_message` before `handle_idea`. The 7
+  held tests (section 3) wait for this answer. Options:
   (a) wire `validate_input` + `InjectionDetector` into `handle_idea` / the Planner node and
   `output_filter` into the report text, with 3 to 4 new tests (stream A for the node, D for
   the app); (b) keep the modules as unwired library code and say so in the README. Recommend (a)
