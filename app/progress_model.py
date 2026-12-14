@@ -49,7 +49,24 @@ _PREFIXES = (
     "www.",
 )
 _ARXIV = re.compile(r"^(?:arXiv|arxiv):\d{4}\.\d{4,5}(?:v\d{1,3})?$")
-_SECRET_WORDS = frozenset({"bearer", "password", "passwd", "token", "secret", "key"})
+_SECRET_WORDS = frozenset(
+    {
+        "password",
+        "passwd",
+        "token",
+        "secret",
+        "key",
+        "apikey",
+        "accesstoken",
+        "authtoken",
+        "refreshtoken",
+        "sessiontoken",
+        "accesskey",
+        "authkey",
+        "secretkey",
+        "privatekey",
+    }
+)
 MAX_INPUT = 1000
 MARKER = "[…]"
 _TRACEBACK = re.compile(r"Traceback \(most recent call last\)|\bFile \"[^\"]+\", line \d+")
@@ -202,19 +219,29 @@ def _segment_credential(seg: str) -> bool:
 
 def _credential_shaped(tok: str) -> bool:
     """Per segment (split at ``-`` and ``.``) so model names like ``Qwen2.5-7B-Instruct`` pass;
-    a hyphen-grouped value with three or more letter-digit groups (``Zq9X-v7Lm-4Kp2-Wd99``)
-    is dropped as a whole."""
-    if len(tok) >= 10 and tok.startswith(_PREFIXES):
+    a grouped value with three or more letter-digit segments (``Zq9X-v7Lm-4Kp2-Wd99``,
+    ``x1.y2.z3.w4``) is dropped as a whole. Known prefixes are checked in the dotted form too."""
+    dashed = tok.replace(".", "-")
+    if len(tok) >= 10 and (tok.startswith(_PREFIXES) or dashed.startswith(_PREFIXES)):
         return True
     if tok.startswith("www."):
         return True
-    if sum(_mixed(g) for g in tok.split("-")) >= 3:
+    segs = re.split(r"[-.]", tok)
+    if sum(_mixed(g) for g in segs) >= 3:
         return True
-    return any(_segment_credential(seg) for seg in re.split(r"[-.]", tok))
+    return any(_segment_credential(seg) for seg in segs)
 
 
-def _secret_follows(tok: str) -> bool:
-    return tok.lower() in _SECRET_WORDS
+def _secret_kind(tok: str) -> str | None:
+    """``bearer`` or ``secret`` when ``tok`` is a secret word (trailing punctuation and
+    separators ignored: ``token,``, ``secret's``, ``API-KEY``, ``api_key``), else None.
+    A token ending in ``:`` or ``=`` is handled by the ``key:`` rule instead."""
+    if tok.endswith((":", "=")):
+        return None
+    norm = re.sub(r"[-_ ]", "", re.sub(r"(?:'s)?[,.;'\"]*$", "", tok.lower()))
+    if norm == "bearer":
+        return "bearer"
+    return "secret" if norm in _SECRET_WORDS else None
 
 
 def _secret_value(tok: str, *, always: bool) -> bool:
@@ -228,28 +255,31 @@ def sanitize_text(text: str, limit: int = MAX_TEXT) -> str:
     are kept (plus the single form ``arXiv:<id>``); every other token (``=:/@%"{}?&\\`` or a
     scheme) and every credential-shaped word becomes one marker, and so do the two words
     after a ``key:`` / ``key=`` token (``Authorization: Basic <value>``) and the value word
-    after ``bearer`` / ``password`` / ``token`` / ``secret`` / ``key`` without a colon. Input
-    is capped first; all steps are linear."""
+    after ``bearer`` (skipping further secret words) / ``password`` / ``token`` / ``secret`` /
+    ``key`` and their variants without a colon. Input is capped first; all steps are linear."""
     text = text[:MAX_INPUT]
     if _TRACEBACK.search(text):
         return "[hidden]"
     out: list[str] = []
     skip = 0
-    after: str | None = None  # the secret word just seen, if any
+    after: str | None = None  # "bearer" / "secret" when the previous word was a secret word
     for tok in text.split():
         prev, after = after, None
+        kind = _secret_kind(tok)
         keep = (_WORD.match(tok) and not _credential_shaped(tok)) or _ARXIV.match(tok)
-        if keep:
-            if skip:
-                skip -= 1
-                tok = MARKER
-            elif prev is not None and _secret_value(tok, always=prev == "bearer"):
-                tok = MARKER
-            elif _secret_follows(tok):
-                after = tok.lower()
-        else:
+        if not keep:
             skip = 2 if tok.endswith((":", "=")) else 0
             tok = MARKER
+        elif skip:
+            skip -= 1
+            tok = MARKER
+        if tok != MARKER and prev is not None:
+            if prev == "bearer" and kind is not None:
+                kind = "bearer"  # bearer chain: skip secret words, drop the next other word
+            elif _secret_value(tok, always=prev == "bearer"):
+                tok = MARKER
+        if kind is not None:
+            after = kind
         if tok == MARKER and out and out[-1] == MARKER:
             continue
         out.append(tok)

@@ -238,6 +238,7 @@ def test_normal_queries_are_kept(query: str) -> None:
         "attacks on Llama-3.1-8B-Instruct",
         "Qwen2.5-7B-Instruct jailbreak",
         "Meta-Llama-3-8B-Instruct fine-tuning",
+        "Mistral-7B-Instruct-v0.2 GPT-4o-mini-2024 Phi-3-mini-4k-instruct gemma-2-9b-it",
         "see arXiv:2508.21146 and arxiv:2401.01234v2",
         "secret sharing and key recovery",
     ],
@@ -258,6 +259,36 @@ def test_hyphen_grouped_value_is_dropped() -> None:
     """Decision: dropped (three or more letter-digit groups), shown nothing of the value."""
     out = sanitize_text("use Zq9X-v7Lm-4Kp2-Wd99 now")
     assert "Zq9X" not in out and "Wd99" not in out
+
+
+@pytest.mark.parametrize(
+    "value",
+    ["Zq9X.v7Lm.4Kp2.Wd99", "x1.y2.z3.w4", "sk.or.v1.abcdef1234", "Zq9X-v7Lm.4Kp2-Wd99"],
+)
+def test_dotted_grouped_values_are_dropped(value: str) -> None:
+    out = sanitize_text(f"use {value} now")
+    assert out == "use \\[…\\] now"
+
+
+@pytest.mark.parametrize(
+    "probe",
+    [
+        "token, abc123",
+        "token. abc123",
+        "secret's abc123",
+        "api_key abc123",
+        "API-KEY abc123",
+        "apikey abc123",
+        "access_token abc123",
+        "auth_token abc123",
+        "password hunter2",
+        "bearer key abc123",
+        "bearer token secret abc123",
+        "password token abc123",
+    ],
+)
+def test_secret_word_variants_drop_the_value(probe: str) -> None:
+    assert "abc123" not in sanitize_text(probe) and "hunter2" not in sanitize_text(probe)
 
 
 def test_arxiv_form_is_the_only_colon_token() -> None:
