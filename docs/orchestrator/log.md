@@ -373,3 +373,5 @@
 - Re-review stream-d 51d78d3..3ee8f3e: MERGE (1737). Nits: _field_tag ignores findings without row id; other-template per-row test lacks "others stay pass" asserts.
 - Merge HELD: main working tree not clean (.claude/settings.json modified by Chris, uncommitted; Chris-only file). Will merge 3ee8f3e (not the branch tip) once main is clean.
 - Delegated stream-d: planner wiring + Gate 1 UI (specs/2026-12-14-stream-d-planner-wiring-gate1.md), on top of 3ee8f3e.
+- Chris committed .claude/settings.json and autonomy line 7 (4294845): sections 3, 4 decided Dec 14; 5 still proposed. Note: settings has no planner*/designer* prompt denies (7.3); treated as off-limits.
+- MERGED stream-d card (3ee8f3e): 76d8764, main 1743 passed, 3 skipped, 6 deselected, 1 xfailed. Suite took 608 s (usual ~45 s), likely CPU contention with stream-a's background job; recheck when idle.
