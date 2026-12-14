@@ -370,3 +370,6 @@
 - stream-d fix commit 3ee8f3e (1737 passed): all 6 items. Re-review started.
 - Spec written for queue 5 part 1: specs/2026-12-14-stream-d-planner-wiring-gate1.md (delegate after the card merges).
 - Chris: dev-01 -> option 3, look at retrieval first. Spec specs/2026-12-14-stream-a-dev01-retrieval-check.md (offline, free). Delegated to stream-a.
+- Re-review stream-d 51d78d3..3ee8f3e: MERGE (1737). Nits: _field_tag ignores findings without row id; other-template per-row test lacks "others stay pass" asserts.
+- Merge HELD: main working tree not clean (.claude/settings.json modified by Chris, uncommitted; Chris-only file). Will merge 3ee8f3e (not the branch tip) once main is clean.
+- Delegated stream-d: planner wiring + Gate 1 UI (specs/2026-12-14-stream-d-planner-wiring-gate1.md), on top of 3ee8f3e.
