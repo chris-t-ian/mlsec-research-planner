@@ -10,7 +10,7 @@ from __future__ import annotations
 import chainlit as cl
 from card_diagram import THREAT_NO_SKETCH, pipeline_spec, threat_spec
 from card_figure import figure_from_spec
-from card_markdown import card_markdown
+from card_markdown import actions_text, card_markdown
 from card_model import ActionKind, ExperimentCard, build_card, decision_for
 from pydantic import ValidationError
 
@@ -62,7 +62,7 @@ async def ask_gate2(request: Gate2Request) -> Gate2Decision:
             cl.Action(name=a.value, payload={"action": a.value}, label=_LABELS[a])
             for a in card.actions
         ]
-        content = f"Revisions left: {card.revisions_left}"
+        content = actions_text(card)
         answer = await cl.AskActionMessage(content=content, actions=actions, timeout=3600).send()
         chosen = (answer or {}).get("payload", {}).get("action")
         if chosen not in {a.value for a in card.actions}:

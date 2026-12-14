@@ -45,3 +45,20 @@ are in `docs/orchestrator/specs/2026-12-14-stream-d-experiment-card-delegation.m
   `Gate2Request`; the planner graph (`agent/planner/builder.py`) has no UI entry point yet.
   `card_render.ask_gate2(request) -> Gate2Decision` is ready; wiring needs a Chainlit handler that
   runs the planner graph and resumes `Command(resume=decision)` (outside the scope of this task).
+
+## 2026-12-14 Review fixes (after 917d7b2)
+
+- 917d7b2 reason corrected: the first `test_card_render.py` had no Chainlit context (cl.Plotly
+  needs one), which is the failure that mattered; the `os.environ` save/restore added there
+  did nothing (chainlit is already imported at collection by other test modules and
+  `load_dotenv` does not override). The fix is `init_http_context()`; the env restore was removed.
+  The transient failure of `test_openalex_without_key_records_unauthenticated` seen in between
+  was not reproducible in isolation; if it returns, it belongs to the sources stream.
+- `cell()`: pipes are escaped after `escape_md`, counting the preceding backslashes, so an
+  already escaped pipe is not doubled (a leading `|` no longer adds a table column).
+- Revise at `revisions_left == 0`: the action is omitted (cl.Action has no disabled state) and
+  the card shows "Send back to designer: not available, no revisions left".
+- `FIELD_CHECKS`: C1 (estimate missing, fires on every card) is shown on the compute row only.
+  `generator_epochs` and `n_members` carry C2/C3; `n_members` also carries N3.
+- `not_run` has its own rank (above pass, below warning), so `check_status["overclaiming"]`
+  is "not_run", never "pass", when O3 did not run and O1/O2 are clean.

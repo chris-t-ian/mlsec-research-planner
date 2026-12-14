@@ -185,8 +185,25 @@ def test_injection_is_literal_text_and_never_in_diagrams() -> None:
             assert needle not in fig
 
 
-def test_table_cells_escape_pipes() -> None:
-    assert cell("a|b") == "a\\|b"
+def _live_pipes(text: str) -> int:
+    """Pipes not escaped by an odd run of backslashes."""
+    return len([m for m in re.finditer(r"(\\*)\|", text) if len(m.group(1)) % 2 == 0])
+
+
+@pytest.mark.parametrize("text", ["|lead", "mid|dle", "a\\|b", "\\\\|x", "|", "a||b"])
+def test_table_cells_have_no_live_pipe(text) -> None:
+    assert _live_pipes(cell(text)) == 0
+
+
+def test_hostile_hypothesis_with_leading_pipe_keeps_columns() -> None:
+    from card_markdown import params_block
+
+    cfg = MIAGenLRAConfig.model_validate(
+        example_config().model_dump() | {"hypothesis": "| injected | column | here ok"}
+    )
+    card = build_card(mia_request(design=design(config=cfg, estimate=None)))
+    row = next(r for r in params_block(card).splitlines() if r.startswith("| hypothesis"))
+    assert _live_pipes(row[1:-1]) == 5  # six columns
 
 
 def test_markdown_has_banner_and_blocks() -> None:

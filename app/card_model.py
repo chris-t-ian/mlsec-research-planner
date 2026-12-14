@@ -30,7 +30,7 @@ Status = Literal["pass", "warning", "blocker", "not_applicable", "not_run"]
 
 _ROW_ID = re.compile(r"^([A-Z]\d):")
 
-_SEVERITY_ORDER = {"pass": 0, "warning": 1, "blocker": 2}
+_SEVERITY_ORDER = {"pass": 0, "not_run": 1, "warning": 2, "blocker": 3}
 
 # Applicability of check rows per template (docs/critic-checks.md; pinned by a test that
 # parses the doc). Key None = prose-only design. Rows listed here are the rows of the doc.
@@ -80,15 +80,16 @@ PARAM_NOTES: dict[str, dict[str, str]] = {
     },
 }
 
-# Config field -> (check, row ids or None for the whole check). Used for the parameter table.
-FIELD_CHECKS: dict[str, tuple[CheckName, tuple[str, ...] | None]] = {
-    "seeds": (CheckName.SEEDS, ("S1",)),
-    "generator_epochs": (CheckName.BUDGET, None),
-    "n_members": (CheckName.BUDGET, None),
-    "n_synthetic": (CheckName.SAMPLE_SIZE, ("N3",)),
-    "n_target_members": (CheckName.SAMPLE_SIZE, ("N2",)),
-    "n_target_nonmembers": (CheckName.SAMPLE_SIZE, ("N2",)),
-    "baselines": (CheckName.BASELINE, None),
+# Config field -> rows that tag it in the parameter table. C1 (estimate missing) fires on every
+# card and says nothing about a single parameter, so it is shown on the compute row only.
+FIELD_CHECKS: dict[str, tuple[tuple[CheckName, tuple[str, ...]], ...]] = {
+    "seeds": ((CheckName.SEEDS, ("S1",)),),
+    "generator_epochs": ((CheckName.BUDGET, ("C2", "C3")),),
+    "n_members": ((CheckName.BUDGET, ("C2", "C3")), (CheckName.SAMPLE_SIZE, ("N3",))),
+    "n_synthetic": ((CheckName.SAMPLE_SIZE, ("N3",)),),
+    "n_target_members": ((CheckName.SAMPLE_SIZE, ("N2",)),),
+    "n_target_nonmembers": ((CheckName.SAMPLE_SIZE, ("N2",)),),
+    "baselines": ((CheckName.BASELINE, ("B1", "B2")),),
 }
 
 STATUS_WORD: dict[str, str] = {
@@ -101,6 +102,7 @@ STATUS_WORD: dict[str, str] = {
 
 BANNER_PLAN_ONLY = "Plan only. Template is not runnable, nothing was executed."
 BANNER_NOT_EXECUTED = "Not executed. No results."
+REVISE_UNAVAILABLE = "Send back to designer: not available, no revisions left"
 BANNER_PROSE = "Prose design only."
 
 
@@ -141,6 +143,7 @@ class ComputeRow(_Frozen):
     runnable_locally: bool | None
     basis: str | None
     warnings: tuple[str, ...]
+    check: str = ""  # tag of C1 (estimate missing), e.g. "warn · C1"
 
 
 class QuoteView(_Frozen):
@@ -191,6 +194,7 @@ class ExperimentCard(_Frozen):
     threats_to_validity: tuple[str, ...]
     evidence: tuple[EvidenceView, ...]
     revisions_left: int
+    revise_note: str | None  # shown when the revise action is not offered
     actions: tuple[ActionKind, ...]
     # Row-level statuses used by the diagram tags: row id -> status. Findings without a row id
     # of a check are folded into ``check_status``.
@@ -410,28 +414,26 @@ def _tag(status: Status, ids: str) -> str:
     return f"{STATUS_WORD[status]} · {ids}"
 
 
+def _field_tag(mapped: tuple[tuple[CheckName, tuple[str, ...]], ...], ctx: dict[str, Any]) -> str:
+    """Tag text of one parameter: worst mapped row, or "pass · <checks>"."""
+    mapped = tuple(m for m in mapped if ctx["check_status"].get(m[0].value) != "not_applicable")
+    if not mapped:
+        return ""
+    row_ids = [r for _, ids in mapped for r in ids]
+    worst = _worst([ctx["row_status"].get(r, "pass") for r in row_ids])
+    if worst == "pass":
+        names = list(dict.fromkeys(c.value for c, _ in mapped))
+        return _tag("pass", ", ".join(names))
+    return _tag(worst, ",".join(r for r in row_ids if ctx["row_status"].get(r) == worst))
+
+
 def param_rows(config: ExperimentConfigBase, findings_card: dict[str, Any]) -> tuple[ParamRow, ...]:
     """One row per config field, iterating ``model_fields`` (no hand-written row list)."""
     cls = type(config)
     notes = PARAM_NOTES.get(getattr(config, "template", ""), {})
     rows: list[ParamRow] = []
     for name, info in cls.model_fields.items():
-        check_text = ""
-        mapped = FIELD_CHECKS.get(name)
-        if mapped is not None:
-            check, ids = mapped
-            cs = findings_card["check_status"].get(check.value, "not_applicable")
-            if cs == "not_applicable":
-                check_text = ""
-            else:
-                row_ids = ids if ids is not None else findings_card["table"].get(check, ())
-                statuses = [findings_card["row_status"].get(r, "pass") for r in row_ids]
-                worst = _worst(statuses)
-                if worst == "pass":
-                    check_text = _tag("pass", check.value)
-                else:
-                    shown = [r for r in row_ids if findings_card["row_status"].get(r) == worst]
-                    check_text = _tag(worst, ",".join(shown))
+        check_text = _field_tag(FIELD_CHECKS.get(name, ()), findings_card)
         rows.append(
             ParamRow(
                 name=name,
@@ -524,6 +526,9 @@ def build_card(request: Gate2Request) -> ExperimentCard:
                 "table": _rows_for(template),
             },
         )
+        c1 = _field_tag(
+            ((CheckName.BUDGET, ("C1",)),), {"check_status": check_status, "row_status": row_status}
+        )
         est = design.estimate
         if est is None or not type(config).RUNNABLE:
             compute = ComputeRow(
@@ -532,6 +537,7 @@ def build_card(request: Gate2Request) -> ExperimentCard:
                 runnable_locally=None,
                 basis=est.basis if est is not None else None,
                 warnings=tuple(est.warnings) if est is not None else (),
+                check=c1,
             )
         else:
             compute = ComputeRow(
@@ -540,6 +546,7 @@ def build_card(request: Gate2Request) -> ExperimentCard:
                 runnable_locally=est.runnable_locally,
                 basis=est.basis,
                 warnings=tuple(est.warnings),
+                check=c1,
             )
 
     actions = [ActionKind.APPROVE]
@@ -572,6 +579,7 @@ def build_card(request: Gate2Request) -> ExperimentCard:
         threats_to_validity=tuple(design.design.threats_to_validity),
         evidence=_evidence(request.assessment),
         revisions_left=request.revisions_left,
+        revise_note=REVISE_UNAVAILABLE if request.revisions_left == 0 else None,
         actions=tuple(actions),
         row_status=row_status,
         check_status=check_status,

@@ -7,6 +7,8 @@ Typed values (numbers, Literal options, check ids) are shown as they are.
 
 from __future__ import annotations
 
+import re
+
 from card_model import STATUS_WORD, ExperimentCard, FindingView
 
 from mlsec_planner.agent.planner.report_markdown import escape_md
@@ -14,8 +16,15 @@ from mlsec_planner.agent.planner.report_markdown import escape_md
 _DESIGN_FIELDS = ("rationale", "expected_outcome", "falsified_if", "threats_to_validity")
 
 
+_PIPE = re.compile(r"(\\*)\|")
+
+
 def cell(text: str) -> str:
-    return escape_md(text).replace("|", "\\|")
+    """Table cell: escape_md first, then escape every pipe that is not already escaped
+    (a pipe preceded by an odd number of backslashes is escaped; an even number is not)."""
+    return _PIPE.sub(
+        lambda m: m.group(0) if len(m.group(1)) % 2 else m.group(1) + "\\|", escape_md(text)
+    )
 
 
 def _finding_line(f: FindingView) -> str:
@@ -78,13 +87,13 @@ def params_block(card: ExperimentCard) -> str:
             value = "not estimated"
             if comp.basis:
                 value += f" ({comp.basis})"
-            lines.append(f"| compute | {cell(value)} |  |  |  |  |")
+            lines.append(f"| compute | {cell(value)} |  |  |  | {cell(comp.check)} |")
         else:
             value = f"{comp.cpu_hours} CPU hours, runnable locally: {comp.runnable_locally}"
             value += f" ({comp.basis})"
             if comp.warnings:
                 value += "; warnings: " + "; ".join(comp.warnings)
-            lines.append(f"| compute | {cell(value)} |  |  |  |  |")
+            lines.append(f"| compute | {cell(value)} |  |  |  | {cell(comp.check)} |")
     return "\n".join(lines)
 
 
@@ -141,6 +150,11 @@ def evidence_block(card: ExperimentCard) -> str:
             else:
                 lines.append(f'- ~~"{text}"~~ not found in source ({escape_md(q.passage_id)})')
     return "\n".join(lines)
+
+
+def actions_text(card: ExperimentCard) -> str:
+    text = f"Revisions left: {card.revisions_left}"
+    return f"{text}\n\n{card.revise_note}" if card.revise_note else text
 
 
 def card_markdown(card: ExperimentCard) -> str:
