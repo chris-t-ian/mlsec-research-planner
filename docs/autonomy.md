@@ -4,7 +4,8 @@ Repo location: `docs/autonomy.md` (Chris-owned; Claude Code may read it, never e
 
 Status of the sections:
 - Sections 1, 2, 6: decided by Chris on Dec 12.
-- Sections 3, 4, 5: PROPOSED by the chat, not yet confirmed. Until Chris marks a section ACTIVE in this file, the old rule applies to it: stop, write a proposal to `docs/proposals/`, ask.
+- Sections 3, 4: decided by Chris on Dec 14.
+- Sections 5: PROPOSED by the chat, not yet confirmed. Until Chris marks a section ACTIVE in this file, the old rule applies to it: stop, write a proposal to `docs/proposals/`, ask.
 - Marked A1 to A4: assumptions of the chat that Chris has not confirmed.
 
 Precedence: this file wins over older handoff rows, the agent files and the Dec 9 kickoff prompt. CLAUDE.md only summarises it.
@@ -31,7 +32,7 @@ Rule for everything not listed: if it changes what counts as a correct result, i
 
 First case, waiting for Chris's yes: v1.0.6, `MIAGenLRAConfig.RUNNABLE = False` plus docstring (section 6).
 
-## 3. Tuning parameters
+## 3. Tuning parameters (active)
 
 Scope and bounds (keys in `config/settings.yaml`; the handoff's `max_chunks_per_paper` is `judge_max_passages_per_paper`):
 
@@ -55,7 +56,7 @@ Not in scope: `judge_paper_ranking` (rerank was rejected on Dec 11 as too slow),
 - T7. Freeze: no tuning after the Day 11 freeze commit (Dec 18). Afterwards Chris only.
 - T8. After 2 accepted changes to the same key, stop and report before a third.
 
-## 4. Prompt iteration
+## 4. Prompt iteration (active)
 
 Scope: `judge.md`, `judge_user.md`, `judge_retry.md`, `worker.md`, `worker_user.md`, `critic_overclaim.md`, `critic_overclaim_user.md`. Not in scope: `planner*.md`, `designer*.md` (A4).
 
