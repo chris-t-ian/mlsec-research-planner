@@ -8,6 +8,7 @@ import re
 import contract_factories as f
 import pytest
 
+from mlsec_planner.agent.planner.autolink_check import autolinks
 from mlsec_planner.agent.planner.quote_check import quote_failure_reason
 from mlsec_planner.agent.planner.report_markdown import (
     escape_llm_text,
@@ -73,6 +74,12 @@ def test_report_markdown_has_no_live_external_link_or_image() -> None:
     html = md.render(render_report_markdown(evil_report()))
     assert "<img" not in html and "<a " not in html and "href=" not in html
     assert not re.search(r"<[^>]*evil\.example", html)
+    # Chainlit's frontend links bare URLs after removing escapes: nothing left to link
+    md_text = render_report_markdown(evil_report())
+    prose = "\n".join(
+        line for line in md_text.splitlines() if "```" not in line and "Config" not in line
+    )
+    assert autolinks(prose) == []
 
 
 def test_filter_never_changes_stored_values_or_quote_verification() -> None:

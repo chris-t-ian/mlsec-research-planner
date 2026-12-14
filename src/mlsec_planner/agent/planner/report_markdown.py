@@ -24,6 +24,12 @@ from mlsec_planner.security.output_filter import filter_markdown
 _SPECIAL = re.compile(r"([\\`\[\]<>*_~&])")
 _AUTOLINK_SCHEME = re.compile(r"://")
 _AUTOLINK_WWW = re.compile(r"(?i)(www)\.")
+_WORD_JOINER = "\u2060"
+# Chainlit's frontend (remark-gfm) re-links text AFTER removing backslash escapes, so the
+# escapes above do not stop it (see autolink_check). Its regexes need the previous character
+# to be start, whitespace or punctuation and the local part right before "@": a word joiner
+# in front of every scheme / www and before every "@" defeats both without changing the text.
+_AUTOLINK_START = re.compile(r"(?i)(https?\\://|www\\\.)")
 _LEADING_BLOCK = re.compile(r"^(?:([#>|=+*-])|(\d{1,9})([.)]))")
 
 
@@ -37,7 +43,8 @@ def escape_md(text: str) -> str:
     flat = _SPECIAL.sub(r"\\\1", flat)
     flat = _AUTOLINK_SCHEME.sub(r"\\://", flat)
     flat = _AUTOLINK_WWW.sub(r"\1\\.", flat)
-    flat = flat.replace("@", "\\@")
+    flat = flat.replace("@", _WORD_JOINER + "\\@")
+    flat = _AUTOLINK_START.sub(lambda m: _WORD_JOINER + m.group(1), flat)
     return _LEADING_BLOCK.sub(
         lambda m: f"\\{m.group(1)}" if m.group(1) else f"{m.group(2)}\\{m.group(3)}", flat
     )
