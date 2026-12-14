@@ -414,3 +414,4 @@
 - Review removal plan: FIX FIRST (name the 6 test_injection_e2e dispositions, security e2e deletes gated on Q1; totals 117/~80; logger-name re-point in test_generation). Correction: rate limit IS applied in app/main.py on_message before handle_idea; Q1 gap = input validation, injection detection, canary, output filter. Sent back.
 - Review replay cache: FIX FIRST (_astream not overridden -> astream/streaming-callback ainvoke reach network in replay, unrecorded in record; weak no-headers test). Spotlight neutralisation, key coverage, guard, concurrency, off mode verified. Sent back.
 - Re-review removal plan 9debf50: FIX FIRST (visible-injections e2e must be HELD until a planner poisoned-chunk spotlight test exists; LocalKBSource note; wording; decision log). Sent back.
+- Final re-review removal plan 8262957: MERGE (118 deleted incl. 8 held, 79 re-pointed; note: ingest-flag part of the visible-injections test survives, so ~80/~1766). MERGED c5391ea.
