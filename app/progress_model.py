@@ -1,0 +1,261 @@
+"""Pure mapping of core progress events to what the UI shows (no chainlit, no plotly).
+
+Every planner ``step_id`` has a display name and an optional parent group. What is shown
+per step is a WHITELIST of typed values (counts, flags, money, enums, a verdict head); any
+other key or any value of the wrong type is dropped. Free text from the LLM or from
+retrieved sources (idea, sub-questions, plans, passages, error messages) is never shown;
+the only exception is a worker search query, which goes through redact, truncate and
+``escape_md``. Unknown step ids are shown with the raw id as name and no payload.
+"""
+
+from __future__ import annotations
+
+import math
+import re
+from collections.abc import Mapping
+from dataclasses import dataclass
+from typing import Any
+
+from mlsec_planner.agent.planner.report_markdown import escape_md
+
+MAX_TEXT = 200  # characters of a worker query shown (before escaping)
+GROUP_LITERATURE = "literature"
+GROUP_NAMES = {GROUP_LITERATURE: "Literature search"}
+
+_ENUM = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
+_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:/-]{0,59}$")
+_ID = re.compile(r"^[A-Za-z0-9_-]{1,20}$")
+_VERDICT = re.compile(
+    r"^(Already done|Partially done|No prior work found among \d{1,6} papers? judged)\b"
+)
+_SECRET = re.compile(
+    r"(?i)\b(?:api[_-]?key|token|secret|authorization|password|bearer)\b\s*[=:]?\s*\S+"
+)
+_KEY_LIKE = re.compile(r"\b(?:sk|pk|or)-[A-Za-z0-9_-]{8,}")
+_URL = re.compile(r"(?i)\b(?:https?|ftp)://\S+")
+_TRACEBACK = re.compile(r"Traceback \(most recent call last\)|\bFile \"[^\"]+\", line \d+")
+
+# kind per whitelisted key: int, usd, bool, enum, name, verdict
+_Spec = Mapping[str, str]
+
+
+@dataclass(frozen=True)
+class StepFields:
+    input: _Spec = None  # type: ignore[assignment]
+    output: _Spec = None  # type: ignore[assignment]
+    meta: _Spec = None  # type: ignore[assignment]
+
+    def __post_init__(self) -> None:
+        for f in ("input", "output", "meta"):
+            if getattr(self, f) is None:
+                object.__setattr__(self, f, {})
+
+
+@dataclass(frozen=True)
+class StepInfo:
+    key: str  # canonical step kind ("literature_worker"), "" for an unknown id
+    name: str
+    parent: str | None  # group key or None
+    fields: StepFields
+
+
+_COUNTS = {"papers": "int", "passages": "int"}
+
+_KNOWN: dict[str, tuple[str, str | None, StepFields]] = {
+    "planner": (
+        "Planner",
+        None,
+        StepFields(
+            input={"pivot": "int"}, meta={"llm_calls": "int", "llm": "bool", "status": "enum"}
+        ),
+    ),
+    "gate1": ("Gate 1", None, StepFields(input={"pivots_left": "int"}, output={"action": "enum"})),
+    "literature_worker": (
+        "Literature worker",
+        GROUP_LITERATURE,
+        StepFields(output=_COUNTS, meta={"tool_calls": "int", "llm_calls": "int", "errors": "int"}),
+    ),
+    "merge": (
+        "Merge results",
+        GROUP_LITERATURE,
+        StepFields(output=_COUNTS, meta={"rounds": "int"}),
+    ),
+    "literature_round": (
+        "Literature round",
+        GROUP_LITERATURE,
+        StepFields(
+            output={"another_round": "bool", "reason": "enum"},
+            meta={"rounds": "int", "new_papers_last_round": "int", "max_rounds": "int"},
+        ),
+    ),
+    "build_judge_context": (
+        "Judge context",
+        None,
+        StepFields(
+            output=_COUNTS,
+            meta={
+                "retrieved_papers": "int",
+                "passages_reranked": "int",
+                "passage_scorer": "name",
+                "passage_scorer_failed": "bool",
+                "paper_ranking": "enum",
+            },
+        ),
+    ),
+    "judge": (
+        "Novelty judge",
+        None,
+        StepFields(
+            input=_COUNTS,
+            output={"": "verdict"},  # the output is the label string itself
+            meta={"retries": "int", "failed_quotes": "int", "status": "enum"},
+        ),
+    ),
+    "designer": (
+        "Experiment designer",
+        None,
+        StepFields(
+            input={"template": "name"},
+            output={"template": "name", "has_config": "bool"},
+            meta={"revision": "int", "estimate": "bool", "status": "enum"},
+        ),
+    ),
+    "critic": (
+        "Critic",
+        None,
+        StepFields(
+            output={"n_findings": "int", "blocked": "bool"},
+            meta={"revision": "int", "redesign": "bool"},
+        ),
+    ),
+    "gate2": (
+        "Gate 2",
+        None,
+        StepFields(input={"revisions_left": "int"}, output={"action": "enum"}),
+    ),
+    "writer": (
+        "Writer",
+        None,
+        StepFields(
+            output={"status": "enum", "cost_usd": "usd", "n_llm_calls": "int"},
+            meta={"status": "enum"},
+        ),
+    ),
+    "budget_guard": (
+        "Budget check",
+        None,
+        StepFields(
+            input={"phase": "enum"},
+            output={"fits": "bool"},
+            meta={"estimate_usd": "usd", "remaining_usd": "usd"},
+        ),
+    ),
+}
+
+# Every step id the planner graph emits (decision log: step inventory).
+KNOWN_STEP_KINDS = frozenset(_KNOWN)
+
+
+def step_info(step_id: str) -> StepInfo:
+    """Display info for ``step_id`` (``kind`` or ``kind:suffix``). Unknown ids: raw id as
+    name (escaped, truncated), no payload."""
+    kind, _, suffix = str(step_id).partition(":")
+    known = _KNOWN.get(kind)
+    if known is None:
+        return StepInfo("", escape_md(_clip(str(step_id), 60)), None, StepFields())
+    name, parent, fields = known
+    if suffix and _ID.match(suffix):
+        name = f"{name} {suffix}" if kind == "literature_worker" else f"{name} ({suffix})"
+    return StepInfo(kind, name, parent, fields)
+
+
+def _clip(text: str, limit: int = MAX_TEXT) -> str:
+    return text if len(text) <= limit else text[: limit - 1] + "…"
+
+
+def sanitize_text(text: str, limit: int = MAX_TEXT) -> str:
+    """Untrusted free text made safe for a Markdown step: secrets, URLs and tracebacks
+    removed, truncated, escaped."""
+    if _TRACEBACK.search(text):
+        return "[hidden]"
+    text = _URL.sub("[url]", text)
+    text = _SECRET.sub("[redacted]", text)
+    text = _KEY_LIKE.sub("[redacted]", text)
+    return escape_md(_clip(" ".join(text.split()), limit))
+
+
+def _value(kind: str, v: Any) -> str | None:
+    if kind == "int":
+        return str(v) if isinstance(v, int) and not isinstance(v, bool) else None
+    if kind == "usd":
+        ok = isinstance(v, int | float) and not isinstance(v, bool) and math.isfinite(v)
+        return f"${v:.4f}" if ok else None
+    if kind == "bool":
+        return ("yes" if v else "no") if isinstance(v, bool) else None
+    if kind == "enum":
+        s = str(getattr(v, "value", v)) if v is not None else ""
+        return s if _ENUM.match(s) else None
+    if kind == "name":
+        return v if isinstance(v, str) and _NAME.match(v) else None
+    if kind == "verdict":
+        m = _VERDICT.match(v) if isinstance(v, str) else None
+        return m.group(1) if m else None
+    return None
+
+
+def _lines(spec: _Spec, data: Any) -> list[str]:
+    out: list[str] = []
+    if not spec:
+        return out
+    if "" in spec:  # scalar payload
+        shown = _value(spec[""], data)
+        return [f"- result: {shown}"] if shown is not None else []
+    if not isinstance(data, Mapping):
+        return out
+    for key, kind in spec.items():
+        if key in data:
+            shown = _value(kind, data[key])
+            if shown is not None:
+                out.append(f"- {key.replace('_', ' ')}: {shown}")
+    return out
+
+
+def start_lines(step_id: str, input: Any) -> list[str]:
+    return _lines(step_info(step_id).fields.input, input)
+
+
+def finish_lines(step_id: str, output: Any, metadata: Mapping[str, Any] | None) -> list[str]:
+    fields = step_info(step_id).fields
+    lines = _lines(fields.output, output)
+    seen = {ln.split(":")[0] for ln in lines}
+    for ln in _lines(fields.meta, metadata or {}):
+        if ln.split(":")[0] not in seen:
+            lines.append(ln)
+    return lines
+
+
+@dataclass(frozen=True)
+class ToolView:
+    name: str
+    lines: list[str]
+    failed: bool
+
+
+def tool_view(name: str, args: Any, result: Any) -> ToolView:
+    """A worker tool call: source, escaped/truncated query, result counts, error kind."""
+    shown = name if isinstance(name, str) and _NAME.match(name) else "tool"
+    shown = shown.removeprefix("search_")
+    lines: list[str] = []
+    query = args.get("query") if isinstance(args, Mapping) else None
+    if isinstance(query, str) and query:
+        lines.append(f"- query: {sanitize_text(query)}")
+    failed = False
+    if isinstance(result, Mapping):
+        lines += _lines({"papers": "int", "passages": "int"}, result)
+        err = result.get("error")
+        if err:
+            failed = True
+            kind = err.get("kind") if isinstance(err, Mapping) else getattr(err, "kind", None)
+            label = _value("enum", kind)
+            lines.append(f"- error: {label or 'unknown'} (the source could not be searched)")
+    return ToolView(f"Search {shown}", lines, failed)

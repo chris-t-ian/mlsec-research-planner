@@ -233,6 +233,7 @@ def test_failed_quote_is_struck_through() -> None:
         "gate1_model.py",
         "run_end.py",
         "planner_run.py",
+        "progress_model.py",
     ],
 )
 def test_pure_modules_import_no_chainlit_or_plotly(module) -> None:
@@ -250,6 +251,7 @@ def test_pure_modules_import_no_chainlit_or_plotly(module) -> None:
         "card_render",
         "gate1_render",
         "planner_chat",
+        "progress_render",
     }
 
 

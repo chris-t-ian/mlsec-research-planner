@@ -94,3 +94,33 @@ are in `docs/orchestrator/specs/2026-12-14-stream-d-experiment-card-delegation.m
 - Test environment: a full `just test` stalled twice while other streams ran pytest on the
   same machine (test_agent.py alone passes in 14 s); one transient failure in
   tests/sources/test_openalex.py is the one already noted above (sources stream).
+
+## 2026-12-14 Planner progress events as steps
+
+Step inventory (read from agent/planner/nodes.py and builder.py; `output` / `metadata` keys):
+- `planner` (start+finish): in {pivot, idea}; out plan dump or None; meta {llm}, {llm_calls} or {status}.
+- `gate1` (start, then finish after resume): in Gate1Request dump; out Gate1Decision dump.
+- `literature_worker:<sub_question id>` (start+finish): in {sub_question}; out {papers, passages}; meta {tool_calls, llm_calls, errors}.
+- tool_result `search_<source>` (inside a worker): args SearchRequest dump (query = LLM text), result {papers, passages, error: ToolError}.
+- `merge` (finish only): out {papers, passages}; meta {rounds}.
+- `literature_round` (builder.py, start+finish back to back): out {another_round, reason}; meta {rounds, new_papers_last_round, max_rounds}.
+- `build_judge_context` (finish only): out {papers, passages}; meta {retrieved_papers, passages_reranked, passage_scorer, passage_scorer_failed, paper_ranking}.
+- `judge` (start, finish twice-possible paths): in {papers, passages}; out assessment.label (string) or None; meta {retries, failed_quotes, failed_quote_reasons, dimension_conflict} or {status}.
+- `designer`: in {template}; out {template, has_config} or None; meta {revision, estimate} or {status}.
+- `critic`: in None; out {n_findings, blocked}; meta {revision, redesign}.
+- `gate2` (start, finish after resume): in Gate2Request dump + warnings; out Gate2Decision dump.
+- `writer`: in None; out ResearchReport dump; meta {status}.
+- `budget_guard:<literature|judge|design>`: in {phase}; out {fits}; meta {estimate_usd, remaining_usd}.
+No cost field is emitted except the writer's report (cost_usd, n_llm_calls), shown there.
+
+Decisions:
+- Whitelist per step (app/progress_model.py), typed values only: int, usd, bool, enum (regex `[a-z][a-z0-9_]*`), name (identifier-like), verdict head (regex on the label: "Already done", "Partially done", "No prior work found among N papers judged"; sources and the UNVERIFIED tail are not shown). Wrong type or unknown key is dropped. Free text of planner, gates, judge (dimension_conflict, failed_quote_reasons) is never shown.
+- The only free text shown is the worker search query: URLs, key/token/secret patterns and tracebacks removed, truncated to 200 chars, then `escape_md`. Tool errors: ToolError.kind (enum) plus a fixed friendly line; the message is never shown.
+- Unknown step ids: the raw id, escaped and clipped to 60 chars, as name, no payload.
+- Nesting: workers, merge and the round decision sit under a lazily opened "Literature search" step that stays open across rounds and closes when `literature_round` reports no further round. A tool call sits under the worker running in the same thread (thread-local set at the worker's step_started), because tool_result carries no step id and workers run in parallel threads. So nesting is by id and thread, not by LIFO order as in the legacy ChainlitSink.
+- Finish without start (merge, build_judge_context) is shown as one closed step.
+- Gates: the graph interrupt ends `invoke`; on resume the gate node re-runs and emits `step_started` again, so a gate shows twice (the first closed with "Waiting for your decision." by `suspend()`, called in the wrapped ask_gate1/ask_gate2 before the gate UI). Steps still open at run end (exception, stop) are closed with "Stopped before it finished." in the `finally` of `handle_idea`.
+- Threads: bookkeeping under a short lock (never held while waiting for the UI), a second lock keeps parent-before-child order across worker threads; the loop-side `suspend`/`close_all` take only the short lock so a lingering worker cannot deadlock them. One sink per run, created in `handle_idea`; `wiring_factory` now takes the sink. `planner_run.LogSink` stays in the module (unused by the app now).
+- UI updates use `cl.run_sync` like the legacy sink; a failing update is logged and never breaks the run.
+- Tests: global-state safe (private event loops instead of asyncio.run, `monkeypatch.syspath_prepend` for tests/planner fakes, fake `cl.Step` via monkeypatch).
+- Test finding: a test module that imports chainlit at module level loads `.env` into `os.environ` at collection time (chainlit does this on import). tests/sources builds BASE_SETTINGS at collection, so it then saw OPENALEX_API_KEY and `test_openalex_without_key_records_unauthenticated` failed in the full run only. tests/app/test_progress_render.py therefore imports progress_render lazily (`pr()`); other app tests already import chainlit inside test bodies. Rule for later app tests: no module-level `import chainlit` or import of a chainlit-importing app module in a test file.
