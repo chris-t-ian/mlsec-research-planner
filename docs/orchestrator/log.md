@@ -408,3 +408,4 @@
 - MERGED dev-01 retrieval check: 5fa8b76, main 1879 passed, 3 skipped, 6 deselected, 1 xfailed.
 - Chris 2026-12-14: demo mode (a) LLM record/replay cache; legacy Q&A path removal approved. Item 1 (designer prompts) not answered yet.
 - Specs: 2026-12-14-stream-a-llm-replay-cache.md, 2026-12-14-stream-d-legacy-removal-map.md. Delegated to stream-a and stream-d.
+- stream-a returned e9ba318 (LLM replay cache, 1907 passed). Setting llm.replay_mode off|record|replay. Spotlight boundary neutralised in the key (security focus for reviewer). New module llm_replay.py outside allowed list (logged). Recording must capture source cache too; replay with sources.demo_mode true. Reviewer started.
