@@ -96,3 +96,37 @@ def test_worker_normal_finish_has_no_failure_key() -> None:
     _, sink = run_worker(steps)
     (event,) = [e for e in sink.events if e.kind == "step_finished"]
     assert FAILURE_KEY not in event.data["metadata"]
+
+
+def run_judge(steps: list[Any]) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    import test_judge_node as judge_tests
+
+    update, _, metas = judge_tests.run_with_events(judge_tests.judge_state(), steps)
+    return update, [m for m in metas if m is not None]
+
+
+def test_judge_first_call_replay_miss() -> None:
+    update, metas = run_judge([ReplayMissError()])
+    assert update["status"] == RunStatus.FAILED
+    assert "assessment" not in update
+    (meta,) = metas
+    assert meta[FAILURE_KEY] == FAILURE_REPLAY_MISS
+    assert meta["status"] == str(RunStatus.FAILED)
+
+
+def test_judge_retry_replay_miss_keeps_first_answer() -> None:
+    import test_judge_node as judge_tests
+
+    first = pf.structured_reply(judge_tests.judgement(judge_tests.BAD))
+    update, metas = run_judge([first, ReplayMissError()])
+    assert update["status"] == RunStatus.FAILED
+    assert update["assessment"].judge_retries == 0
+    (meta,) = metas
+    assert meta[FAILURE_KEY] == FAILURE_REPLAY_MISS
+
+
+def test_judge_llm_error_is_marked_llm_error() -> None:
+    update, metas = run_judge([pf.unparseable_reply()] * 3)
+    assert update["status"] == RunStatus.FAILED
+    (meta,) = metas
+    assert meta[FAILURE_KEY] == FAILURE_LLM_ERROR
