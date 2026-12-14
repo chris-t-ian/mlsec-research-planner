@@ -1,4 +1,4 @@
-"""Chainlit layer of the "Research planner" profile: idea in, Gate 1, Gate 2 card, report.
+"""Chainlit layer of the research planner: idea in, Gate 1, Gate 2 card, report.
 
 Thin: the loop is planner_run.drive_graph, the views are gate1_model / card_model / run_end.
 Progress is shown as steps by progress_render.ProgressSink (one sink per run).
@@ -27,7 +27,6 @@ from mlsec_planner.retrieval.strategies import RetrievalDeps
 
 logger = logging.getLogger("app.planner")
 
-PLANNER_PROFILE = "Research planner"
 WELCOME = (
     "Describe an ML security research idea. I map prior work, give a quote-backed verdict "
     "(already done, partially done, or among N papers judged) and design an experiment plan. "
