@@ -427,3 +427,4 @@
 - Review demo UI 876c5b4: MERGE (miss handler dead code until core signal; gaps: no off/record handle_idea header test, unclosed event loops). MERGED dc38cd1; main: ===== 1890 passed, 3 skipped, 6 deselected, 1 xfailed, 1 warning in 42.70s =====
 - Review replay-miss signal 10a6bec: MERGE (NodeUpdate safe with strict msgpack checkpointer; nits: no judge-path test; spec wording: worker miss does not set FAILED). MERGED e83133e; main: ===== 1897 passed, 3 skipped, 6 deselected, 1 xfailed, 1 warning in 42.71s =====
 - Spec stream-d replay-miss run end (reads core signal; worker-miss line); stream-a: judge-path replay-miss tests. Delegated.
+- Chris: Q1 yes. Specs 2026-12-14-stream-a-q1-core-security.md and stream-d-q1-app-security.md (input validation, output filter, poisoned-chunk test, HELD-test mapping; no canary; injection detection on the idea not included, flagged to Chris). stream-d replay-miss run end 3b8bef9 in review.
