@@ -466,3 +466,4 @@
 
 ## 2026-12-14 critic prompt iteration (stream-a, autonomy section 4 ACTIVE)
 - Chris: gpt-5.4-nano dropped from the comparison (settings untouched; model IDs are Chris-owned). Section 4 ACTIVE. Spec: docs/orchestrator/specs/2026-12-14-stream-a-critic-overclaim-v1.1.md. Worktree A fast-forwarded to main; delegated to stream-a. Replays stay paid runs (section 5 inactive): need Chris's go.
+- Chris go: up to 3 critic-prompt replay runs today (gemini-3.1 + gemini-3.5, 3 repeats), cap $0.50 per run, $0.30 total billed (usage delta). Day start for this budget: usage 17.1882.
