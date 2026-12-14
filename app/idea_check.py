@@ -28,8 +28,9 @@ def reword(reason: str) -> str:
     return re.sub(r"\byour question\b", "your idea", out)
 
 
-def check_idea(idea: str, settings: Settings) -> IdeaCheck:
+def check_idea(idea: str, settings: Settings, noun: str = "idea") -> IdeaCheck:
+    """``noun`` is the word used in the friendly message ("idea", "feedback")."""
     try:
         return IdeaCheck(True, prepare_idea(idea, settings), None)
     except IdeaRejected as exc:
-        return IdeaCheck(False, "", reword(exc.reason))
+        return IdeaCheck(False, "", reword(exc.reason).replace("idea", noun))

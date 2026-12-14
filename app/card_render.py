@@ -87,7 +87,7 @@ async def ask_gate2(
                 return Gate2Decision(action="stop")
             feedback = reply.get("output")
             if isinstance(feedback, str) and feedback.strip():
-                checked = check_idea(feedback, get_settings())
+                checked = check_idea(feedback, get_settings(), "feedback")
                 if not checked.ok:
                     await cl.Message(content=f"{checked.message} Please choose again.").send()
                     continue

@@ -60,6 +60,7 @@ def assert_no_live_link(md: str) -> None:
                 walk(t.children)
 
     walk(_MD.parse(md))
+    assert autolinks(md) == [], autolinks(md)  # what the Chainlit frontend would link
     # GFM autolink literals (needs linkify, not installed): scheme://, www., e-mail
     assert not re.search(r"(?<!\\)://|(?<!\\)\bwww\.|(?<!\\)@", md), "autolink literal"
 
@@ -107,7 +108,7 @@ def test_gate1_view_has_no_live_link() -> None:
     )
     md = gate1_markdown(build_gate1_view(gate1_request(plan=plan, assessment=a, error=EVIL)))
     assert "evil.example" in md  # shown as literal text
-    assert_no_live_link(md)
+    assert_safe(md)
 
 
 def test_card_has_no_live_link() -> None:
@@ -128,7 +129,7 @@ def test_card_has_no_live_link() -> None:
     )
     md = card_markdown(build_card(req))
     assert "evil.example" in md
-    assert_no_live_link(md)
+    assert_safe(md)
 
 
 def test_run_end_report_has_no_live_link() -> None:
