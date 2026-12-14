@@ -219,19 +219,27 @@ async def test_gate_timeouts_stop(monkeypatch: pytest.MonkeyPatch, chainlit_cont
     assert _Msg.sent.count(TIMEOUT_NOTICE) == 2
 
 
-def test_get_settings_logging_does_not_leak_first() -> None:
-    """Guard: get_settings() may raise the root level inside a test; the conftest fixture
-    restores it afterwards (see test_logging_restored_after_previous_test)."""
+def test_logging_guard_restores_root_level_and_handlers() -> None:
+    """Self-contained: drive the guard by hand around a real configure_logging call."""
     import logging
 
-    _LEVEL_BEFORE.append(logging.getLogger().level)
-    get_settings()
+    from logging_state import logging_guard
 
+    from mlsec_planner.config import configure_logging
 
-def test_logging_restored_after_previous_test() -> None:
-    import logging
-
-    assert _LEVEL_BEFORE and logging.getLogger().level == _LEVEL_BEFORE[0]
-
-
-_LEVEL_BEFORE: list[int] = []
+    root = logging.getLogger()
+    outer_level, outer_handlers = root.level, list(root.handlers)
+    guard = logging_guard()
+    next(guard)
+    try:
+        root.setLevel(logging.CRITICAL)  # a known starting point inside the guard
+        configure_logging("DEBUG")
+        assert root.level == logging.DEBUG  # the leak is real
+        extra = logging.NullHandler()
+        root.addHandler(extra)
+    finally:
+        # restore to what the guard snapshotted (CRITICAL was set after the snapshot)
+        for _ in guard:
+            pass
+    assert root.level == outer_level
+    assert root.handlers == outer_handlers
