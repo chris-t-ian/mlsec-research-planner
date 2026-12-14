@@ -360,3 +360,4 @@
 ## 2026-12-14 Chris: judge_retry.md final, replay go; $0.118 was Chris's own use; sections 3 and 4 confirmed in chat
 - Sections 3/4: confirmed by Chris in chat, but docs/autonomy.md still says "PROPOSED, inactive" (Chris-only file); section 4 also needs the prompts deny change (autonomy 7.3). Treated as active once the file is updated; asked Chris.
 - Paid judge replay v1.3 x gemini-3.5-flash-lite: dev-03, dev-04 (v4-flash r1) first, then 7 dev-01 contexts; --repeats 3 (27 calls), --max-total 0.35 (Dec 11 approval). Usage before 16.8780. Out: scratchpad judge_replay_v13.md.
+- stream-a fix commit 4388d7e (1606 passed): all 6 items. Over 42 comparable pivots (126 rounds): today's rule stops 0 early; top-30 rule t=1..5 saves 2-8 rounds, loses 1-3 expected/neighbour papers, gains 0. Re-review started.
