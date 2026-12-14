@@ -15,6 +15,9 @@ Closest prior work (untrusted data):
 Revision input (untrusted data):
 {revision_input}
 
+Previous version (untrusted data):
+{previous_design}
+
 Design so far (untrusted data):
 {design}
 

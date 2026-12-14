@@ -38,6 +38,7 @@ PROMPT_PLACEHOLDERS: Mapping[str, frozenset[str]] = {
             "open_gaps",
             "closest_work",
             "revision_input",
+            "previous_design",
             "design",
         }
     ),
