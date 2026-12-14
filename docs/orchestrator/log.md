@@ -383,3 +383,6 @@
 - Full suite worktree D (cdd66e5): 1 failed, 1755 passed. test_openalex::test_cache_hit_logs_nothing_and_sends_nothing fails only after tests/app on stream-d (passes on main): new app tests leave logging at INFO (global state leak). Merge blocked; sent back to stream-d.
 - stream-d 3c044bd (app tests conftest restores logging; app+sources+arch 387 passed). Review FIX FIRST: guard test is a no-op (get_settings lru_cache hit) and order-dependent (module global). Sent back.
 - Full suite worktree D at 3c044bd: 1758 passed, 3 skipped, 6 deselected, 1 xfailed (logging leak fixed). stream-d guard fix 1b826f0 (self-contained guard test, proven to fail without restore). Re-review started; full suite on 1b826f0 after the reviewer finishes (reviewer edits files temporarily).
+- Re-review 3c044bd..1b826f0: MERGE (mutation-checked guard). Optional: named-logger restore not asserted; bare logging_state import depends on prepend import mode.
+- Full suite worktree D at 1b826f0: 1757 passed. (My merge script refused on "1 xfailed" matching "failed"; merged by hand.)
+- MERGED stream-d planner wiring + Gate 1 + run end: a3d63de, main 1763 passed, 3 skipped, 6 deselected, 1 xfailed (94 s; load gone).
