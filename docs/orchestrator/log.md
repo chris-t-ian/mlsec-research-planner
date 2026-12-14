@@ -444,3 +444,4 @@
 - stream-a simulator fix 0df5b99 (1964; P*/S*, JS \s, restart+1, docstring; no escape_md bypass). Optional writer raw-idea item not done (would change pinned test in the unmerged Q1 range); orchestrator: leave as-is (escaped, no LLM). Re-review started.
 - Reviews: simulator 0df5b99 MERGE (4002 bypass cases []; simulator is a superset oracle); lock fix dfc2eec MERGE (0/100 loop; notes: lock held through retry sleeps up to ~3.5 min worst case, blocking put in _agenerate, except Exception wider than lock errors, no-leak assert missing in failed-recording log test).
 - MERGED stream-a through 0df5b99: 92b02c9; main: ===== 1971 passed, 3 skipped, 6 deselected, 1 xfailed, 1 warning in 49.08s =====
+- Rebased stream-d (c044984 -> 01d22fd) and ff stream-a. Specs: stream-d Q1 app finish (core escape + autolink helper + review gaps + prepare_idea incl. Gate 1 refined idea / Gate 2 feedback), stream-a removal step 3. Delegated.
