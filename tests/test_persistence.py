@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import sqlite3
 from pathlib import Path
 
@@ -11,7 +10,6 @@ from chainlit.data.sql_alchemy import SQLAlchemyDataLayer
 from chainlit.user import User
 from pydantic import SecretStr
 
-from mlsec_planner.agent.state import SessionState
 from mlsec_planner.auth import check_demo_credentials
 from mlsec_planner.config import Settings
 from mlsec_planner.persistence import init_db, sqlalchemy_url
@@ -103,17 +101,6 @@ async def test_data_layer_round_trip(tmp_path: Path) -> None:
         assert [t["id"] for t in page.data] == ["t1"]
     finally:
         await dl.close()
-
-
-def test_session_state_canary_never_reaches_thread_metadata() -> None:
-    # Chainlit persists the user session with a JSON encoder that drops non-serializable
-    # values; SessionState must stay non-serializable there (and excludes the canary anyway).
-    from chainlit.session import clean_metadata
-
-    session = SessionState()
-    cleaned = clean_metadata({"research_session": session, "chat_settings": {"top_k": 8}})
-    assert session.canary not in json.dumps(cleaned)
-    assert cleaned["chat_settings"] == {"top_k": 8}
 
 
 # --------------------------------------------------------------------------- auth

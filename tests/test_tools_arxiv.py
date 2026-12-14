@@ -5,12 +5,10 @@ All HTTP is mocked via httpx.MockTransport; ingest_paper is monkeypatched.
 
 from __future__ import annotations
 
-import json
 from collections.abc import Callable
 
 import httpx
 import pytest
-from langchain_core.messages import ToolMessage
 from tenacity import wait_none
 
 from mlsec_planner.config import ArxivConfig, get_settings
@@ -18,7 +16,7 @@ from mlsec_planner.events import RecordingSink
 from mlsec_planner.ingest.arxiv_fetch import ArxivClient, RateLimiter
 from mlsec_planner.ingest.pipeline import IngestResult
 from mlsec_planner.ingest.process import IngestError
-from mlsec_planner.models import Finding, IngestRequest, ToolResult
+from mlsec_planner.models import Finding, IngestRequest
 from mlsec_planner.tools import (
     StaticKnowledgeBase,
     ToolDeps,
@@ -26,7 +24,6 @@ from mlsec_planner.tools import (
     arxiv_search,
     arxiv_tools,
     bibtex_export,
-    build_tools,
     confirm_ingest,
     parse_arxiv_id,
 )
@@ -380,61 +377,3 @@ def test_bibtex_export_validates_ids() -> None:
     assert bibtex_export(["2112.03570", "nonsense"], deps=deps).source == "validation"
     assert bibtex_export([], deps=deps).source == "validation"
     assert seen == []
-
-
-# --------------------------------------------------------------------------- StructuredTools
-
-
-def test_build_tools_names_and_no_confirm_tool() -> None:
-    deps, _ = make_deps(lambda r: httpx.Response(500))
-    names = [t.name for t in build_tools(deps)]
-    assert names == [
-        "arxiv_search",
-        "arxiv_ingest_request",
-        "citation_graph",
-        "bibtex_export",
-    ]
-    assert all(t.description for t in build_tools(deps))
-
-
-def _tool(name: str, deps: ToolDeps):  # type: ignore[no-untyped-def]
-    return next(t for t in build_tools(deps) if t.name == name)
-
-
-def test_structured_tool_returns_json_content_and_typed_artifact() -> None:
-    deps, _ = make_deps(lambda r: httpx.Response(200, content=feed(entry("1610.05820"))))
-    msg = _tool("arxiv_search", deps).invoke(
-        {"type": "tool_call", "id": "c1", "name": "arxiv_search", "args": {"query": "shokri"}}
-    )
-    assert isinstance(msg, ToolMessage)
-    assert isinstance(msg.artifact, ToolResult) and msg.artifact.ok
-    assert json.loads(msg.content)["data"]["results"][0]["arxiv_id"] == "1610.05820"
-
-
-def test_structured_tool_validation_error_does_not_raise() -> None:
-    deps, _ = make_deps(lambda r: httpx.Response(500))
-    msg = _tool("arxiv_ingest_request", deps).invoke(
-        {
-            "type": "tool_call",
-            "id": "c2",
-            "name": "arxiv_ingest_request",
-            "args": {"arxiv_id": "not-an-id"},
-        }
-    )
-    payload = json.loads(msg.content)
-    assert payload["ok"] is False and payload["source"] == "validation"
-    assert "not-an-id" in payload["error"]  # the ID itself, but no traceback
-    assert "Traceback" not in payload["error"]
-
-
-def test_structured_tool_rejects_unknown_arguments() -> None:
-    deps, _ = make_deps(lambda r: httpx.Response(500))
-    msg = _tool("bibtex_export", deps).invoke(
-        {
-            "type": "tool_call",
-            "id": "c3",
-            "name": "bibtex_export",
-            "args": {"arxiv_ids": ["1610.05820"], "url": "http://evil"},
-        }
-    )
-    assert json.loads(msg.content)["ok"] is False

@@ -4,10 +4,6 @@
 # Examples:
 #   uv run just corpus 5                 # first 5 papers of data/papers.yaml only
 #   uv run just app 8001                 # web UI on another port
-#   uv run just eval --split dev --strategies hybrid full
-
-default_eval := "--split dev --strategies baseline_dense baseline_dense_tuned hybrid full"
-default_verification := "--split dev --strategies baseline_dense_tuned --verification off flag regenerate"
 
 # List the recipes
 default:
@@ -46,15 +42,3 @@ test: lint
 lint:
     uv run ruff check .
     uv run ruff format --check .
-
-# Offline A/B evaluation of retrieval strategies (paid API calls)
-eval *args:
-    uv run python eval/run_eval.py {{ if args == "" { default_eval } else { args } }}
-
-# Compare claim-verification modes, scored by the independent models.eval_judge (paid)
-eval-verification *args:
-    uv run python eval/run_eval.py {{ if args == "" { default_verification } else { args } }}
-
-# Hand-label claims of a run and report judge agreement + flag precision/recall
-label run *args:
-    uv run python eval/label_claims.py {{run}} {{args}}
