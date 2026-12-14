@@ -452,3 +452,6 @@
 - MERGED step 3: 41bf0b5; main: ===== 1887 passed, 3 skipped, 6 deselected, 1 xfailed, 1 warning in 40.41s =====
 - Step 4 on main: matplotlib removed (uv remove; also pyparsing dropped from lock), stale comments in config.py/agreement.py/settings.yaml/strategies.yaml, README pointer, cleanup-proposal status. Unused legacy settings (llm.retrieval_tuning, llm.eval_judge model IDs; AgentConfig fields except default_strategy) NOT pruned: model IDs are Chris-owned; listed for Chris. Main 1887 passed.
 - Re-review Q1 app 8b5038e: MERGE (trial merge clean; nits: idea_check .replace('idea', noun) substring swap; redundant assert). MERGED d4d35e5; main: = 1908 passed, 3 skipped, 6 deselected, 1 xfailed, 1 warning in 93.11s (0:01:33) =. Q1 complete.
+
+## 2026-12-14 designer previous version (stream-a)
+- Chris committed Designer v1.0 (69e7359) and sent a task: pass the previous ExperimentDesign to the designer on revision, with two authorized prompt edits. Spec: docs/orchestrator/specs/2026-12-14-stream-a-designer-previous-version.md. Worktree A fast-forwarded to main; delegated to stream-a.
