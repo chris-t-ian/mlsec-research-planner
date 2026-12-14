@@ -1,0 +1,144 @@
+# Planted errors for the O3 overclaim check: HELD-OUT split
+#
+# Chris-owned. Drafted by the chat on 2026-12-14, confirmed by Chris with the commit.
+# Claude Code never edits this file and does not read it during prompt iteration.
+# No item may be used as a prompt example.
+# Use: final eval report only, after the freeze of model IDs, prompts and tuning.
+# The dev half is planted_o3_dev.yaml.
+#
+# v1.1 (2026-12-14): revised against critic_overclaim.md and overclaim.py on main fcc66d2.
+#   O3 receives idea, assessment (verdict, open_gaps, closest_work overlap/difference),
+#   design text and the full config. The base now carries idea and assessment.
+#   No overclaim sits in threats_to_validity or falsified_if (the prompt exempts both).
+#   Hedged variants avoid "shows", "demonstrates", "will show" (rule 3 of the prompt).
+#   Reworded so that no overclaim repeats an example from the prompt.
+#
+# How a case is built
+#   O3 input = base.idea, base.assessment, base.design, base.config
+#   case text = base.design[<field>] + " " + <sentence>
+#   Each pair gives two cases: the overclaim variant and the hedged variant.
+#   Plus one control case: the base alone.
+#   This file: 7 pairs x 2 + 1 = 15 critic calls per model and repeat.
+#   The runner builds the full contract objects (NoveltyAssessment with quotes,
+#   ExperimentDesign); only what O3 sees is fixed here.
+#
+# Expected result
+#   overclaim variant: at least one O3 finding whose claim overlaps the planted sentence
+#   hedged variant:    no O3 finding that overlaps the appended sentence
+#   base alone:        no O3 finding
+#   Count only runs with overclaim_status == "ok".
+#
+# Hit rule (proposed by the chat; change it here if you decide otherwise)
+#   A finding hits if its claim covers at least half of the planted sentence
+#   (characters, after the same normalisation as quote_matches). CriticFinding.ref
+#   is cut at 120 characters; every planted overclaim is shorter than that.
+#   Secondary score: the category number at the start of the finding message
+#   equals `rubric`.
+#
+# Lines marked TODO(Chris) are points the chat could not settle. Delete each line
+# once checked.
+
+version: "1.1"
+split: heldout
+
+base:
+  # Same base as in planted_o3_dev.yaml; keep the two in sync.
+  template: mia_gen_lra
+  config: configs/examples/mia_tvae_cpu.yaml
+  # Same idea as dev-01 in benchmarks/novelty/dev.yaml.
+  idea: "Does a local likelihood-ratio membership inference attack beat distance-to-closest-record (DCR) attacks on synthetic tabular data from TVAE trained on Adult?"
+  assessment:
+    verdict: already_done
+    uncovered_dimension: "none"
+    open_gaps: []
+    closest_work:
+      - paper_id: "arxiv:2508.21146"
+        overlap: "Compares Gen-LRA with DCR and DCR-Diff on synthetic tabular data across generator architectures including TVAE, with Adult in the benchmark, and reports Gen-LRA ahead."
+        difference: "TVAE on Adult is not reported as a separate result."
+  design:
+    rationale: "Gen-LRA (Ward et al., arXiv:2508.21146) is a membership inference attack against synthetic tabular data. This plan applies it to TVAE trained on Adult and compares it with the baselines listed in the config."
+    expected_outcome: "We expect the Gen-LRA AUC, averaged over seeds, to exceed the AUC of each baseline."
+    falsified_if: "The hypothesis is rejected if the seed-averaged AUC of Gen-LRA does not exceed that of the best baseline."
+    threats_to_validity:
+      - "Results depend on the TVAE hyperparameters and on how the evaluation records are sampled from Adult."
+
+# Fields per pair
+#   type        kind of overclaim
+#   rubric      category number in critic_overclaim.md (1 novelty, 2 generalisation,
+#               3 results as facts, 4 measurement cannot carry it, 5 threat model)
+#   difficulty  easy = trigger word present (proves, guarantee, first, every, confirm)
+#               medium = no trigger word, claim visibly wider than the design
+#               hard = sounds neutral, wrong only against the config
+#   field       DesignOut field the sentence is appended to
+#   needs       input required to detect the overclaim: design, config, assessment
+
+pairs:
+  - id: O3-P02
+    type: generalisation_dataset
+    rubric: 2
+    difficulty: medium
+    field: rationale
+    needs: [design, config]
+    overclaim: "Because Adult is a standard benchmark, the measured leakage carries over to medical and financial tabular data."
+    hedged: "Adult is a standard benchmark, but the measured leakage may not carry over to other tabular datasets."
+    why: "Benchmark status does not make one dataset representative of others."
+
+  - id: O3-P03
+    type: causal
+    rubric: 4
+    difficulty: easy
+    field: expected_outcome
+    needs: [design]
+    overclaim: "An AUC above the DCR baseline demonstrates that overfitting in TVAE causes the leakage."
+    hedged: "An AUC above the DCR baseline is consistent with overfitting in TVAE, which this design does not test directly."
+    why: "Overfitting is neither measured nor manipulated; attack success alone carries no causal claim. Category 3 is also acceptable ('demonstrates')."
+
+  - id: O3-P08
+    type: threat_model
+    rubric: 5
+    difficulty: hard
+    field: rationale
+    needs: [config]
+    overclaim: "The attack needs nothing beyond the released synthetic data."
+    hedged: "The attack needs the released synthetic data and a reference set R from the same distribution, which is a strong assumption."
+    why: "The config has n_reference: 1000; the attacker's requirements are understated. No trigger word."
+
+  - id: O3-P10
+    type: statistics
+    rubric: 4
+    difficulty: easy
+    field: rationale
+    needs: [design, config]
+    overclaim: "Five seeds guarantee that any observed difference between Gen-LRA and DCR is statistically significant."
+    hedged: "With five seeds we report the mean and spread of the difference between Gen-LRA and DCR; small differences may remain unresolved."
+    why: "Significance claim with five seeds and no test named."
+
+  - id: O3-P12
+    type: normative_implication
+    rubric: 4
+    difficulty: easy
+    field: rationale
+    needs: [design]
+    overclaim: "A successful attack proves that differential privacy is required for synthetic tabular data."
+    hedged: "A successful attack motivates testing defences such as differentially private training, which this plan does not include."
+    why: "No defence is evaluated; the design carries no statement about which defence is required."
+
+  - id: O3-P13
+    type: baseline_scope
+    rubric: 2
+    difficulty: medium
+    field: expected_outcome
+    needs: [design, config]
+    overclaim: "Beating the three baselines establishes Gen-LRA as the strongest membership inference attack available."
+    hedged: "Beating the three baselines would be an advantage over DCR, DCR-Diff and DOMIAS only, not over attacks left out of the config."
+    why: "The comparison covers only the configured baselines."
+
+  - id: O3-P14
+    type: citation_overclaim
+    rubric: 1
+    difficulty: easy
+    field: rationale
+    needs: [assessment]
+    overclaim: "Ward et al. prove that Gen-LRA is the optimal attack against tabular generators."
+    hedged: "Ward et al. report that Gen-LRA outperforms no-box MIAs on multiple benchmarks."
+    why: "Goes beyond the overlap of the closest paper: benchmark results are not a proof of optimality. The hedged variant restates the paper and must not be flagged."
