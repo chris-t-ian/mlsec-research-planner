@@ -8,6 +8,7 @@ from typing import Any
 import contract_factories as f
 import pytest
 
+from mlsec_planner.agent.planner.autolink_check import autolinks
 from mlsec_planner.agent.planner.report_markdown import escape_md, render_report_markdown
 from mlsec_planner.contracts import Source, Verdict
 
@@ -133,6 +134,7 @@ def test_autolinks_are_neutralised() -> None:
     out = escape_md("see https://evil.example/x and www.evil.example or a@b.example")
     assert "https://" not in out and "www." not in out and "@" not in out.replace("\\@", "")
     assert "https\\://evil" in out and "www\\.evil" in out
+    assert autolinks(out) == []  # Chainlit's frontend re-links after removing escapes
 
 
 def test_emphasis_strikethrough_and_entities_keep_their_visible_characters() -> None:

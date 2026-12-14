@@ -33,7 +33,7 @@ from mlsec_planner.llm import (
     _build,
     get_tool_calling_llm,
 )
-from mlsec_planner.llm_replay import STORE_FILE, ReplayStore, request_key
+from mlsec_planner.llm_replay import STORE_FILE, ReplayStore, ReplayStoreError, request_key
 
 API_KEY = "sk-or-v1-supersecret-test-key-0123456789"
 
@@ -449,6 +449,65 @@ def test_concurrent_record_writes(tmp_path: Path) -> None:
     got = store.get("k3-4")
     assert got is not None and got.content == "3-4"
     assert store.get("shared") is not None
+
+
+def test_stress_concurrent_writes_two_instances(tmp_path: Path) -> None:
+    path = tmp_path / STORE_FILE
+    stores = [ReplayStore(path), ReplayStore(path)]  # second instance, same file
+    errors: list[BaseException] = []
+
+    def work(i: int) -> None:
+        store = stores[i % 2]
+        try:
+            for j in range(50):
+                store.put(f"k{i}-{j}", "m", "main", AIMessage(content=f"{i}-{j}"))
+                assert store.get(f"k{i}-{j}") is not None
+        except BaseException as exc:
+            errors.append(exc)
+
+    threads = [threading.Thread(target=work, args=(i,)) for i in range(16)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert errors == []
+    assert db_rows(tmp_path) == 16 * 50
+
+
+def test_persistent_lock_raises_typed_error(tmp_path: Path) -> None:
+    path = tmp_path / STORE_FILE
+    store = ReplayStore(path, busy_timeout_s=0.05, retries=2, backoff_s=0.01)
+    store.put("k0", "m", "main", AIMessage(content="x"))  # file and schema exist
+    blocker = sqlite3.connect(path, timeout=1, isolation_level=None)
+    blocker.execute("BEGIN EXCLUSIVE")
+    try:
+        with pytest.raises(ReplayStoreError):
+            store.put("k1", "m", "main", AIMessage(content="y"))
+    finally:
+        blocker.execute("ROLLBACK")
+        blocker.close()
+    store.put("k1", "m", "main", AIMessage(content="y"))  # recovers once unlocked
+    assert db_rows(tmp_path) == 2
+
+
+def test_failed_recording_is_logged_not_silent(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    class Broken(ReplayStore):
+        def put(self, *a: Any, **k: Any) -> None:
+            raise ReplayStoreError("locked")
+
+    llm = ReplayChatOpenAI(
+        model="m",
+        api_key=SecretStr("k"),
+        replay_mode="record",
+        replay_store=Broken(tmp_path / STORE_FILE),
+        replay_role="main",
+    )
+    result = ChatResult(generations=[ChatGeneration(message=AIMessage(content="ok"))])
+    with caplog.at_level("ERROR"):
+        llm._record("key", result)
+    assert any("FAILED" in r.getMessage() for r in caplog.records)
 
 
 def test_replay_of_a_missing_or_empty_store_is_a_miss(tmp_path: Path) -> None:

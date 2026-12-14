@@ -19,10 +19,17 @@ from mlsec_planner.contracts import (
     QuoteOut,
     ResearchReport,
 )
+from mlsec_planner.security.output_filter import filter_markdown
 
 _SPECIAL = re.compile(r"([\\`\[\]<>*_~&])")
 _AUTOLINK_SCHEME = re.compile(r"://")
 _AUTOLINK_WWW = re.compile(r"(?i)(www)\.")
+_WORD_JOINER = "\u2060"
+# Chainlit's frontend (remark-gfm) re-links text AFTER removing backslash escapes, so the
+# escapes above do not stop it (see autolink_check). Its regexes need the previous character
+# to be start, whitespace or punctuation and the local part right before "@": a word joiner
+# in front of every scheme / www and before every "@" defeats both without changing the text.
+_AUTOLINK_START = re.compile(r"(?i)(https?\\://|www\\\.)")
 _LEADING_BLOCK = re.compile(r"^(?:([#>|=+*-])|(\d{1,9})([.)]))")
 
 
@@ -36,10 +43,27 @@ def escape_md(text: str) -> str:
     flat = _SPECIAL.sub(r"\\\1", flat)
     flat = _AUTOLINK_SCHEME.sub(r"\\://", flat)
     flat = _AUTOLINK_WWW.sub(r"\1\\.", flat)
-    flat = flat.replace("@", "\\@")
+    flat = flat.replace("@", _WORD_JOINER + "\\@")
+    flat = _AUTOLINK_START.sub(lambda m: _WORD_JOINER + m.group(1), flat)
     return _LEADING_BLOCK.sub(
         lambda m: f"\\{m.group(1)}" if m.group(1) else f"{m.group(2)}\\{m.group(3)}", flat
     )
+
+
+def filter_llm_text(text: str) -> str:
+    """``text`` with non-allowlisted images and links removed (security.output_filter).
+
+    Display only, on a copy: stored contract values (quotes, config) stay as they are, so
+    quote verification never sees filtered text."""
+    return filter_markdown(text).text
+
+
+def escape_llm_text(text: str) -> str:
+    """filter_llm_text, then escape_md: for LLM or retrieved text the app renders. Escaping
+    alone leaves no live link or image (tests/planner/test_output_filter_core.py renders the
+    report to HTML to prove it); this also removes the external target and leaves a visible
+    "(external link removed)" notice. Never for config YAML or other non-markdown values."""
+    return escape_md(filter_llm_text(text))
 
 
 def _code(text: str) -> str:

@@ -36,6 +36,7 @@ from mlsec_planner.agent.planner.deps import (
     WriterDeps,
 )
 from mlsec_planner.agent.planner.designer_config import config_out_model, finalize_config
+from mlsec_planner.agent.planner.idea_guard import IdeaRejected, prepare_idea
 from mlsec_planner.agent.planner.llm_client import (
     BudgetExceeded,
     GuardedLLMCallError,
@@ -127,16 +128,29 @@ def planner_node(state: PlannerState, deps: PlannerDeps) -> StateUpdate:
     previous = current_plan(state)
     decision = state.get("gate1")
     refine = decision if decision is not None and decision.action == "refine" else None
-    idea = state["idea"]
-    if refine is not None:
-        idea = refine.refined_idea or (previous.idea if previous else idea)
+    try:
+        # normalized once; returned as state["idea"] so the critic (O3) and the writer
+        # (report.idea) never see the raw text (defence in depth, see idea_guard)
+        base_idea = prepare_idea(state["idea"], deps.settings)
+        idea = base_idea
+        if refine is not None:
+            idea = prepare_idea(
+                refine.refined_idea or (previous.idea if previous else base_idea), deps.settings
+            )
+    except IdeaRejected as exc:
+        logger.warning("planner: idea rejected (%s)", exc.reason)
+        deps.sink.step_started("planner", "Planner", {"pivot": pivot})
+        deps.sink.step_finished(
+            "planner", None, {"status": str(RunStatus.FAILED), "reason": exc.reason}
+        )
+        return {"status": RunStatus.FAILED}
     avoid = _avoid_paper_ids(state, previous)
     deps.sink.step_started("planner", "Planner", {"pivot": pivot, "idea": idea})
 
     if refine is not None and refine.edited_plan is not None:
         plan = ResearchPlan(idea=idea, pivot=pivot, plan=refine.edited_plan, avoid_paper_ids=avoid)
         deps.sink.step_finished("planner", plan.plan.model_dump(), {"llm": False})
-        return {"plans": [plan]}
+        return {"plans": [plan], "idea": base_idea}
 
     user = _planner_user_message(deps.prompts, idea, state, previous)
     out, update = guarded_node_call(
@@ -149,7 +163,7 @@ def planner_node(state: PlannerState, deps: PlannerDeps) -> StateUpdate:
         return update
     plan = ResearchPlan(idea=idea, pivot=pivot, plan=out, avoid_paper_ids=avoid)
     deps.sink.step_finished("planner", out.model_dump(), {"llm_calls": len(update["llm_calls"])})
-    return {**update, "plans": [plan]}
+    return {**update, "plans": [plan], "idea": base_idea}
 
 
 def _avoid_paper_ids(state: PlannerState, previous: ResearchPlan | None) -> list[str]:

@@ -9,8 +9,12 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
+import random
 import re
 import sqlite3
+import threading
+import time
 from collections.abc import Mapping, Sequence
 from contextlib import closing
 from dataclasses import dataclass
@@ -24,6 +28,8 @@ from langchain_core.messages import (
     message_to_dict,
 )
 from langchain_core.messages.utils import messages_from_dict
+
+logger = logging.getLogger(__name__)
 
 ReplayMode = Literal["off", "record", "replay"]
 
@@ -152,26 +158,86 @@ CREATE TABLE IF NOT EXISTS llm_replay (
 """
 
 
+class ReplayStoreError(RuntimeError):
+    """A store write failed after all retries (e.g. the file stayed locked). Never a silent
+    drop: the caller sees it and decides."""
+
+
+# Process-wide: one lock per store file serialises writes of all ReplayStore instances on
+# that file; the init set records files whose WAL mode and schema are set up already.
+_GUARD = threading.Lock()
+_WRITE_LOCKS: dict[str, threading.Lock] = {}
+_INITIALISED: set[str] = set()
+
+
+def _is_locked(exc: sqlite3.OperationalError) -> bool:
+    text = str(exc).lower()
+    return "locked" in text or "busy" in text
+
+
 class ReplayStore:
-    """SQLite store, one row per request key. One short-lived connection per operation:
-    safe across threads, a write is one atomic statement (WAL, busy timeout)."""
+    """SQLite store, one row per request key. Short-lived connections, safe across threads
+    and processes. A write is one atomic statement, serialised per file within the process
+    (writers never contend), retried with backoff when another process holds the lock, and
+    finally raises :class:`ReplayStoreError`. WAL mode and the schema are set up once per
+    file and process (the journal-mode switch needs an exclusive lock and ignores the busy
+    timeout, so it is retried too)."""
 
-    def __init__(self, path: Path) -> None:
+    def __init__(
+        self,
+        path: Path,
+        *,
+        busy_timeout_s: float = 30.0,
+        retries: int = 6,
+        backoff_s: float = 0.05,
+    ) -> None:
         self.path = Path(path)
+        self.busy_timeout_s = busy_timeout_s
+        self.retries = retries
+        self.backoff_s = backoff_s
+        self._id = str(self.path.resolve())
 
-    def _connect(self, *, create: bool) -> sqlite3.Connection:
-        if create:
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-        conn = sqlite3.connect(self.path, timeout=30)
-        if create:
-            conn.execute("PRAGMA journal_mode=WAL")
-            conn.execute(_SCHEMA)
-        return conn
+    def _write_lock(self) -> threading.Lock:
+        with _GUARD:
+            return _WRITE_LOCKS.setdefault(self._id, threading.Lock())
+
+    def _retrying(self, fn: Any) -> Any:
+        for attempt in range(self.retries + 1):
+            try:
+                return fn()
+            except sqlite3.OperationalError as exc:
+                if not _is_locked(exc):
+                    raise
+                if attempt == self.retries:
+                    raise ReplayStoreError(
+                        f"replay store {self.path.name} stayed locked after "
+                        f"{self.retries + 1} attempts"
+                    ) from exc
+                time.sleep(self.backoff_s * 2**attempt * (0.5 + random.random()))
+        raise AssertionError("unreachable")  # pragma: no cover
+
+    def _init(self) -> None:
+        """WAL and schema, once per file and process; caller holds the write lock."""
+        if self._id in _INITIALISED and self.path.exists():
+            return
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+
+        def setup() -> None:
+            with closing(sqlite3.connect(self.path, timeout=self.busy_timeout_s)) as conn:
+                conn.execute("PRAGMA journal_mode=WAL")
+                conn.execute(_SCHEMA)
+                conn.commit()
+
+        self._retrying(setup)
+        _INITIALISED.add(self._id)
+
+    def _connect(self) -> sqlite3.Connection:
+        return sqlite3.connect(self.path, timeout=self.busy_timeout_s)
 
     def get(self, key: str) -> AIMessage | None:
         if not self.path.exists():
             return None
-        with closing(self._connect(create=False)) as conn:
+        with closing(self._connect()) as conn:
             try:
                 row = conn.execute(
                     "SELECT message FROM llm_replay WHERE key = ?", (key,)
@@ -182,26 +248,32 @@ class ReplayStore:
 
     def put(self, key: str, model: str, role: str | None, message: AIMessage) -> None:
         usage = message.usage_metadata or {}
-        with closing(self._connect(create=True)) as conn, conn:
-            conn.execute(
-                "INSERT OR REPLACE INTO llm_replay VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                (
-                    key,
-                    model,
-                    role,
-                    dump_message(message),
-                    int(usage.get("input_tokens") or 0),
-                    int(usage.get("output_tokens") or 0),
-                    int(usage.get("total_tokens") or 0),
-                    datetime.now(UTC).isoformat(timespec="seconds"),
-                ),
-            )
+        row = (
+            key,
+            model,
+            role,
+            dump_message(message),
+            int(usage.get("input_tokens") or 0),
+            int(usage.get("output_tokens") or 0),
+            int(usage.get("total_tokens") or 0),
+            datetime.now(UTC).isoformat(timespec="seconds"),
+        )
+
+        def write() -> None:
+            with closing(self._connect()) as conn, conn:
+                conn.execute(
+                    "INSERT OR REPLACE INTO llm_replay VALUES (?, ?, ?, ?, ?, ?, ?, ?)", row
+                )
+
+        with self._write_lock():
+            self._init()
+            self._retrying(write)
 
     def entries(self) -> list[ReplayEntry]:
         """Metadata of every row (no message text)."""
         if not self.path.exists():
             return []
-        with closing(self._connect(create=False)) as conn:
+        with closing(self._connect()) as conn:
             try:
                 rows = conn.execute(
                     "SELECT key, model, role, created_at, input_tokens, output_tokens, "
