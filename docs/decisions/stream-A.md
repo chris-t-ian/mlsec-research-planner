@@ -498,3 +498,15 @@ session prompts, not here.
 - Decision: design text and config are joined in ONE block (design JSON, newline, config JSON), per spec "one spotlight block".
 - Existing test `test_shipped_stubs_render` asserted the designer prompts are DRAFT, which Designer v1.0 made false (it was already failing on this branch base); flipped to `not is_draft` and added `validate_prompts()` as the spec says.
 - Spotlighting neutralises a fake delimiter in the previous rationale ("[delimiter removed]"); the injection text stays inside the single block.
+
+## 2026-12-14: O3 replay on planted errors (spec 2026-12-14-stream-a-critic-o3-replay)
+
+- `scripts/replay_critic_o3.py` (modelled on replay_judge.py) runs the real `run_overclaim_check` on the cases of a planted file; tests only read the dev file and synthetic files, never the held-out file.
+- Contract objects without a contracts change: `NoveltyAssessment` needs a quote per closest_work, so each gets a synthetic `QuoteOut` (passage id `<paper>#synthetic`, text marked synthetic), reasoning "(synthetic assessment ...)", confidence "medium", pivot 0, judged ids = closest_work ids, source LOCAL_KB. O3 sees none of these. `ExperimentDesign.topic` is derived from the template (first topic of TOPIC_TO_TEMPLATE mapping to it); config via `validate_config` (not `load_config`, RUNNABLE is irrelevant for O3).
+- Question: what is the claim of a finding. Options: ref (cut at 120 chars), the full claim (not on `CriticFinding`). Choice: `ref` with a trailing ellipsis removed. Consequence: a claim stored cut at N chars can cover at most N, so `claim_hit(..., max_claim_chars=MAX_REF_CHARS)` caps the counted sentence length at 120 for sentences longer than that (only hedged P07 is). Header says every planted overclaim is under 120.
+- Question: "covers at least half". Choice: longest common contiguous run (difflib, after `normalize_for_quote_match`) >= half of the normalised sentence length; a longer claim that contains the sentence is a hit. Empty claim or sentence never hits.
+- Question: when does a hedged finding "overlap" the appended sentence. Choice: the same half rule. All hedged and control findings are listed with their claim text, marked when they overlap; hedged findings on other text are listed but not counted as false positives.
+- TODO(Chris): a line is refused unless it contains the header phrase "Lines marked TODO(Chris)" (the convention explanation); the report names the line numbers.
+- Rubric match: category digit at the start of the message (`O3: 2 ...`); counted over hitting findings of ok overclaim runs only (a hit counts as matching if any hitting finding has the rubric number).
+- A raised exception in a call is charged the worst case (as in replay_judge); a prompt error is such a row. Worst case per call = 2 attempts (MAX_ATTEMPTS) of the real prompt.
+- Tests that call `main` patch `configure_logging` (it changed global logging state and broke an unrelated caplog test in the full suite).
