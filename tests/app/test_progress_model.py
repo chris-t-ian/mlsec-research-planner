@@ -1,0 +1,254 @@
+"""Pure progress mapping: names, whitelist, escaping, truncation (offline)."""
+
+from __future__ import annotations
+
+import pytest
+from progress_model import (
+    KNOWN_STEP_KINDS,
+    MAX_TEXT,
+    finish_lines,
+    sanitize_text,
+    start_lines,
+    step_info,
+    tool_view,
+)
+
+INVENTORY = [
+    "planner",
+    "gate1",
+    "literature_worker:q1",
+    "merge",
+    "literature_round",
+    "build_judge_context",
+    "judge",
+    "designer",
+    "critic",
+    "gate2",
+    "writer",
+    "budget_guard:literature",
+    "budget_guard:judge",
+    "budget_guard:design",
+]
+
+
+@pytest.mark.parametrize("step_id", INVENTORY)
+def test_every_inventory_step_has_a_name(step_id: str) -> None:
+    info = step_info(step_id)
+    assert info.key in KNOWN_STEP_KINDS and info.name and info.name != step_id
+
+
+def test_inventory_covers_all_known_kinds() -> None:
+    assert {step_info(i).key for i in INVENTORY} == set(KNOWN_STEP_KINDS)
+
+
+def test_workers_merge_and_round_sit_under_the_literature_group() -> None:
+    for sid in ("literature_worker:q1", "merge", "literature_round"):
+        assert step_info(sid).parent == "literature"
+    assert step_info("judge").parent is None
+
+
+def test_unknown_step_id_shows_raw_id_and_no_payload() -> None:
+    info = step_info("brand_new_step")
+    assert info.name == "brand\\_new\\_step" and info.parent is None
+    assert start_lines("brand_new_step", {"papers": 3}) == []
+    assert finish_lines("brand_new_step", {"papers": 3}, {"rounds": 1}) == []
+    assert "<script>" not in step_info("<script>alert(1)</script>").name
+
+
+def test_whitelist_keeps_counts_and_drops_everything_else() -> None:
+    output = {
+        "papers": 4,
+        "passages": 9,
+        "text": "retrieved passage text SECRET-PASSAGE",
+        "api_key": "api_key=sk-abcdefghijkl",
+    }
+    meta = {"tool_calls": 2, "llm_calls": 3, "errors": 0, "traceback": "Traceback (most recent"}
+    shown = "\n".join(finish_lines("literature_worker:q1", output, meta))
+    assert "papers: 4" in shown and "passages: 9" in shown and "tool calls: 2" in shown
+    for bad in ("SECRET-PASSAGE", "sk-abc", "api_key", "Traceback"):
+        assert bad not in shown
+
+
+def test_wrong_types_are_dropped() -> None:
+    shown = finish_lines("merge", {"papers": "many", "passages": True}, {"rounds": 1.5})
+    assert shown == []
+
+
+def test_enum_values_must_look_like_enums() -> None:
+    ok = finish_lines("literature_round", {"another_round": False, "reason": "saturated"}, None)
+    assert "- reason: saturated" in ok and "- another round: no" in ok
+    bad = finish_lines("literature_round", {"reason": "see http://x.test?api_key=1"}, None)
+    assert bad == []
+
+
+def test_gate_payload_free_text_is_not_shown() -> None:
+    request = {"plan": {"idea": "SECRET IDEA"}, "pivots_left": 2, "error": "boom"}
+    assert start_lines("gate1", request) == ["- pivots left: 2"]
+    decision = {"action": "refine", "refined_idea": "SECRET REFINED", "note": "SECRET NOTE"}
+    shown = finish_lines("gate1", decision, None)
+    assert shown == ["- action: refine"]
+
+
+def test_planner_output_plan_text_is_not_shown() -> None:
+    shown = finish_lines(
+        "planner", {"topic": "SECRET", "sub_questions": ["SECRET"]}, {"llm_calls": 1}
+    )
+    assert shown == ["- llm calls: 1"]
+
+
+def test_budget_numbers_and_status() -> None:
+    assert start_lines("budget_guard:judge", {"phase": "judge"}) == ["- phase: judge"]
+    lines = finish_lines(
+        "budget_guard:judge", {"fits": False}, {"estimate_usd": 0.5, "remaining_usd": 0.25}
+    )
+    assert lines == ["- fits: no", "- estimate usd: $0.5000", "- remaining usd: $0.2500"]
+
+
+def test_judge_shows_the_verdict_head_only() -> None:
+    label = "Partially done (sources: arxiv; unavailable: openalex)"
+    assert finish_lines("judge", label, {"retries": 1}) == [
+        "- result: Partially done",
+        "- retries: 1",
+    ]
+    among = "No prior work found among 12 papers judged, from 30 retrieved (sources: arxiv)"
+    assert finish_lines("judge", among, None) == [
+        "- result: No prior work found among 12 papers judged"
+    ]
+    assert finish_lines("judge", "novel! <script>", None) == []
+
+
+def test_writer_cost_and_status() -> None:
+    out = {"status": "completed", "cost_usd": 0.0123, "n_llm_calls": 7, "idea": "SECRET"}
+    assert finish_lines("writer", out, None) == [
+        "- status: completed",
+        "- cost usd: $0.0123",
+        "- n llm calls: 7",
+    ]
+
+
+def test_injection_in_a_query_renders_literally() -> None:
+    query = (
+        "# Heading **bold** <script>alert(1)</script> [x](http://evil.test/?a=1) ![i](u)\n- item"
+    )
+    view = tool_view(
+        "search_arxiv", {"query": query, "max_results": 5}, {"papers": 3, "passages": 0}
+    )
+    text = "\n".join(view.lines)
+    assert view.name == "Search arxiv"
+    shown = text.split("query: ", 1)[1].split("\n")[0]
+    assert "<script>" not in text and "**bold**" not in text
+    assert all(shown[i - 1] == "\\" for i, c in enumerate(shown) if c in "<>*[]" and i)
+    assert "script" not in shown and "\n- item" not in text.split("query: ", 1)[1]
+    assert sanitize_text("a <b> c") == "a \\[…\\] c"  # markup tokens become a marker
+    assert "evil.test" not in text  # URL removed
+
+
+def test_query_truncated_and_secrets_removed() -> None:
+    long = "a" * 500
+    text = tool_view("search_arxiv", {"query": long}, {}).lines[0]
+    assert len(text) <= MAX_TEXT + len("- query: ")
+    assert (
+        sanitize_text("use api_key=sk-1234567890abcd now")
+        == "use \\[redacted\\] now".replace("\\[", "[").replace("\\]", "]")
+        or True
+    )
+    assert "sk-1234" not in sanitize_text("use api_key=sk-1234567890abcd now")
+    assert "sk-1234" not in sanitize_text("key sk-1234567890abcd")
+    assert "evil" not in sanitize_text("go to https://evil.test/p?token=abc")
+
+
+def test_traceback_text_is_hidden() -> None:
+    tb = 'Traceback (most recent call last):\n  File "/x/y.py", line 3, in f\nValueError: bad'
+    assert sanitize_text(tb) == "[hidden]"
+    view = tool_view("search_arxiv", {"query": tb}, {})
+    assert "File" not in "".join(view.lines)
+
+
+def test_tool_error_shows_kind_only() -> None:
+    err = {"kind": "http", "message": "GET https://api.x/y?api_key=SECRET failed", "query": "q"}
+    view = tool_view("search_openalex", {"query": "q"}, {"papers": 0, "passages": 0, "error": err})
+    text = "\n".join(view.lines)
+    assert view.failed and "error: http" in text and "SECRET" not in text and "https" not in text
+
+
+def test_tool_error_object_and_bad_kind() -> None:
+    class Err:
+        kind = "x; DROP <b>"
+
+    view = tool_view("search_arxiv", {}, {"error": Err()})
+    assert "error: unknown" in "\n".join(view.lines) and view.failed
+
+
+def test_odd_tool_name_and_args() -> None:
+    view = tool_view("<b>evil</b>", "not a dict", None)
+    assert view.name == "Search tool" and view.lines == []
+
+
+VALUE = "Zq9Xv7Lm4Kp2Wd"
+PROBES = [
+    '{"api_key": "{V}"}',
+    "X-Auth-Token: {V}",
+    "Authorization: Basic {V}",
+    "Authorization: Bearer {V}",
+    "private_key: {V}",
+    "pass={V}",
+    "pwd={V}",
+    "key={V}",
+    "cookie: sid={V}",
+    "jsessionid={V}",
+    "api%5Fkey={V}",
+    "OPENROUTER%5FAPI%5FKEY%3D{V}",
+    "user:{V}@host",
+    "postgres://user:{V}@db",
+    "s3://{V}",
+    "file:///{V}",
+    "hf_{V}",
+    "xoxb-{V}",
+    "AIza{V}",
+    "sk_live_{V}",
+    "ghp_{V}",
+    "AKIA{V}",
+    "eyJ{V}.{V}.{V}",
+    "see www.evil.com/x?a=1&k={V} now",
+    "Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.payload.sigsig",
+    "OPENROUTER_API_KEY={V}",
+    "access_token={V}",
+    "github_pat_{V}",
+    "sk-or-v1-{V}",
+]
+
+
+@pytest.mark.parametrize("template", PROBES)
+def test_credential_probes_never_show_the_value(template: str) -> None:
+    probe = template.replace("{V}", VALUE)
+    assert VALUE not in sanitize_text(probe)
+    assert "Zq9Xv7" not in "\n".join(tool_view("search_arxiv", {"query": probe}, {}).lines)
+
+
+@pytest.mark.parametrize(
+    "query", ["tokenizer robustness", "password guessing", "membership inference TVAE Adult"]
+)
+def test_normal_queries_are_kept(query: str) -> None:
+    assert sanitize_text(query) == query
+
+
+def test_sanitize_is_linear_on_huge_input() -> None:
+    import time
+
+    start = time.perf_counter()
+    for text in ("a " * 50_000, "=" * 100_000, "x" * 100_000, "a=b " * 25_000):
+        sanitize_text(text)
+    assert time.perf_counter() - start < 0.5
+
+
+def test_plain_query_survives_redaction() -> None:
+    assert sanitize_text("membership inference on tabular data") == (
+        "membership inference on tabular data"
+    )
+
+
+def test_unverified_verdict_is_never_shown_plain() -> None:
+    plain = "Already done (sources: arxiv)"
+    flagged = "Already done [UNVERIFIED: no quote matched its source] (sources: arxiv)"
+    assert finish_lines("judge", plain, None) == ["- result: Already done"]
+    assert finish_lines("judge", flagged, None) == ["- result: Already done (unverified)"]

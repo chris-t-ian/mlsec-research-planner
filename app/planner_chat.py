@@ -1,7 +1,7 @@
 """Chainlit layer of the "Research planner" profile: idea in, Gate 1, Gate 2 card, report.
 
 Thin: the loop is planner_run.drive_graph, the views are gate1_model / card_model / run_end.
-Progress per step is not shown yet (LogSink only).
+Progress is shown as steps by progress_render.ProgressSink (one sink per run).
 """
 
 from __future__ import annotations
@@ -14,11 +14,14 @@ from typing import Any
 import chainlit as cl
 from card_render import ask_gate2
 from gate1_render import ask_gate1
-from planner_run import LogSink, run_planner
+from planner_run import run_planner
+from progress_render import ChainlitLayer, ProgressSink
 from run_end import RUN_FAILED, run_end_markdown
 
 from mlsec_planner.agent.planner.wiring import Wiring, build_graph_deps
 from mlsec_planner.config import ConfigError, Settings, get_settings
+from mlsec_planner.contracts import Gate1Decision, Gate1Request, Gate2Decision, Gate2Request
+from mlsec_planner.events import EventSink
 from mlsec_planner.llm import LLMConfigError
 from mlsec_planner.retrieval.strategies import RetrievalDeps
 
@@ -37,9 +40,9 @@ SETUP_ERROR = (
 )
 
 
-def wiring_factory(settings: Settings, path: Path) -> Wiring:
+def wiring_factory(settings: Settings, path: Path, sink: EventSink) -> Wiring:
     retrieval = RetrievalDeps.from_settings(settings)
-    return build_graph_deps(settings, LogSink(), path, retrieval)
+    return build_graph_deps(settings, sink, path, retrieval)
 
 
 async def offload(fn: Callable[..., Any], *args: Any) -> Any:
@@ -52,14 +55,24 @@ async def welcome() -> None:
 
 
 async def handle_idea(idea: str) -> None:
+    sink = ProgressSink(ChainlitLayer(), cl.run_sync)  # one sink per run
+
+    async def gate1(request: Gate1Request) -> Gate1Decision:
+        await sink.suspend()  # close the open steps before the gate UI
+        return await ask_gate1(request)
+
+    async def gate2(request: Gate2Request) -> Gate2Decision:
+        await sink.suspend()
+        return await ask_gate2(request)
+
     try:
         settings = get_settings()
         state = await run_planner(
             settings,
             idea,
-            wiring_factory=wiring_factory,
-            ask_gate1=ask_gate1,
-            ask_gate2=ask_gate2,
+            wiring_factory=lambda s, p: wiring_factory(s, p, sink),
+            ask_gate1=gate1,
+            ask_gate2=gate2,
             offload=offload,
         )
     except (ConfigError, LLMConfigError):
@@ -70,4 +83,6 @@ async def handle_idea(idea: str) -> None:
         logger.exception("Planner run failed")
         await cl.Message(content=RUN_FAILED).send()
         return
+    finally:
+        await sink.close_all()
     await cl.Message(content=run_end_markdown(state)).send()

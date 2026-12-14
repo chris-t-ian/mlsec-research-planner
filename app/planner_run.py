@@ -38,27 +38,6 @@ AskGate2 = Callable[[Gate2Request], Awaitable[Gate2Decision]]
 Offload = Callable[..., Awaitable[Any]]
 
 
-class LogSink:
-    """EventSink that only logs (per-step progress UI is a later spec)."""
-
-    def step_started(self, step_id: str, name: str, input: Any) -> None:
-        logger.info("step started: %s", step_id)
-
-    def step_finished(
-        self, step_id: str, output: Any, metadata: dict[str, Any] | None = None
-    ) -> None:
-        logger.info("step finished: %s", step_id)
-
-    def tool_result(self, name: str, args: dict[str, Any], result: Any) -> None:
-        logger.debug("tool result: %s", name)
-
-    def token(self, text: str) -> None:
-        pass
-
-    def answer_ready(self, answer: Any, verifying: bool) -> None:
-        pass
-
-
 def new_run_id() -> str:
     return f"app-{uuid.uuid4().hex[:10]}"
 
