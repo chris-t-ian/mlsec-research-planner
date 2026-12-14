@@ -406,3 +406,5 @@
 - Review dev-01 retrieval check: FIX FIRST (proposal blames only lit_top_k; hybrid strategy caps 2 chunks/paper via max_chunks_per_paper=2, fetch_k=30 in strategies.yaml). Code and numbers verified, full suite 1613 at f501391. Sent back (text + cheap check of the cap).
 - stream-a ca487d2 (docs: max_chunks_per_paper/fetch_k named; pooled findings cannot locate the cut). Re-review MERGE. Notes: T4 reading for lit_top_k (paid repeats vs offline retrieval-only) for Chris; rerank_k irrelevant under rerank false; offline check must finish before the Dec 18 freeze (T7).
 - MERGED dev-01 retrieval check: 5fa8b76, main 1879 passed, 3 skipped, 6 deselected, 1 xfailed.
+- Chris 2026-12-14: demo mode (a) LLM record/replay cache; legacy Q&A path removal approved. Item 1 (designer prompts) not answered yet.
+- Specs: 2026-12-14-stream-a-llm-replay-cache.md, 2026-12-14-stream-d-legacy-removal-map.md. Delegated to stream-a and stream-d.
