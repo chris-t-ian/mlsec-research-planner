@@ -135,7 +135,15 @@ class ReplayChatOpenAI(ChatOpenAI):
     def _record(self, key: str, result: ChatResult) -> None:
         message = result.generations[0].message if result.generations else None
         if self.replay_store is not None and isinstance(message, AIMessage):
-            self.replay_store.put(key, self.model_name, self.replay_role, message)
+            try:
+                self.replay_store.put(key, self.model_name, self.replay_role, message)
+            except Exception:
+                # The answer was paid for and is still returned; the demo would miss this step.
+                logger.error(
+                    "Recording this LLM response FAILED (role=%s): demo mode will miss it.",
+                    self.replay_role,
+                    exc_info=True,
+                )
 
     def _generate(
         self,
