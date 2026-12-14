@@ -96,3 +96,105 @@ def test_replay_miss_reaching_app(monkeypatch: pytest.MonkeyPatch, exc: Exceptio
     assert FakeMessage.sent[-1] == demo_mode.REPLAY_MISS_LINE
     assert "not recorded for demo mode" in FakeMessage.sent[-1]
     assert "Traceback" not in FakeMessage.sent[-1]
+
+
+# ---------------------------------------------------------------- replay-miss run end
+
+
+def state_of(status: Any, report: Any = None) -> dict[str, Any]:
+    return {"status": status, "report": report, "llm_calls": []}
+
+
+def test_failed_with_miss_shows_miss_line_not_generic() -> None:
+    from run_end import STATUS_LINES, run_end_markdown
+
+    from mlsec_planner.contracts import RunStatus
+
+    out = run_end_markdown(state_of(RunStatus.FAILED), False, True)  # type: ignore[arg-type]
+    assert demo_mode.REPLAY_MISS_LINE in out
+    assert STATUS_LINES[RunStatus.FAILED] not in out
+
+
+def test_failed_with_llm_error_shows_generic_line() -> None:
+    from run_end import STATUS_LINES, run_end_markdown
+
+    from mlsec_planner.contracts import RunStatus
+
+    out = run_end_markdown(state_of(RunStatus.FAILED), False, False)  # type: ignore[arg-type]
+    assert STATUS_LINES[RunStatus.FAILED] in out
+    assert demo_mode.REPLAY_MISS_LINE not in out
+
+
+def test_finished_with_worker_miss_adds_one_line() -> None:
+    from run_end import STATUS_LINES, run_end_markdown
+
+    from mlsec_planner.contracts import RunStatus
+
+    s = state_of(RunStatus.COMPLETED)
+    out = run_end_markdown(s, False, True)  # type: ignore[arg-type]
+    assert out == "\n\n".join([STATUS_LINES[RunStatus.COMPLETED], demo_mode.WORKER_MISS_LINE])
+    assert "fewer sources" in out
+
+
+def test_no_miss_output_is_unchanged() -> None:
+    from run_end import STATUS_LINES, run_end_markdown
+
+    from mlsec_planner.contracts import RunStatus
+
+    s = state_of(RunStatus.COMPLETED)
+    assert run_end_markdown(s) == STATUS_LINES[RunStatus.COMPLETED]  # type: ignore[arg-type]
+    assert run_end_markdown(s, False, False) == STATUS_LINES[RunStatus.COMPLETED]  # type: ignore[arg-type]
+
+
+def test_sink_records_miss_per_run_and_marks_step() -> None:
+    from test_progress_render import run_inline, sink_and_layer
+
+    from mlsec_planner.events import (
+        FAILURE_KEY,
+        FAILURE_LLM_ERROR,
+        FAILURE_REPLAY_MISS,
+    )
+
+    a, la = sink_and_layer()
+    b, _lb = sink_and_layer()
+    c, _lc = sink_and_layer()
+    a.step_started("judge", "x", None)
+    a.step_finished("judge", None, {FAILURE_KEY: FAILURE_REPLAY_MISS})
+    b.step_finished("judge", None, {FAILURE_KEY: FAILURE_LLM_ERROR})
+    assert a.replay_miss_seen and not b.replay_miss_seen and not c.replay_miss_seen
+    close = next(e for e in la.log if e[0] == "close")
+    assert demo_mode.STEP_MISS_LINE in close[2]
+    run_inline(a.close_all())
+
+
+def header_chat(monkeypatch: pytest.MonkeyPatch, mode: str) -> Any:
+    chat = chat_module(monkeypatch, mode, True)
+
+    class Sink:
+        replay_miss_seen = False
+
+        async def suspend(self) -> None: ...
+        async def close_all(self) -> None: ...
+
+    async def done(*_a: Any, **_k: Any) -> Any:
+        return {"status": "completed", "llm_calls": []}
+
+    monkeypatch.setattr(chat, "run_planner", done)
+    monkeypatch.setattr(chat, "ProgressSink", lambda *_a, **_k: Sink())
+    monkeypatch.setattr(chat, "ChainlitLayer", lambda: None)
+    monkeypatch.setattr(chat.cl, "run_sync", None, raising=False)
+    return chat
+
+
+def test_handle_idea_header_off_has_none(monkeypatch: pytest.MonkeyPatch) -> None:
+    chat = header_chat(monkeypatch, "off")
+    asyncio.new_event_loop().run_until_complete(chat.handle_idea("idea"))
+    assert demo_mode.BADGE_REPLAY not in FakeMessage.sent
+    assert demo_mode.BADGE_RECORD not in FakeMessage.sent
+    assert len(FakeMessage.sent) == 1  # run end only
+
+
+def test_handle_idea_header_record(monkeypatch: pytest.MonkeyPatch) -> None:
+    chat = header_chat(monkeypatch, "record")
+    asyncio.new_event_loop().run_until_complete(chat.handle_idea("idea"))
+    assert FakeMessage.sent[0] == demo_mode.BADGE_RECORD

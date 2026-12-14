@@ -6,6 +6,8 @@ report the run ends with a friendly line from the final status; never a stack tr
 
 from __future__ import annotations
 
+from demo_mode import REPLAY_MISS_LINE, WORKER_MISS_LINE
+
 from mlsec_planner.agent.planner.report_markdown import render_report_markdown
 from mlsec_planner.contracts import PlannerState, RunStatus
 
@@ -28,17 +30,25 @@ def cost_line(state: PlannerState) -> str | None:
     return f"Cost: ${total:.4f} in {len(calls)} LLM calls."
 
 
-def run_end_markdown(state: PlannerState, timed_out: bool = False) -> str:
+def run_end_markdown(
+    state: PlannerState, timed_out: bool = False, replay_miss: bool = False
+) -> str:
+    """``replay_miss``: the run's ProgressSink saw a step_finished marked replay_miss."""
     report = state.get("report")
     parts: list[str] = []
     if report is not None:
         parts.append(render_report_markdown(report))
     else:
         status = state.get("status", RunStatus.RUNNING)
-        if timed_out and status == RunStatus.STOPPED_BY_USER:
+        if status == RunStatus.FAILED and replay_miss:
+            parts.append(REPLAY_MISS_LINE)
+        elif timed_out and status == RunStatus.STOPPED_BY_USER:
             parts.append(TIMEOUT_STOP_LINE)
         else:
             parts.append(STATUS_LINES.get(status, STATUS_LINES[RunStatus.RUNNING]))
+    finished = report is not None or state.get("status") == RunStatus.COMPLETED
+    if replay_miss and finished:  # a literature worker miss does not fail the run
+        parts.append(WORKER_MISS_LINE)
     cost = cost_line(state)
     if cost:
         parts.append(cost)

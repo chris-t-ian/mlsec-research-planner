@@ -108,4 +108,4 @@ async def handle_idea(idea: str) -> None:
         return
     finally:
         await sink.close_all()
-    await cl.Message(content=run_end_markdown(state, timeout["hit"])).send()
+    await cl.Message(content=run_end_markdown(state, timeout["hit"], sink.replay_miss_seen)).send()
