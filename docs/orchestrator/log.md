@@ -424,3 +424,4 @@
 - Spec demo badge (stream-d) after step 2 merge; delegated.
 - Review step 1 0fe7f9e: MERGE (byte-identical move, 18 tests AST-identical; step 3 note: agent/graph.py:74 and abtest/runner.py:45 import helpers via answer.py re-export). MERGED c0cd781; main: ===== 1878 passed, 3 skipped, 6 deselected, 1 xfailed, 1 warning in 40.65s =====
 - stream-d demo UI returned 876c5b4 (1890). Open (c): node-FAILED replay miss invisible to app. Decision: no contracts field; stream-a emits step_finished metadata failure=replay_miss (spec 2026-12-14-stream-a-replay-miss-signal.md); stream-d follow-up reads it. Review of 876c5b4 started in parallel.
+- Review demo UI 876c5b4: MERGE (miss handler dead code until core signal; gaps: no off/record handle_idea header test, unclosed event loops). MERGED dc38cd1; main: ===== 1890 passed, 3 skipped, 6 deselected, 1 xfailed, 1 warning in 42.70s =====
