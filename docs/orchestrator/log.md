@@ -394,3 +394,7 @@
 - stream-d 34324f1: allowlist sanitize_text (cap 1000, plain words, credential shapes dropped, 2 words after ':'/'=' dropped); 1841 passed. Re-review started.
 - Re-review 34324f1: MERGE. Residual (accepted): short/low-entropy values next to a keyword without colon can show; bare domains show. Usability follow-up: model names like Llama-3.1-8B-Instruct, Qwen2.5-7B-Instruct, arXiv:2508.21146 and quoted words are dropped as "[…]"; fix idea: length/mixing check per '-'/'.' segment + drop word after bearer/password/token/secret/key.
 - MERGED stream-d progress events: 97e6138, main 1841 passed, 3 skipped, 6 deselected, 1 xfailed.
+- Found: planner.design_enabled is false and designer.md / designer_user.md are DRAFT stubs (Chris-owned, out of section 4 scope). The live app therefore never reaches the designer, critic, Gate 2 or the Experiment Card. Escalated to Chris.
+- Demo mode: only the source HTTP cache exists (sources.demo_mode); LLM calls are not cached, so demo mode is not offline. Design decision asked (record/replay LLM cache in core vs checkpoint replay in app).
+- Legacy Q&A removal: cleanup-proposal says "removed in one commit when the UI switches to the planner graph"; cross-stream (core agent/graph.py, generation, rag_trace, tools/registry, abtest, eval/, scripts, app/main.py). Asked Chris for go + plan before writing the spec.
+- Delegated stream-d polish (specs/2026-12-14-stream-d-polish.md): model names in query display, timeout end message, AskUserMessage timeout tests, named-logger guard.
