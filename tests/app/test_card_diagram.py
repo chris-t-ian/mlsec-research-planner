@@ -224,7 +224,17 @@ def test_failed_quote_is_struck_through() -> None:
     assert "not found in source" in md and "~~" in md
 
 
-@pytest.mark.parametrize("module", ["card_model.py", "card_diagram.py", "card_markdown.py"])
+@pytest.mark.parametrize(
+    "module",
+    [
+        "card_model.py",
+        "card_diagram.py",
+        "card_markdown.py",
+        "gate1_model.py",
+        "run_end.py",
+        "planner_run.py",
+    ],
+)
 def test_pure_modules_import_no_chainlit_or_plotly(module) -> None:
     tree = ast.parse((APP / module).read_text())
     roots: set[str] = set()
@@ -233,7 +243,14 @@ def test_pure_modules_import_no_chainlit_or_plotly(module) -> None:
             roots |= {a.name.split(".")[0] for a in node.names}
         elif isinstance(node, ast.ImportFrom) and node.module:
             roots.add(node.module.split(".")[0])
-    assert not roots & {"chainlit", "plotly", "card_figure", "card_render"}
+    assert not roots & {
+        "chainlit",
+        "plotly",
+        "card_figure",
+        "card_render",
+        "gate1_render",
+        "planner_chat",
+    }
 
 
 def test_figure_json_is_valid() -> None:

@@ -63,7 +63,8 @@ def new_run_id() -> str:
     return f"app-{uuid.uuid4().hex[:10]}"
 
 
-def checkpoint_path(run_id: str, runs_dir: Path = RUNS_DIR) -> Path:
+def checkpoint_path(run_id: str, runs_dir: Path | None = None) -> Path:
+    runs_dir = RUNS_DIR if runs_dir is None else runs_dir  # resolved at call time
     runs_dir.mkdir(parents=True, exist_ok=True)
     return runs_dir / f"{run_id}.checkpoints.sqlite"
 

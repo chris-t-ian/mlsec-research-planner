@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import chainlit as cl
 from gate1_model import (
+    TIMEOUT_NOTICE,
     Gate1Action,
     Gate1View,
     actions_text,
@@ -34,13 +35,19 @@ async def ask_gate1(request: Gate1Request) -> Gate1Decision:
         answer = await cl.AskActionMessage(
             content=actions_text(view), actions=actions, timeout=3600
         ).send()
-        chosen = (answer or {}).get("payload", {}).get("action")
+        if answer is None:  # timeout: stop instead of asking forever with the wiring open
+            await cl.Message(content=TIMEOUT_NOTICE).send()
+            return Gate1Decision(action="stop")
+        chosen = answer.get("payload", {}).get("action")
         if chosen not in {a.value for a in view.actions}:
             continue
         refined: str | None = None
         if chosen == Gate1Action.REFINE:
             reply = await cl.AskUserMessage(content="Your refined idea:", timeout=3600).send()
-            refined = (reply or {}).get("output")
+            if reply is None:
+                await cl.Message(content=TIMEOUT_NOTICE).send()
+                return Gate1Decision(action="stop")
+            refined = reply.get("output")
         try:
             return decision_for_gate1(chosen, refined, view.pivots_left)
         except (ValidationError, ValueError):

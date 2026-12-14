@@ -23,6 +23,7 @@ CONTINUE_DESIGN_ANYWAY = (
 )
 REFINE_TEXT = "Refine: give a refined idea text; it counts as a pivot after a verdict."
 STOP_TEXT = "Stop: end the run here."
+TIMEOUT_NOTICE = "No answer arrived in time, so the run was stopped after inactivity."
 
 
 class Gate1Action(StrEnum):

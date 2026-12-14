@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, ClassVar
 
 import planner_run
 import pytest
@@ -121,6 +121,7 @@ async def _run(
     wiring = FakeWiring()
     monkeypatch.setattr(planner_run, "build_graph", lambda deps: graph)
     monkeypatch.setattr(planner_run, "RUNS_DIR", tmp_path / "runs" / "app")
+    assert planner_run.checkpoint_path("x").parent == tmp_path / "runs" / "app"
     paths: list[Any] = []
 
     def factory(settings: Any, path: Any) -> FakeWiring:
@@ -137,6 +138,7 @@ async def _run(
         run_id="app-test",
     )
     assert paths[0].name == "app-test.checkpoints.sqlite"
+    assert paths[0].is_relative_to(tmp_path)
     return result, wiring
 
 
@@ -173,3 +175,45 @@ def test_run_end_variants() -> None:
     md = run_end_markdown(state)
     assert "Research plan report" in md and "Cost: $0.0030 in 2 LLM calls." in md
     assert cost_line({}) is None
+
+
+class _NoAnswer:
+    def __init__(self, *a: Any, **k: Any) -> None:
+        pass
+
+    async def send(self) -> None:
+        return None
+
+
+class _Msg(_NoAnswer):
+    sent: ClassVar[list[str]] = []
+
+    def __init__(self, content: str = "", **k: Any) -> None:
+        _Msg.sent.append(content)
+
+
+@pytest.fixture
+async def chainlit_context() -> None:
+    from chainlit.context import init_http_context
+
+    init_http_context()
+
+
+async def test_gate_timeouts_stop(monkeypatch: pytest.MonkeyPatch, chainlit_context: None) -> None:
+    import card_render
+    import chainlit as cl
+    import gate1_render
+    from card_model import build_card
+    from gate1_model import TIMEOUT_NOTICE
+
+    async def fake_send_card(request: Any) -> Any:
+        return build_card(request)
+
+    monkeypatch.setattr(cl, "AskActionMessage", _NoAnswer)
+    monkeypatch.setattr(cl, "Message", _Msg)
+    monkeypatch.setattr(card_render, "send_card", fake_send_card)
+    _Msg.sent = []
+    d1 = await gate1_render.ask_gate1(gate1_request())
+    d2 = await card_render.ask_gate2(mia_request())
+    assert d1.action == "stop" and d2.action == "stop"
+    assert _Msg.sent.count(TIMEOUT_NOTICE) == 2

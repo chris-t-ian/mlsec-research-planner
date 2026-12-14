@@ -12,6 +12,7 @@ from card_diagram import THREAT_NO_SKETCH, pipeline_spec, threat_spec
 from card_figure import figure_from_spec
 from card_markdown import actions_text, card_markdown
 from card_model import ActionKind, ExperimentCard, build_card, decision_for
+from gate1_model import TIMEOUT_NOTICE
 from pydantic import ValidationError
 
 from mlsec_planner.contracts import Gate2Decision, Gate2Request
@@ -64,7 +65,10 @@ async def ask_gate2(request: Gate2Request) -> Gate2Decision:
         ]
         content = actions_text(card)
         answer = await cl.AskActionMessage(content=content, actions=actions, timeout=3600).send()
-        chosen = (answer or {}).get("payload", {}).get("action")
+        if answer is None:  # timeout: stop instead of asking forever with the wiring open
+            await cl.Message(content=TIMEOUT_NOTICE).send()
+            return Gate2Decision(action="stop")
+        chosen = answer.get("payload", {}).get("action")
         if chosen not in {a.value for a in card.actions}:
             continue
         feedback: str | None = None
@@ -72,7 +76,10 @@ async def ask_gate2(request: Gate2Request) -> Gate2Decision:
             reply = await cl.AskUserMessage(
                 content="What should the designer change?", timeout=3600
             ).send()
-            feedback = (reply or {}).get("output")
+            if reply is None:
+                await cl.Message(content=TIMEOUT_NOTICE).send()
+                return Gate2Decision(action="stop")
+            feedback = reply.get("output")
         try:
             return decision_for(chosen, feedback, card.revisions_left)
         except (ValidationError, ValueError):

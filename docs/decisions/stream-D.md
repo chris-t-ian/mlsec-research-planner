@@ -75,8 +75,14 @@ are in `docs/orchestrator/specs/2026-12-14-stream-d-experiment-card-delegation.m
 - Run id `app-<10 hex>`; checkpoints `runs/app/<run_id>.checkpoints.sqlite` (constant
   `RUNS_DIR` in app/, directory created on demand). No new settings key (config is not mine).
 - Budget: `initial_state` default (planner.run_budget_usd cap); no UI control in this task.
-- Sources: all enabled sources (`sources=None`), as the core default. The e2e script excludes
-  Semantic Scholar by default; the app does not. Open question for the orchestrator.
+- Sources: all enabled sources (`sources=None`). settings.yaml has
+  `semantic_scholar.enabled: false` (Chris, 2026-12-10), so the app and the e2e script both run
+  without Semantic Scholar today; they differ only once it is enabled.
+- Timeouts: an AskActionMessage / AskUserMessage that returns None (timeout) is treated as
+  stop at Gate 1 and Gate 2 (notice "stopped after inactivity"), so the run ends and the
+  wiring is closed instead of re-asking forever.
+- Refine is hidden at `pivots_left == 0`, also on the first Gate 1 of the last pivot. This is
+  stricter than core's `_parse_gate1` but matches the `Gate1Request` docstring.
 - Gate 1 refine: refined idea text only (edited plan out of scope). Refine with empty text, or
   at pivots_left == 0, is rejected in the UI and asked again; at 0 the action is omitted with
   the explicit line "Refine: not available, no pivots left."
