@@ -23,7 +23,7 @@ MAX = SETTINGS.limits.max_question_chars
 
 def test_valid_idea_is_normalized() -> None:
     assert prepare_idea("  Does\u200b Gen-LRA\u202e work?\x00 ", SETTINGS) == "Does Gen-LRA work?"
-    assert prepare_idea("\uff27en-LRA", SETTINGS) == "Gen-LRA"  # noqa: RUF001  NFKC
+    assert prepare_idea("\uff27en-LRA", SETTINGS) == "Gen-LRA"  # NFKC
 
 
 @pytest.mark.parametrize("bad", ["", "   \n\t ", "\u200b\u200d\ufeff", "\x00\x01"])
