@@ -117,7 +117,6 @@ def test_stop_round_today_and_alternative(tmp_path: Path) -> None:
     assert today == (2, "saturated")  # 2 new papers in round 2
     assert script.stop_round(rows, alt=1, today_min=3, max_rounds=3) == (3, "max_rounds")
     assert script.stop_round(rows, alt=2, today_min=3, max_rounds=3) == (2, "saturated")
-    assert script.stop_round(rows[:1], alt=0, today_min=3, max_rounds=3)[1].startswith("run ended")
 
 
 def test_output_is_deterministic_and_checkpoints_stay_untouched(tmp_path: Path) -> None:
@@ -139,3 +138,62 @@ def test_output_is_deterministic_and_checkpoints_stay_untouched(tmp_path: Path) 
     text = out1.read_text(encoding="utf-8")
     assert "## dev-x" in text and "## Summary" in text and "top-30 new >= 3" in text
     assert {p.name: p.read_bytes() for p in tmp_path.iterdir()} == before
+
+
+def row(rnd: int, new_today: int, new_top: int, top: set[str], pivot: int = 0) -> Any:
+    return script.RoundRow(
+        pivot=pivot,
+        round=rnd,
+        pool=10 * rnd,
+        new_today=new_today,
+        new_top=new_top,
+        ranks={},
+        top_ids=frozenset(top),
+    )
+
+
+def test_todays_rule_stops_at_max_rounds_or_when_the_run_ended() -> None:
+    rows = [row(1, 9, 5, set()), row(2, 9, 3, set()), row(3, 9, 1, set())]
+    assert script.stop_round(rows, alt=None, today_min=3, max_rounds=3) == (3, "max_rounds")
+    assert script.stop_round(rows[:1], alt=None, today_min=3, max_rounds=3) == (
+        1,
+        "run ended (not by this rule)",
+    )
+
+
+def run_of(label: str, rows: list[Any]) -> Any:
+    res = script.RunResult(label=label, idea_id="dev-x")
+    res.rows = rows
+    return res
+
+
+def test_summary_counts_lost_gained_saved_and_excludes_short_pivots() -> None:
+    lost_run = run_of(  # E enters the top only in round 3; alternative t=1 stops after round 2
+        "d/lost",
+        [row(1, 9, 5, set()), row(2, 9, 0, set()), row(3, 9, 4, {EXPECTED})],
+    )
+    gained_run = run_of(  # E leaves the top in round 3 (pushed out); t=1 stops after round 2
+        "d/gained",
+        [row(1, 9, 5, {NEIGHBOUR}), row(2, 9, 0, {NEIGHBOUR}), row(3, 9, 4, set())],
+    )
+    short_run = run_of("d/short", [row(1, 9, 5, set())])  # ended after round 1, rule says go on
+    lines = script.summarize([lost_run, gained_run, short_run], SETTINGS)
+    text = "\n".join(lines)
+    assert "Comparable pivots: 2 of 3 (excluded: 1" in text
+    assert "- d/short pivot 0: 1 round(s)" in text
+    assert "| today (all new >= 3) | 6 | 0 | 0 | 0 | 0 |" in text
+    assert "| top-30 new >= 1 | 4 | 2 | 2 | 1 | 1 |" in text
+    assert "| top-30 new >= 2 | 4 | 2 | 2 | 1 | 1 |" in text
+    assert "| top-30 new >= 5 | 4 | 2 | 2 | 1 | 1 |" in text  # round 2 has 0 new in all cases
+    assert f"- t=1, d/lost pivot 0: lost {EXPECTED} (stop round 2 instead of 3)" in text
+    assert f"- t=1, d/gained pivot 0: gained {NEIGHBOUR} (stop round 2 instead of 3)" in text
+
+
+def test_a_nonempty_wal_file_is_skipped_with_a_warning(tmp_path: Path) -> None:
+    make_runs(tmp_path)
+    (tmp_path / "run1.checkpoints.sqlite-wal").write_bytes(b"x")
+    results, skipped = script.collect([tmp_path], [item()], small_settings(3))
+    assert results == []
+    assert any("run1" in s and "WARNING: non-empty -wal" in s for s in skipped)
+    (tmp_path / "run1.checkpoints.sqlite-wal").write_bytes(b"")  # empty wal is fine
+    assert len(script.collect([tmp_path], [item()], small_settings(3))[0]) == 1

@@ -404,3 +404,9 @@ session prompts, not here.
 - Question: lost/gained. Choice: expected/neighbour paper inside the top 30 at today's stop round but not at the alternative's stop round (lost) or the reverse (gained), counted per pivot.
 - Question: Settings source. Choice: `Settings(_env_file=None)`, so .env is never read.
 - Runs with no findings/plan (20 bake-off, 1 e2e) and runs whose idea is not in dev.yaml are listed under Skipped, not analysed. All 70 files took about 12 s, so no restriction to a subset was needed.
+
+## 2026-12-14: saturation check, review fixes
+- Question: how to filter the 7 single-round e2e pivots (2026-12-09, older settings). Options: compare `literature.rounds` with max_lit_rounds; a settings snapshot (none stored in the checkpoint); a data rule. Choice: data rule "today's rule fires within the observed rounds" (saturated or max_lit_rounds reached). Reason: needs nothing the checkpoints lack and is the exact condition under which the alternatives are comparable. Excluded pivots are listed in the report; tables keep them.
+- Summary numbers are now emitted by the script (`summarize`), the proposal prose only references them.
+- Questions: non-empty `-wal` with immutable=1. Choice: skip the db with a "WARNING: non-empty -wal" line under Skipped (an immutable read ignores the wal and would be stale).
+- Tests added: lost/gained/saved counts and detail lines, exclusion list, max_rounds path of today's rule, wal skip. Removed the meaningless alt=0 case.

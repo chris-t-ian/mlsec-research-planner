@@ -49,6 +49,9 @@ def read_channel_values(path: Path) -> dict[str, Any] | str:
     is opened read-only and immutable: no -shm/-wal file is created, nothing is written."""
     from langgraph.checkpoint.sqlite import SqliteSaver
 
+    wal = path.with_name(path.name + "-wal")
+    if wal.is_file() and wal.stat().st_size > 0:
+        return "WARNING: non-empty -wal file, an immutable read would be stale; skipped"
     uri = f"file:{path.resolve().as_posix()}?mode=ro&immutable=1"
     try:
         with closing(sqlite3.connect(uri, uri=True, check_same_thread=False)) as conn:
@@ -137,7 +140,9 @@ def analyse_run(
     return result
 
 
-def stop_round(rows: Sequence[RoundRow], *, alt: int | None, today_min: int, max_rounds: int):
+def stop_round(
+    rows: Sequence[RoundRow], *, alt: int | None, today_min: int, max_rounds: int
+) -> tuple[int, str]:
     """(round, reason): first round whose rule says stop, else the last observed round."""
     for row in rows:
         count = row.new_today if alt is None else row.new_top
@@ -200,23 +205,50 @@ def render(
                     f"| {_rank_cell(row, item.neighbor_ids, top_n)} |"
                 )
         lines.append("")
-    # summary
-    pivots = [(r, rows) for r in results for rows in _by_pivot(r).values()]
+    lines += summarize(results, settings)
+    if skipped:
+        lines += ["## Skipped", "", *[f"- {s}" for s in sorted(skipped)], ""]
+    return "\n".join(lines)
+
+
+RUN_ENDED = "run ended"
+
+
+def summarize(results: list[RunResult], settings: Settings) -> list[str]:
+    """Summary lines. Comparable pivots = those on which today's rule fired (saturated or
+    max_lit_rounds reached) within the observed rounds; the others (e.g. runs stored under older
+    settings that stopped after round 1 although today's rule says continue) are listed and
+    excluded from every number."""
+    p = settings.planner
+    top_n, today_min, max_rounds = p.judge_max_papers, p.saturation_min_new_papers, p.max_lit_rounds
+    all_pivots = [(r, rows) for r in results for rows in _by_pivot(r).values()]
+
+    def today_stop(rows: Sequence[RoundRow]) -> tuple[int, str]:
+        return stop_round(rows, alt=None, today_min=today_min, max_rounds=max_rounds)
+
+    pivots = [(r, rows) for r, rows in all_pivots if not today_stop(rows)[1].startswith(RUN_ENDED)]
+    excluded = [(r, rows) for r, rows in all_pivots if (r, rows) not in pivots]
+    today = [today_stop(rows) for _, rows in pivots]
     total_rounds = sum(len(rows) for _, rows in pivots)
-    today = [
-        stop_round(rows, alt=None, today_min=today_min, max_rounds=max_rounds) for _, rows in pivots
-    ]
+    later = [row for _, rows in pivots for row in rows if row.round >= 2]
+    finals = [rows[-1].pool for _, rows in pivots]
     sat_any = sum(1 for _, rows in pivots if any(r.new_today < today_min for r in rows))
     sat_early = sum(1 for (k, why) in today if why == "saturated" and k < max_rounds)
-    lines += [
+    lines = [
         "## Summary",
         "",
-        f"Pivots analysed: {len(pivots)}; rounds observed: {total_rounds}; "
-        f"pivots with a round of fewer than {today_min} new papers: {sat_any}; "
-        f"pivots where today's rule stopped before max_lit_rounds ({max_rounds}): {sat_early}.",
+        f"Comparable pivots: {len(pivots)} of {len(all_pivots)} (excluded: {len(excluded)}, "
+        "listed below); every number in this section is over the comparable pivots only.",
         "",
-        "Rounds counted to the stop round of each rule (the observed rounds only; a run that "
-        "ended before the rule fired counts its last round). Saved = today's rounds minus the "
+        f"- Rounds observed: {total_rounds}; later rounds (round 2 and up): {len(later)}, of which "
+        f"{sum(1 for r in later if r.new_top == 0)} add no paper to the top {top_n} and "
+        f"{sum(1 for r in later if r.new_top <= 2)} add at most 2.",
+        f"- Final pool size per pivot: {min(finals, default=0)} to {max(finals, default=0)} "
+        "papers.",
+        f"- Pivots with a round of fewer than {today_min} new papers: {sat_any}; pivots where "
+        f"today's rule stopped before max_lit_rounds ({max_rounds}): {sat_early}.",
+        "",
+        "Rounds counted to the stop round of each rule. Saved = today's rounds minus the "
         "alternative's. Lost/gained = pivots where an expected/neighbour paper is in the top "
         f"{top_n} at today's stop round but not at the alternative's (lost), or the reverse "
         "(gained).",
@@ -256,12 +288,21 @@ def render(
     lines.append("")
     if details:
         lines += ["Lost/gained detail:", "", *details, ""]
-    if skipped:
-        lines += ["## Skipped", "", *[f"- {s}" for s in sorted(skipped)], ""]
-    return "\n".join(lines)
+    if excluded:
+        lines += [
+            "Excluded pivots (observed rounds end before today's rule would stop; stored under "
+            f"older settings, {max_rounds} rounds not reached and fewer than {today_min} new "
+            "papers not seen):",
+            "",
+            *[f"- {r.label} pivot {rows[0].pivot}: {len(rows)} round(s)" for r, rows in excluded],
+            "",
+        ]
+    return lines
 
 
-def collect(roots: Sequence[Path], items: Sequence[BenchmarkItem], settings: Settings):
+def collect(
+    roots: Sequence[Path], items: Sequence[BenchmarkItem], settings: Settings
+) -> tuple[list[RunResult], list[str]]:
     by_idea = {_fold(i.idea): i for i in items}
     results: list[RunResult] = []
     skipped: list[str] = []
