@@ -422,3 +422,4 @@
 - MERGED step 2: fc61db6. Removed custom_js claims.js line from .chainlit/config.toml on main (step 4 item). Main 1878 passed, 3 skipped, 6 deselected, 1 xfailed.
 - Flake: one full run after the config.toml commit reported 1 failed (test not captured; my chain committed on grep success, process gap: I now check the summary line for 'failed'). Three reruns green 1878. Suspect: a timing test under load. Watch for recurrence. stream-a step 1 returned 0fe7f9e (1908; citations.py, records.py full EvalRecord copy, 18 tests moved). Reviewer started.
 - Spec demo badge (stream-d) after step 2 merge; delegated.
+- Review step 1 0fe7f9e: MERGE (byte-identical move, 18 tests AST-identical; step 3 note: agent/graph.py:74 and abtest/runner.py:45 import helpers via answer.py re-export). MERGED c0cd781; main: ===== 1878 passed, 3 skipped, 6 deselected, 1 xfailed, 1 warning in 40.65s =====
