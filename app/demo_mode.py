@@ -22,6 +22,11 @@ REPLAY_MISS_LINE = (
     "This step was not recorded for demo mode, so the run stopped here. "
     "Please choose the recorded path, for example the gate decision that was recorded."
 )
+WORKER_MISS_LINE = (
+    "Part of the literature search was not recorded for demo mode, "
+    "so the result rests on fewer sources."
+)
+STEP_MISS_LINE = "- not recorded for demo mode"
 
 
 def badge(replay_mode: str) -> str | None:

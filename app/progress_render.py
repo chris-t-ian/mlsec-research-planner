@@ -19,6 +19,7 @@ from dataclasses import dataclass
 from typing import Any, Protocol
 
 import chainlit as cl
+from demo_mode import STEP_MISS_LINE
 from progress_model import (
     GROUP_LITERATURE,
     GROUP_NAMES,
@@ -27,6 +28,8 @@ from progress_model import (
     step_info,
     tool_view,
 )
+
+from mlsec_planner.events import FAILURE_KEY, FAILURE_REPLAY_MISS
 
 logger = logging.getLogger("app.planner")
 
@@ -87,6 +90,11 @@ class ProgressSink:
         self._open: list[_Open] = []
         self._counter = 0
         self._local = threading.local()  # step key of the worker running in this thread
+        self._replay_miss = False  # per run: a step finished with failure == replay_miss
+
+    @property
+    def replay_miss_seen(self) -> bool:
+        return self._replay_miss
 
     # -- EventSink (any thread)
 
@@ -105,18 +113,22 @@ class ProgressSink:
     ) -> None:
         info = step_info(step_id)
         lines = finish_lines(step_id, output, metadata)
+        miss = isinstance(metadata, dict) and metadata.get(FAILURE_KEY) == FAILURE_REPLAY_MISS
+        if miss:
+            self._replay_miss = True
+            lines.append(STEP_MISS_LINE)
         with self._send_lock:
             with self._lock:
                 entry = next((e for e in reversed(self._open) if e.step_id == step_id), None)
                 if entry is not None:
                     self._open.remove(entry)
             if entry is not None:
-                self._send(self._layer.close(entry.key, entry.lines + lines))
+                self._send(self._layer.close(entry.key, entry.lines + lines, error=miss))
             else:  # finished without a start event: show it as one closed step
                 parent = self._ensure_group(info.parent)
                 key = self._next_key(step_id)
                 self._send(self._layer.open(key, info.name, parent, lines))
-                self._send(self._layer.close(key, lines))
+                self._send(self._layer.close(key, lines, error=miss))
             if info.key == "literature_worker":
                 self._local.worker = None
             if info.key == "literature_round" and not _another_round(output):

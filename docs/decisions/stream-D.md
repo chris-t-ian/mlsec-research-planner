@@ -160,3 +160,6 @@ Decisions:
 ## 2026-12-14 Demo mode UI
 - Wording lives in app/demo_mode.py (pure). Badge at chat start (welcome) and as run header (handle_idea); the mismatch warning only at chat start.
 - Replay miss: detected by `isinstance(exc, ReplayMissError)` in handle_idea (GuardedReplayMissError is a subclass). Core nodes catch GuardedLLMCallError inside `guarded_call_in_node` and return only status FAILED (llm_client.py), so a miss inside a node never reaches the app as an exception and state carries no reason. Not detected by string or by "replay mode and FAILED" guess (stop rule (c), reported).
+
+## 2026-12-14 replay-miss run end
+- Question: error mark for a missed step, and when the worker-miss line shows. Choice: a missed step closes with error=True plus the line "not recorded for demo mode"; the worker-miss line shows only when the run finished (report or COMPLETED), never on STOPPED/BUDGET. Reason: a worker miss does not fail the run; other end states have their own line.
