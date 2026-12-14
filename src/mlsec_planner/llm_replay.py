@@ -87,8 +87,29 @@ def request_key(
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
+# response_metadata keys that are stored; anything else (headers, echoed request data) is dropped.
+RESPONSE_METADATA_ALLOWED = frozenset(
+    {
+        "model_name",
+        "model",
+        "finish_reason",
+        "system_fingerprint",
+        "id",
+        "service_tier",
+        "model_provider",
+        "token_usage",
+    }
+)
+
+
 def dump_message(message: AIMessage) -> str:
-    return json.dumps(message_to_dict(message), default=str)
+    """The message as JSON; response_metadata is reduced to RESPONSE_METADATA_ALLOWED."""
+    meta = {
+        k: v for k, v in (message.response_metadata or {}).items() if k in RESPONSE_METADATA_ALLOWED
+    }
+    return json.dumps(
+        message_to_dict(message.model_copy(update={"response_metadata": meta})), default=str
+    )
 
 
 def load_message(text: str) -> AIMessage:

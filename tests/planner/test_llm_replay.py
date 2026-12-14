@@ -325,16 +325,91 @@ def test_default_mode_is_off() -> None:
     assert Settings(_env_file=None).llm.replay_mode == "off"  # type: ignore[call-arg]
 
 
-def test_key_and_headers_are_never_stored(tmp_path: Path, provider: Provider) -> None:
-    ask(settings_for(tmp_path, "record"))
-    tool_client(settings_for(tmp_path, "record"), "main", [search]).llm.invoke_messages(
-        [HumanMessage(content="q")]
+def test_key_and_headers_are_never_stored(tmp_path: Path) -> None:
+    store = ReplayStore(tmp_path / STORE_FILE)
+    msg = AIMessage(
+        content="answer",
+        tool_calls=[{"name": "search", "args": {"query": "q"}, "id": "c1"}],
+        usage_metadata={"input_tokens": 1, "output_tokens": 1, "total_tokens": 2},
+        response_metadata={
+            "model_name": "a/m-1",
+            "finish_reason": "stop",
+            "authorization": f"Bearer {API_KEY}",
+            "headers": {"Authorization": f"Bearer {API_KEY}", "x-api-key": API_KEY},
+            "api_key": API_KEY,
+        },
     )
+    store.put("k", "a/m-1", "main", msg)
     with sqlite3.connect(tmp_path / STORE_FILE) as conn:
+        raw = conn.execute("SELECT message FROM llm_replay").fetchone()[0]
         conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
     blob = b"".join(p.read_bytes() for p in tmp_path.iterdir())
-    for needle in (API_KEY.encode(), b"Bearer", b"Authorization", b"authorization"):
+    for needle in (API_KEY.encode(), b"Bearer", b"uthorization", b"x-api-key", b"api_key"):
         assert needle not in blob
+    import json
+
+    stored = json.loads(raw)["data"]
+    assert set(stored["response_metadata"]) <= {"model_name", "finish_reason"}
+    assert stored["content"] == "answer"
+    assert store.get("k").tool_calls[0]["name"] == "search"  # type: ignore[union-attr]
+
+
+class _Handler:
+    """Callback handler that asks for streaming (on_llm_new_token), like LangGraph messages."""
+
+    def __init__(self) -> None:
+        self.tokens: list[str] = []
+
+    def __getattr__(self, name: str) -> Any:
+        return lambda *a, **k: None
+
+    raise_error = False
+    run_inline = True
+
+    def on_llm_new_token(self, token: str, **kwargs: Any) -> None:
+        self.tokens.append(token)
+
+
+def _all_paths(chat: Any, prompt: str) -> list[Any]:
+    import asyncio
+
+    h = _Handler()
+
+    async def a() -> list[Any]:
+        chunks = [c async for c in chat.astream(prompt)]
+        return [await chat.ainvoke(prompt), *chunks]
+
+    out = [chat.invoke(prompt), *list(chat.stream(prompt))]
+    out.append(chat.invoke(prompt, config={"callbacks": [h]}))
+    out.extend(asyncio.run(a()))
+    return out
+
+
+def test_every_call_path_is_recorded_and_replayed(
+    tmp_path: Path, provider: Provider, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def no_stream(*a: Any, **k: Any) -> Any:
+        raise AssertionError("provider streaming reached")
+
+    async def agen(
+        self: Any, messages: Any, stop: Any = None, run_manager: Any = None, **kw: Any
+    ) -> ChatResult:
+        return provider(self, messages, stop, run_manager, **kw)
+
+    monkeypatch.setattr(ChatOpenAI, "_astream", no_stream)
+    monkeypatch.setattr(ChatOpenAI, "_stream", no_stream)
+    monkeypatch.setattr(ChatOpenAI, "_agenerate", agen)
+    rec = _build("a/m-1", settings_for(tmp_path, "record"))
+    out = _all_paths(rec, "hello")
+    assert all(getattr(m, "content", None) == "plain text" for m in out)
+    assert db_rows(tmp_path) == 1  # every path used the same key and was recorded
+    calls = len(provider.calls)
+    assert calls >= 5
+
+    rep = _build("a/m-1", settings_for(tmp_path, "replay", key=None))
+    out = _all_paths(rep, "hello")
+    assert all(getattr(m, "content", None) == "plain text" for m in out)
+    assert len(provider.calls) == calls  # no provider call in replay
 
 
 def test_fallback_model_goes_through_the_store(tmp_path: Path, provider: Provider) -> None:

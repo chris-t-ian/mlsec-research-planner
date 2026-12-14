@@ -202,7 +202,11 @@ def _build(
     if mode == "off":
         return ChatOpenAI(**kwargs)
     store = ReplayStore(settings.paths.resolve().cache_dir / STORE_FILE)
-    return ReplayChatOpenAI(**kwargs, replay_mode=mode, replay_store=store, replay_role=role)
+    # disable_streaming: stream()/astream()/streaming callbacks fall back to one _generate /
+    # _agenerate call, so every path goes through the store and none reaches the provider.
+    return ReplayChatOpenAI(
+        disable_streaming=True, **kwargs, replay_mode=mode, replay_store=store, replay_role=role
+    )
 
 
 def get_chat_model(
