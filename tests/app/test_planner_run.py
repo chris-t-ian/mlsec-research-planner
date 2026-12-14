@@ -177,6 +177,16 @@ def test_run_end_variants() -> None:
     assert cost_line({}) is None
 
 
+def test_run_end_after_a_gate_timeout_has_its_own_line() -> None:
+    from run_end import TIMEOUT_STOP_LINE
+
+    state: Any = {"status": RunStatus.STOPPED_BY_USER}
+    md = run_end_markdown(state, timed_out=True)
+    assert md == TIMEOUT_STOP_LINE and "at your request" not in md
+    assert "at your request" in run_end_markdown(state)
+    assert "budget" in run_end_markdown({"status": RunStatus.BUDGET_EXHAUSTED}, timed_out=True)
+
+
 class _NoAnswer:
     def __init__(self, *a: Any, **k: Any) -> None:
         pass
@@ -219,6 +229,41 @@ async def test_gate_timeouts_stop(monkeypatch: pytest.MonkeyPatch, chainlit_cont
     assert _Msg.sent.count(TIMEOUT_NOTICE) == 2
 
 
+class _Choose(_NoAnswer):
+    choice = ""
+
+    async def send(self) -> dict[str, Any]:  # type: ignore[override]
+        return {"payload": {"action": _Choose.choice}}
+
+
+async def test_free_text_timeouts_stop_with_notice(
+    monkeypatch: pytest.MonkeyPatch, chainlit_context: None
+) -> None:
+    """Refine at Gate 1 and revise at Gate 2: the AskUserMessage times out (None)."""
+    import card_render
+    import chainlit as cl
+    import gate1_render
+    from card_model import build_card
+    from gate1_model import TIMEOUT_NOTICE
+
+    async def fake_send_card(request: Any) -> Any:
+        return build_card(request)
+
+    monkeypatch.setattr(cl, "AskActionMessage", _Choose)
+    monkeypatch.setattr(cl, "AskUserMessage", _NoAnswer)
+    monkeypatch.setattr(cl, "Message", _Msg)
+    monkeypatch.setattr(card_render, "send_card", fake_send_card)
+    hits: list[int] = []
+    _Msg.sent = []
+    _Choose.choice = "refine"
+    d1 = await gate1_render.ask_gate1(gate1_request(), lambda: hits.append(1))
+    _Choose.choice = "revise"
+    d2 = await card_render.ask_gate2(mia_request(), lambda: hits.append(2))
+    assert d1.action == "stop" and d2.action == "stop"
+    assert _Msg.sent.count(TIMEOUT_NOTICE) == 2
+    assert hits == [1, 2]
+
+
 def test_logging_guard_restores_root_level_and_handlers() -> None:
     """Self-contained: drive the guard by hand around a real configure_logging call."""
     import logging
@@ -229,9 +274,12 @@ def test_logging_guard_restores_root_level_and_handlers() -> None:
 
     root = logging.getLogger()
     outer_level, outer_handlers = root.level, list(root.handlers)
+    noisy = logging.getLogger("httpx")
+    noisy_level = noisy.level
     guard = logging_guard()
     next(guard)
     try:
+        noisy.setLevel(logging.ERROR if noisy_level != logging.ERROR else logging.DEBUG)
         root.setLevel(logging.CRITICAL)  # a known starting point inside the guard
         configure_logging("DEBUG")
         assert root.level == logging.DEBUG  # the leak is real
@@ -243,3 +291,4 @@ def test_logging_guard_restores_root_level_and_handlers() -> None:
             pass
     assert root.level == outer_level
     assert root.handlers == outer_handlers
+    assert noisy.level == noisy_level  # a named (noisy) logger gets its level back too

@@ -16,6 +16,7 @@ STATUS_LINES = {
     RunStatus.COMPLETED: "The run finished.",
     RunStatus.RUNNING: "The run ended without a final status.",
 }
+TIMEOUT_STOP_LINE = "The run was stopped because no answer arrived in time. Nothing more was done."
 RUN_FAILED = "The planner run failed before it finished. Details are in the server log."
 
 
@@ -27,14 +28,17 @@ def cost_line(state: PlannerState) -> str | None:
     return f"Cost: ${total:.4f} in {len(calls)} LLM calls."
 
 
-def run_end_markdown(state: PlannerState) -> str:
+def run_end_markdown(state: PlannerState, timed_out: bool = False) -> str:
     report = state.get("report")
     parts: list[str] = []
     if report is not None:
         parts.append(render_report_markdown(report))
     else:
         status = state.get("status", RunStatus.RUNNING)
-        parts.append(STATUS_LINES.get(status, STATUS_LINES[RunStatus.RUNNING]))
+        if timed_out and status == RunStatus.STOPPED_BY_USER:
+            parts.append(TIMEOUT_STOP_LINE)
+        else:
+            parts.append(STATUS_LINES.get(status, STATUS_LINES[RunStatus.RUNNING]))
     cost = cost_line(state)
     if cost:
         parts.append(cost)
