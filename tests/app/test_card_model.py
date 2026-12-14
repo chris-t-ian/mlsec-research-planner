@@ -1,0 +1,341 @@
+"""Experiment Card view model: check statuses, header, cases, parameter table, actions."""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+import pytest
+from card_fixtures import (
+    already_done_assessment,
+    estimate,
+    example_config,
+    finding,
+    mia_request,
+    prose_request,
+    stub_request,
+)
+from card_model import (
+    BANNER_NOT_EXECUTED,
+    BANNER_PLAN_ONLY,
+    BANNER_PROSE,
+    PARAM_NOTES,
+    ROWS,
+    ActionKind,
+    build_card,
+    decision_for,
+)
+from contract_factories import assessment, critic_finding, critic_report, design, quote
+from pydantic import ValidationError
+
+from mlsec_planner.contracts import CheckName, MIAGenLRAConfig
+
+DOC = Path(__file__).resolve().parents[2] / "docs" / "critic-checks.md"
+_ID_TO_CHECK = {
+    "Q": CheckName.QUOTE_MATCH,
+    "B": CheckName.BASELINE,
+    "S": CheckName.SEEDS,
+    "N": CheckName.SAMPLE_SIZE,
+    "C": CheckName.BUDGET,
+    "T": CheckName.TEMPLATE_RUNNABLE,
+    "O": CheckName.OVERCLAIMING,
+}
+
+
+def _row(card, key):
+    return next(r for r in card.checks if r.key == key)
+
+
+def test_applicability_table_pins_critic_checks_doc() -> None:
+    doc_ids = set(re.findall(r"^\| ([A-Z]\d) \|", DOC.read_text(), flags=re.M))
+    in_table = {rid for rows in ROWS.values() for ids in rows.values() for rid in ids}
+    assert doc_ids == in_table, "docs/critic-checks.md changed: update card_model.ROWS"
+    for template, rows in ROWS.items():
+        for check, ids in rows.items():
+            assert all(_ID_TO_CHECK[i[0]] is check for i in ids), (template, check)
+
+
+def test_mia_fixture_banner_and_t1_warning() -> None:
+    card = build_card(mia_request())
+    assert card.banner == BANNER_PLAN_ONLY
+    assert _row(card, "template_runnable").status == "warning"
+    assert card.title == "mia-tvae-cpu"
+    assert card.run_grid == "5 seeds x 1 generator = 5 runs"
+    assert card.counts.warnings == 1 and card.counts.blockers == 0
+    assert card.compute is not None and not card.compute.estimated
+
+
+def test_runnable_template_banner(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(MIAGenLRAConfig, "RUNNABLE", True)
+    assert build_card(mia_request(findings=[])).banner == BANNER_NOT_EXECUTED
+
+
+@pytest.mark.parametrize(
+    ("template", "check", "row_id"),
+    [
+        (t, c, r)
+        for t, rows in ROWS.items()
+        for c, ids in rows.items()
+        for r in ids
+        if t == "mia_gen_lra" and c is not CheckName.OVERCLAIMING
+    ],
+)
+@pytest.mark.parametrize("severity", ["warning", "blocker"])
+def test_status_per_row(template, check, row_id, severity) -> None:
+    card = build_card(mia_request(findings=[finding(check, row_id, severity)]))
+    assert _row(card, check.value).status == severity
+    assert card.row_status[row_id] == severity
+    others = [r for r in card.checks if r.key != check.value and r.key != "overclaiming_llm"]
+    assert all(r.status in {"pass", "not_applicable"} for r in others)
+
+
+def test_worst_severity_wins() -> None:
+    fs = [finding(CheckName.BASELINE, "B2"), finding(CheckName.BASELINE, "B1", "blocker")]
+    card = build_card(mia_request(findings=fs))
+    assert _row(card, "baseline").status == "blocker"
+    assert card.counts.blockers == 1 and card.counts.warnings == 1
+
+
+def test_no_finding_is_pass() -> None:
+    card = build_card(mia_request(findings=[]))
+    assert _row(card, "baseline").status == "pass"
+    assert card.counts.passed == len([r for r in card.checks if r.status == "pass"])
+
+
+@pytest.mark.parametrize("status", ["ok", "failed", "skipped_budget", "disabled"])
+def test_overclaim_llm_part_never_passes_when_not_run(status: str) -> None:
+    card = build_card(
+        mia_request(findings=[], critic=critic_report(findings=[], overclaim_status=status))
+    )
+    row = _row(card, "overclaiming_llm")
+    if status == "ok":
+        assert row.status == "pass" and row.detail is None
+    else:
+        assert row.status == "not_run" and row.detail == f"not run: {status}"
+    assert _row(card, "overclaiming_det").status == "pass"
+    not_counted = sum(1 for r in card.checks if r.status == "pass")
+    assert card.counts.passed == not_counted
+
+
+def test_overclaim_llm_finding_and_det_split() -> None:
+    fs = [
+        finding(CheckName.OVERCLAIMING, "O1", "blocker", ref="rationale"),
+        critic_finding(
+            check=CheckName.OVERCLAIMING,
+            origin="llm",
+            message="O3: claim too strong",
+            ref="claim",
+        ),
+    ]
+    card = build_card(mia_request(critic=critic_report(findings=fs, overclaim_status="ok")))
+    assert _row(card, "overclaiming_det").status == "blocker"
+    assert _row(card, "overclaiming_llm").status == "warning"
+
+
+def test_finding_without_row_id_is_kept() -> None:
+    f = critic_finding(check=CheckName.SEEDS, message="no id in this message")
+    card = build_card(mia_request(findings=[f]))
+    assert any(v.row_id is None and v.message == "no id in this message" for v in card.findings)
+    assert _row(card, "seeds").status == "warning"
+    assert card.counts.warnings == 1
+
+
+def test_prose_only_card() -> None:
+    card = build_card(prose_request())
+    assert card.banner == BANNER_PROSE
+    assert card.title == "Experiment design (no template)"
+    assert card.lead is None and card.params == () and card.compute is None
+    assert card.template_notice is not None
+    for key in ("baseline", "seeds", "sample_size", "budget"):
+        assert _row(card, key).status == "not_applicable"
+    assert card.checks and _row(card, "template_runnable").row_ids == ("T2",)
+    assert card.breadcrumb.startswith("prose-only")
+
+
+def test_stub_template_has_notice_and_no_table() -> None:
+    card = build_card(stub_request())
+    assert card.template_notice and card.params == ()
+    assert card.banner == BANNER_PLAN_ONLY
+    assert _row(card, "baseline").status == "not_applicable"
+    assert _row(card, "template_runnable").status == "warning"
+
+
+def test_estimate_none_shows_not_estimated() -> None:
+    card = build_card(mia_request())
+    assert card.compute is not None and not card.compute.estimated
+    assert card.compute.cpu_hours is None
+
+
+def test_nonrunnable_estimate_shows_basis_not_hours() -> None:
+    req = mia_request(design=design(config=example_config(), estimate=estimate(basis="my basis")))
+    comp = build_card(req).compute
+    assert comp is not None and not comp.estimated and comp.cpu_hours is None
+    assert comp.basis == "my basis"
+
+
+def test_error_and_already_done_and_unverified() -> None:
+    card = build_card(mia_request(error="decision rejected: feedback"))
+    assert card.error == "decision rejected: feedback"
+    assert not card.design_anyway
+    done = build_card(mia_request(assessment=already_done_assessment()))
+    assert done.design_anyway
+    unv = build_card(mia_request(assessment=assessment(failed_quotes=[quote()])))
+    assert "UNVERIFIED" in unv.verdict_line
+    assert all(not q.verified for e in unv.evidence for q in e.quotes)
+
+
+def test_quote_blockers_shown_under_verdict() -> None:
+    f = critic_finding(
+        check=CheckName.QUOTE_MATCH,
+        severity="blocker",
+        target="assessment",
+        message="Q2: verdict is UNVERIFIED",
+    )
+    card = build_card(mia_request(findings=[f]))
+    assert [q.row_id for q in card.quote_blockers] == ["Q2"]
+
+
+def test_verified_quote_marking() -> None:
+    card = build_card(mia_request())
+    assert card.evidence and all(q.verified for q in card.evidence[0].quotes)
+
+
+@pytest.mark.parametrize("name", list(MIAGenLRAConfig.model_fields))
+def test_param_table_matches_config(name: str) -> None:
+    cfg = example_config()
+    card = build_card(mia_request())
+    row = next(p for p in card.params if p.name == name)
+    value = getattr(cfg, name)
+    expected = ", ".join(map(str, value)) if isinstance(value, list) else str(value)
+    assert row.value == expected
+    fixed = name in MIAGenLRAConfig.FIXED_FIELDS
+    assert (row.set_by == "code") == fixed
+
+
+def test_param_table_has_one_row_per_field_in_order() -> None:
+    card = build_card(mia_request())
+    assert [p.name for p in card.params] == list(MIAGenLRAConfig.model_fields)
+
+
+def test_schema_bounds_from_metadata() -> None:
+    rows = {p.name: p for p in build_card(mia_request()).params}
+    assert rows["n_members"].bound == "250 to 40,000"
+    assert rows["generator"].bound == "one of tvae, ctgan"
+    assert rows["seeds"].bound == "length 3 to 20"
+    assert "one of dcr, dcr_diff, domias" in rows["baselines"].bound
+
+
+def test_param_notes_are_the_contract_comments() -> None:
+    src = (Path(__file__).resolve().parents[2] / "src/mlsec_planner/contracts.py").read_text()
+    notes = PARAM_NOTES["mia_gen_lra"]
+    for field, text in notes.items():
+        line = next(ln for ln in src.splitlines() if re.match(rf"\s+{field}: ", ln))
+        assert line.split("  # ", 1)[1] == text
+    rows = {p.name: p for p in build_card(mia_request()).params}
+    assert rows["generator_epochs"].rationale == ""
+    assert rows["k"].rationale == notes["k"]
+
+
+def test_param_check_column() -> None:
+    f = finding(CheckName.SAMPLE_SIZE, "N3")
+    rows = {p.name: p for p in build_card(mia_request(findings=[f])).params}
+    assert rows["n_synthetic"].check == "warn · N3"
+    assert rows["n_target_members"].check == "pass · sample_size"
+
+
+def test_actions_and_revisions_left() -> None:
+    card = build_card(mia_request())
+    assert card.actions == (ActionKind.APPROVE, ActionKind.REVISE, ActionKind.STOP)
+    none_left = build_card(mia_request(revisions_left=0))
+    assert ActionKind.REVISE not in none_left.actions
+
+
+def test_decisions() -> None:
+    assert decision_for("approve", None, 2).action == "approve"
+    assert decision_for("stop", "ignored", 2).feedback is None
+    d = decision_for("revise", " more seeds ", 1)
+    assert d.action == "revise" and d.feedback == "more seeds"
+    with pytest.raises(ValidationError):
+        decision_for("revise", "  ", 2)
+    with pytest.raises(ValueError, match="no revisions"):
+        decision_for("revise", "x", 0)
+
+
+def _request_for(template: str):
+    from contract_factories import backdoor_config, gate2_request, sae_config
+
+    if template == "sae_feature_suppression":
+        d = design(
+            topic="interpretability_robustness",
+            template=template,
+            config=sae_config(),
+            estimate=None,
+        )
+    else:
+        d = design(
+            topic="backdoors_hidden_objectives",
+            template=template,
+            config=backdoor_config(),
+            estimate=None,
+        )
+    return lambda findings: gate2_request(design=d, critic=critic_report(findings=findings))
+
+
+@pytest.mark.parametrize("severity", ["warning", "blocker"])
+@pytest.mark.parametrize(
+    ("template", "check", "row_id"),
+    [
+        (t, c, r)
+        for t, rows in ROWS.items()
+        if t in {"sae_feature_suppression", "backdoor_poisoning"}
+        for c, ids in rows.items()
+        if c is not CheckName.OVERCLAIMING
+        for r in ids
+    ],
+)
+def test_status_per_row_other_templates(template, check, row_id, severity) -> None:
+    card = build_card(_request_for(template)([finding(check, row_id, severity)]))
+    assert _row(card, check.value).status == severity
+    assert card.row_status[row_id] == severity
+
+
+def test_prose_only_rows() -> None:
+    for check, rid in ((CheckName.TEMPLATE_RUNNABLE, "T2"), (CheckName.QUOTE_MATCH, "Q1")):
+        base = prose_request()
+        req = base.model_copy(update={"critic": critic_report(findings=[finding(check, rid)])})
+        card = build_card(req)
+        assert _row(card, check.value).status == "warning"
+
+
+def test_not_run_is_never_pass() -> None:
+    card = build_card(
+        mia_request(findings=[], critic=critic_report(findings=[], overclaim_status="failed"))
+    )
+    assert card.check_status["overclaiming"] == "not_run"
+    warn = build_card(
+        mia_request(
+            critic=critic_report(
+                findings=[finding(CheckName.OVERCLAIMING, "O1")], overclaim_status="failed"
+            )
+        )
+    )
+    assert warn.check_status["overclaiming"] == "warning"
+
+
+def test_c1_only_on_compute_row_and_n_members_has_n3() -> None:
+    c1 = finding(CheckName.BUDGET, "C1")
+    card = build_card(mia_request(findings=[c1]))
+    rows = {p.name: p for p in card.params}
+    assert rows["n_members"].check == "pass · budget, sample_size"
+    assert rows["generator_epochs"].check == "pass · budget"
+    assert card.compute.check == "warn · C1"
+    n3 = build_card(mia_request(findings=[finding(CheckName.SAMPLE_SIZE, "N3")]))
+    assert {p.name: p for p in n3.params}["n_members"].check == "warn · N3"
+    c2 = build_card(mia_request(findings=[finding(CheckName.BUDGET, "C2", "blocker")]))
+    assert {p.name: p for p in c2.params}["generator_epochs"].check == "block · C2"
+
+
+def test_revise_unavailable_note() -> None:
+    none_left = build_card(mia_request(revisions_left=0))
+    assert none_left.revise_note == "Send back to designer: not available, no revisions left"
+    assert build_card(mia_request()).revise_note is None
