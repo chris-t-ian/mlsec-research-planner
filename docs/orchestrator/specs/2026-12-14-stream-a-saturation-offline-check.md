@@ -1,4 +1,4 @@
-# Spec 2026-12-14 stream-a: offline check of the saturation rule (DRAFT, waits for Chris's go)
+# Spec 2026-12-14 stream-a: offline check of the saturation rule (go: Chris 2026-12-14)
 
 Source: handoff section 10 ("Retrieval and judge context"): hypothesis that the saturation rule
 (another round only if the last round added >= planner.saturation_min_new_papers = 3 new unique

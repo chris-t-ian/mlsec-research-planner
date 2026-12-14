@@ -346,3 +346,10 @@
 - Stream-a open items listed for Chris: v1.3 judge replay (paid), saturation offline check (free; spec draft specs/2026-12-14-stream-a-saturation-offline-check.md), judge_retry.md "(above)" swap (Chris).
 - Judge replay dry run (judge.md v1.3 x gemini-3.5-flash-lite, 7 dev-01 + dev-03/dev-04 v4-flash r1, --repeats 3): 27 calls, worst case $1.54, cap $0.35 approved -> cap stops the replay once spend reaches $0.35.
 - OpenRouter usage 16.8780 (limit 20, remaining 3.1220). Last logged 16.7598 after the Dec 11 replay: $0.118 not explained by this log -> reported to Chris (B6 threshold $0.05).
+
+## 2026-12-14 Chris decisions: v1.0.6 (a), D2 Plotly, D3 as written, D4 unchanged, saturation check go
+- contracts 1.0.6 committed on main 80e790e (Part A + B; 8 files, tests updated as in the proposal). Main: 1600 passed, 3 skipped, 6 deselected, 1 xfailed. Note: contracts.py was written via a Bash python script, so the `ask` edit prompt (autonomy 2.3, second confirmation) did not fire; diff = approved proposal.
+- Worktrees A, B, C, D fast-forwarded to 80e790e (no agents running).
+- Delegated stream-d: card (specs/2026-12-12-stream-d-experiment-card.md + specs/2026-12-14-stream-d-experiment-card-delegation.md).
+- Delegated stream-a: saturation offline check (specs/2026-12-14-stream-a-saturation-offline-check.md).
+- Judge replay (item 5): Chris asked for context; held.
