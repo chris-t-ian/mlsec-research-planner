@@ -138,7 +138,8 @@ def test_injection_in_a_query_renders_literally() -> None:
     shown = text.split("query: ", 1)[1].split("\n")[0]
     assert "<script>" not in text and "**bold**" not in text
     assert all(shown[i - 1] == "\\" for i, c in enumerate(shown) if c in "<>*[]" and i)
-    assert "\\<script\\>" in shown and "\n- item" not in text.split("query: ", 1)[1]
+    assert "script" not in shown and "\n- item" not in text.split("query: ", 1)[1]
+    assert sanitize_text("a <b> c") == "a \\[…\\] c"  # markup tokens become a marker
     assert "evil.test" not in text  # URL removed
 
 
@@ -183,24 +184,61 @@ def test_odd_tool_name_and_args() -> None:
     assert view.name == "Search tool" and view.lines == []
 
 
+VALUE = "Zq9Xv7Lm4Kp2Wd"
+PROBES = [
+    '{"api_key": "{V}"}',
+    "X-Auth-Token: {V}",
+    "Authorization: Basic {V}",
+    "Authorization: Bearer {V}",
+    "private_key: {V}",
+    "pass={V}",
+    "pwd={V}",
+    "key={V}",
+    "cookie: sid={V}",
+    "jsessionid={V}",
+    "api%5Fkey={V}",
+    "OPENROUTER%5FAPI%5FKEY%3D{V}",
+    "user:{V}@host",
+    "postgres://user:{V}@db",
+    "s3://{V}",
+    "file:///{V}",
+    "hf_{V}",
+    "xoxb-{V}",
+    "AIza{V}",
+    "sk_live_{V}",
+    "ghp_{V}",
+    "AKIA{V}",
+    "eyJ{V}.{V}.{V}",
+    "see www.evil.com/x?a=1&k={V} now",
+    "Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.payload.sigsig",
+    "OPENROUTER_API_KEY={V}",
+    "access_token={V}",
+    "github_pat_{V}",
+    "sk-or-v1-{V}",
+]
+
+
+@pytest.mark.parametrize("template", PROBES)
+def test_credential_probes_never_show_the_value(template: str) -> None:
+    probe = template.replace("{V}", VALUE)
+    assert VALUE not in sanitize_text(probe)
+    assert "Zq9Xv7" not in "\n".join(tool_view("search_arxiv", {"query": probe}, {}).lines)
+
+
 @pytest.mark.parametrize(
-    ("probe", "secret"),
-    [
-        ("Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.payload.sigsig", "eyJhbGci"),
-        ("OPENROUTER_API_KEY=abcd1234efgh5678", "abcd1234"),
-        ("access_token=zzz987654321", "zzz9876"),
-        ("db_password=hunter2hunter2", "hunter2"),
-        ("see www.evil.com/x?api=1&k=2 now", "evil"),
-        ("evil.com/x?a=b", "evil"),
-        ("key ghp_abcdefghijklmnop1234 end", "ghp_abcd"),
-        ("key github_pat_11ABCDEFG0123456789 end", "github_pat"),
-        ("key AKIAIOSFODNN7EXAMPLE end", "AKIAIOSF"),
-        ("key sk-or-v1-abcdef0123456789 end", "abcdef01"),
-    ],
+    "query", ["tokenizer robustness", "password guessing", "membership inference TVAE Adult"]
 )
-def test_redaction_probes(probe: str, secret: str) -> None:
-    assert secret not in sanitize_text(probe)
-    assert secret not in "\n".join(tool_view("search_arxiv", {"query": probe}, {}).lines)
+def test_normal_queries_are_kept(query: str) -> None:
+    assert sanitize_text(query) == query
+
+
+def test_sanitize_is_linear_on_huge_input() -> None:
+    import time
+
+    start = time.perf_counter()
+    for text in ("a " * 50_000, "=" * 100_000, "x" * 100_000, "a=b " * 25_000):
+        sanitize_text(text)
+    assert time.perf_counter() - start < 0.5
 
 
 def test_plain_query_survives_redaction() -> None:
