@@ -387,3 +387,4 @@
 - Full suite worktree D at 1b826f0: 1757 passed. (My merge script refused on "1 xfailed" matching "failed"; merged by hand.)
 - MERGED stream-d planner wiring + Gate 1 + run end: a3d63de, main 1763 passed, 3 skipped, 6 deselected, 1 xfailed (94 s; load gone).
 - Spec written and delegated: specs/2026-12-14-stream-d-progress-events.md (queue 5 part 2).
+- stream-d returned 9481977, 88daacb (progress model + ProgressSink; full suite 1806 passed). Notes: gate step shown twice (core re-emits after resume); LogSink now unused; chainlit import at test module level loads .env at collection (render test imports lazily). Optional core idea (not requested): worker step id on tool_result. Reviewer started.
