@@ -232,11 +232,51 @@ def test_normal_queries_are_kept(query: str) -> None:
     assert sanitize_text(query) == query
 
 
+@pytest.mark.parametrize(
+    "query",
+    [
+        "attacks on Llama-3.1-8B-Instruct",
+        "Qwen2.5-7B-Instruct jailbreak",
+        "Meta-Llama-3-8B-Instruct fine-tuning",
+        "see arXiv:2508.21146 and arxiv:2401.01234v2",
+        "secret sharing and key recovery",
+    ],
+)
+def test_model_names_and_arxiv_ids_are_kept(query: str) -> None:
+    assert sanitize_text(query) == query
+
+
+@pytest.mark.parametrize(
+    "probe", ["bearer abc", "Bearer Zq9Xv7Lm", "password hunter2", "my Token aB3dE", "key Zq9X"]
+)
+def test_word_after_a_secret_word_is_dropped_without_colon(probe: str) -> None:
+    out = sanitize_text(probe)
+    assert out.split()[-1] == "\\[…\\]"
+
+
+def test_hyphen_grouped_value_is_dropped() -> None:
+    """Decision: dropped (three or more letter-digit groups), shown nothing of the value."""
+    out = sanitize_text("use Zq9X-v7Lm-4Kp2-Wd99 now")
+    assert "Zq9X" not in out and "Wd99" not in out
+
+
+def test_arxiv_form_is_the_only_colon_token() -> None:
+    assert "evil" not in sanitize_text("arXiv:evil.com")
+    assert "https" not in sanitize_text("arXiv:https://evil.test")
+
+
 def test_sanitize_is_linear_on_huge_input() -> None:
     import time
 
     start = time.perf_counter()
-    for text in ("a " * 50_000, "=" * 100_000, "x" * 100_000, "a=b " * 25_000):
+    for text in (
+        "a " * 50_000,
+        "=" * 100_000,
+        "x" * 100_000,
+        "a=b " * 25_000,
+        "bearer " * 20_000,
+        "a-b.c-" * 20_000,
+    ):
         sanitize_text(text)
     assert time.perf_counter() - start < 0.5
 

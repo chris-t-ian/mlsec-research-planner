@@ -48,6 +48,8 @@ _PREFIXES = (
     "eyJ",
     "www.",
 )
+_ARXIV = re.compile(r"^(?:arXiv|arxiv):\d{4}\.\d{4,5}(?:v\d{1,3})?$")
+_SECRET_WORDS = frozenset({"bearer", "password", "passwd", "token", "secret", "key"})
 MAX_INPUT = 1000
 MARKER = "[…]"
 _TRACEBACK = re.compile(r"Traceback \(most recent call last\)|\bFile \"[^\"]+\", line \d+")
@@ -190,33 +192,61 @@ def _clip(text: str, limit: int = MAX_TEXT) -> str:
     return text if len(text) <= limit else text[: limit - 1] + "…"
 
 
+def _mixed(seg: str) -> bool:
+    return any(c.isdigit() for c in seg) and any(c.isalpha() for c in seg)
+
+
+def _segment_credential(seg: str) -> bool:
+    return len(seg) >= 24 or (len(seg) >= 12 and _mixed(seg))
+
+
 def _credential_shaped(tok: str) -> bool:
+    """Per segment (split at ``-`` and ``.``) so model names like ``Qwen2.5-7B-Instruct`` pass;
+    a hyphen-grouped value with three or more letter-digit groups (``Zq9X-v7Lm-4Kp2-Wd99``)
+    is dropped as a whole."""
     if len(tok) >= 10 and tok.startswith(_PREFIXES):
         return True
     if tok.startswith("www."):
         return True
-    if len(tok) >= 24:
+    if sum(_mixed(g) for g in tok.split("-")) >= 3:
         return True
-    has_digit = any(c.isdigit() for c in tok)
-    has_alpha = any(c.isalpha() for c in tok)
-    return len(tok) >= 12 and has_digit and has_alpha
+    return any(_segment_credential(seg) for seg in re.split(r"[-.]", tok))
+
+
+def _secret_follows(tok: str) -> bool:
+    return tok.lower() in _SECRET_WORDS
+
+
+def _secret_value(tok: str, *, always: bool) -> bool:
+    """The word after ``bearer`` is always dropped; after the other secret words only when it
+    looks like a value (a digit or an interior capital), so ``password guessing`` survives."""
+    return always or any(c.isdigit() for c in tok) or any(c.isupper() for c in tok[1:])
 
 
 def sanitize_text(text: str, limit: int = MAX_TEXT) -> str:
     """Untrusted free text made safe for a Markdown step, by allowlist: only plain words
-    are kept; every other token (``=:/@%"{}?&\\`` or a scheme) and every credential-shaped
-    word becomes one marker, and so do the two words after a ``key:`` / ``key=`` token
-    (``Authorization: Basic <value>``). Input is capped first; all steps are linear."""
+    are kept (plus the single form ``arXiv:<id>``); every other token (``=:/@%"{}?&\\`` or a
+    scheme) and every credential-shaped word becomes one marker, and so do the two words
+    after a ``key:`` / ``key=`` token (``Authorization: Basic <value>``) and the value word
+    after ``bearer`` / ``password`` / ``token`` / ``secret`` / ``key`` without a colon. Input
+    is capped first; all steps are linear."""
     text = text[:MAX_INPUT]
     if _TRACEBACK.search(text):
         return "[hidden]"
     out: list[str] = []
     skip = 0
+    after: str | None = None  # the secret word just seen, if any
     for tok in text.split():
-        if _WORD.match(tok) and not _credential_shaped(tok):
+        prev, after = after, None
+        keep = (_WORD.match(tok) and not _credential_shaped(tok)) or _ARXIV.match(tok)
+        if keep:
             if skip:
                 skip -= 1
                 tok = MARKER
+            elif prev is not None and _secret_value(tok, always=prev == "bearer"):
+                tok = MARKER
+            elif _secret_follows(tok):
+                after = tok.lower()
         else:
             skip = 2 if tok.endswith((":", "=")) else 0
             tok = MARKER
