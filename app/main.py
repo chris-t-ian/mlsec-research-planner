@@ -22,6 +22,7 @@ from chainlit.data.sql_alchemy import SQLAlchemyDataLayer
 from chainlit.input_widget import Select, Slider
 from chainlit.types import ThreadDict
 from chainlit.utils import utc_now
+from planner_chat import PLANNER_PROFILE, handle_idea, welcome
 from pydantic import ValidationError
 from render import (
     RAG_STEP_NAME,
@@ -158,7 +159,19 @@ async def chat_profiles(user: Any = None, language: Any = None) -> list[cl.ChatP
             default=True,
             starters=RESEARCH_STARTERS,
         ),
+        cl.ChatProfile(
+            name=PLANNER_PROFILE,
+            markdown_description=(
+                "Maps prior work for an ML security idea, gives a quote-backed verdict and "
+                "designs an experiment plan (nothing is executed)."
+            ),
+            icon="/public/favicon.svg",
+        ),
     ]
+
+
+def _is_planner_profile() -> bool:
+    return cl.user_session.get("chat_profile") == PLANNER_PROFILE
 
 
 def _chat_settings(settings: Settings, session: SessionState) -> cl.ChatSettings:
@@ -196,6 +209,9 @@ def _chat_settings(settings: Settings, session: SessionState) -> cl.ChatSettings
 
 @cl.on_chat_start
 async def on_chat_start() -> None:
+    if _is_planner_profile():
+        await welcome()
+        return
     try:
         settings = get_settings()
         session = _new_session(settings)
@@ -215,6 +231,8 @@ async def on_chat_start() -> None:
 @cl.on_chat_resume
 async def on_chat_resume(thread: ThreadDict) -> None:
     """A thread was reopened from the history sidebar: rebuild the session state."""
+    if _is_planner_profile():
+        return  # planner runs are not resumable from the history in this version
     try:
         settings = get_settings()
         session = _new_session(settings)
@@ -333,6 +351,9 @@ async def on_message(message: cl.Message) -> None:
         if not decision.allowed:
             logger.info("Rate limit hit (session %s)", cl.context.session.id)
             await cl.Message(content=decision.message).send()
+            return
+        if _is_planner_profile():
+            await handle_idea(message.content)
             return
         session = _session()
         root = cl.Step(name=ROOT_STEP_NAME, type="run", show_input=False)

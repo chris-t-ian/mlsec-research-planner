@@ -62,3 +62,29 @@ are in `docs/orchestrator/specs/2026-12-14-stream-d-experiment-card-delegation.m
   `generator_epochs` and `n_members` carry C2/C3; `n_members` also carries N3.
 - `not_run` has its own rank (above pass, below warning), so `check_status["overclaiming"]`
   is "not_run", never "pass", when O3 did not run and O1/O2 are clean.
+
+## 2026-12-14 Planner wiring + Gate 1 UI
+
+- Profile: "Research planner" is added next to the legacy profile; the legacy one stays the
+  default and its code path is untouched. `on_message` dispatches on `chat_profile` after the
+  rate limit (a planner run costs money, so it is limited the same way). Planner threads are
+  not resumable from the history (`on_chat_resume` returns early for them).
+- Loop in `app/planner_run.py` takes the gate UIs and the offload function as arguments, so it
+  imports no chainlit and is tested with a fake graph. `planner_chat.offload` wraps
+  `cl.make_async`. The graph is built and the wiring closed in `finally`.
+- Run id `app-<10 hex>`; checkpoints `runs/app/<run_id>.checkpoints.sqlite` (constant
+  `RUNS_DIR` in app/, directory created on demand). No new settings key (config is not mine).
+- Budget: `initial_state` default (planner.run_budget_usd cap); no UI control in this task.
+- Sources: all enabled sources (`sources=None`), as the core default. The e2e script excludes
+  Semantic Scholar by default; the app does not. Open question for the orchestrator.
+- Gate 1 refine: refined idea text only (edited plan out of scope). Refine with empty text, or
+  at pivots_left == 0, is rejected in the UI and asked again; at 0 the action is omitted with
+  the explicit line "Refine: not available, no pivots left."
+- Shared the card's evidence rendering: `evidence_entry_lines` (card_markdown) and the renamed
+  public `evidence_views` (card_model); `evidence_block` output is unchanged.
+- Run end: the core report Markdown when `report` is in the state, else a fixed status line
+  (stopped / budget / failed); the cost line sums `llm_calls`. Exceptions show a fixed
+  friendly line, details only in the log.
+- Test environment: a full `just test` stalled twice while other streams ran pytest on the
+  same machine (test_agent.py alone passes in 14 s); one transient failure in
+  tests/sources/test_openalex.py is the one already noted above (sources stream).
