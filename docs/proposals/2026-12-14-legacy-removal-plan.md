@@ -133,12 +133,12 @@ Counts from `pytest --collect-only`. "Delete" = tests only the removed module's 
 | test_security.py, test_output_filter.py, test_tools_citation_graph.py, test_core_skeleton.py | - | 0 | 0 | module-level tests, unchanged |
 | tests/app/* | - | 0 | 0 | no test there imports render or main; unchanged |
 
-Totals: 117 tests deleted, of which 8 are HELD (4 in test_agent, 4 in test_injection_e2e: the
+Totals: 118 tests deleted, of which 8 are HELD (4 in test_agent, 4 in test_injection_e2e: the
 security e2e tests named above) and are deleted only after Q1 is answered or a planner-path
-test replaces them; so 109 are deleted unconditionally. Up to 4 more conditional on Q3 (1 in
+test replaces them; so 110 are deleted unconditionally. Up to 4 more conditional on Q3 (1 in
 test_hardening, 3 streaming tests of test_generation if the types go). About 79 re-pointed
 (4 + 17 + 29 + 2 + 6 + 19 + 2; 54 of them import-only, the rest moved to new files, the logger
-rename is among the moved ones). Suite after: roughly 1883 - 117 = 1766, plus the new tests of Q1.
+rename is among the moved ones). Suite after: roughly 1883 - 118 = 1765, plus the new tests of Q1.
 
 ### Guarantees that lose their only end-to-end test (Chris decides, nothing silently dropped)
 
