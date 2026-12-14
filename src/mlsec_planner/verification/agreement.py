@@ -20,9 +20,9 @@ from pathlib import Path
 
 from pydantic import BaseModel, ValidationError
 
-from mlsec_planner.abtest.records import EvalRecord
 from mlsec_planner.abtest.stats import accuracy, cohens_kappa
 from mlsec_planner.models import JudgeLabel
+from mlsec_planner.verification.records import EvalRecord
 
 LABELS: tuple[JudgeLabel, ...] = ("supported", "partially_supported", "unsupported")
 SHORT = {"supported": "S", "partially_supported": "P", "unsupported": "U"}

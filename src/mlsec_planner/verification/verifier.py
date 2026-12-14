@@ -39,7 +39,6 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from mlsec_planner.config import VerificationConfig
 from mlsec_planner.events import EventSink, NullSink
-from mlsec_planner.generation.answer import GenerationError, parse_citations
 from mlsec_planner.generation.prompts import new_boundary, sanitize_source_text
 from mlsec_planner.llm import LLMCallError, StructuredLLM
 from mlsec_planner.models import (
@@ -52,6 +51,7 @@ from mlsec_planner.models import (
     VerificationInfo,
     VerificationPolicy,
 )
+from mlsec_planner.verification.citations import GenerationError, parse_citations
 from mlsec_planner.verification.claims import Claim, extract_claims, supported_rate
 
 logger = logging.getLogger(__name__)

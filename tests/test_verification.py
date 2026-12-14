@@ -9,11 +9,9 @@ from typing import Any
 
 import pytest
 
-from mlsec_planner.abtest.records import EvalRecord
 from mlsec_planner.abtest.runner import ResultStore, RunManifest, save_manifest
 from mlsec_planner.config import VerificationConfig
 from mlsec_planner.events import RecordingSink
-from mlsec_planner.generation.answer import GenerationError, make_sources, parse_citations
 from mlsec_planner.llm import LLMCallError
 from mlsec_planner.models import Answer, Chunk, ClaimCheck, Source, TokenUsage
 from mlsec_planner.verification.agreement import (
@@ -24,6 +22,7 @@ from mlsec_planner.verification.agreement import (
     render_agreement,
     sample_claims,
 )
+from mlsec_planner.verification.citations import GenerationError, make_sources, parse_citations
 from mlsec_planner.verification.claims import (
     Claim,
     badge_positions,
@@ -33,6 +32,7 @@ from mlsec_planner.verification.claims import (
     summary_line,
     supported_rate,
 )
+from mlsec_planner.verification.records import EvalRecord
 from mlsec_planner.verification.verifier import (
     FABRICATED,
     JudgeVerdict,
