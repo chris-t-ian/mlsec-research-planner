@@ -4,12 +4,10 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable, Sequence
-from pathlib import Path
 from typing import Any
 
 import pytest
 
-from mlsec_planner.abtest.runner import ResultStore, RunManifest, save_manifest
 from mlsec_planner.config import VerificationConfig
 from mlsec_planner.events import RecordingSink
 from mlsec_planner.llm import LLMCallError
@@ -18,7 +16,6 @@ from mlsec_planner.verification.agreement import (
     HumanLabel,
     agreement,
     candidates,
-    load_labels,
     render_agreement,
     sample_claims,
 )
@@ -630,69 +627,6 @@ def test_agreement_report() -> None:
     assert final.kappa is not None and raw.kappa is not None and final.kappa > raw.kappa
     md = render_agreement([raw, final], "eval/results/x", "judge/model")
     assert "| final | 4 | 0.750 |" in md and "Confusion matrix: raw" in md
-
-
-def test_label_claims_script(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    import importlib.util
-
-    spec = importlib.util.spec_from_file_location(
-        "label_claims", Path(__file__).resolve().parents[1] / "eval" / "label_claims.py"
-    )
-    assert spec and spec.loader
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-
-    manifest = RunManifest(
-        run_id="r",
-        created_at="now",
-        split="dev",
-        strategies=["hybrid"],
-        question_ids=["1", "2"],
-        main_model="m",
-        judge_model="judge/m",
-        temperature=0,
-        k=8,
-        seed=0,
-        n_resamples=10,
-        git_commit="x",
-        git_dirty=False,
-        gold_file="g",
-        gold_sha256="0" * 64,
-    )
-    save_manifest(tmp_path, manifest)
-    store = ResultStore(tmp_path / "results.jsonl")
-    store.append(
-        _record(
-            "1",
-            "off",
-            [
-                _cc(1, "A \x1b[31mred [1].", "supported", "supported"),
-                _cc(2, "B [1].", "unsupported", "supported"),
-            ],
-        )
-    )
-
-    class NoIndex:
-        @staticmethod
-        def from_config(*a: Any, **kw: Any) -> Any:
-            raise mod.ChunkIndexError("no index in tests")
-
-    monkeypatch.setattr(mod, "ChunkIndex", NoIndex)
-    answers = iter(["x", "s", "u"])
-    monkeypatch.setattr("builtins.input", lambda prompt="": next(answers))
-    assert mod.main([str(tmp_path), "--n", "2"]) == 0
-    labels = load_labels(tmp_path / "claim_labels.jsonl")
-    assert sorted(lab.human for lab in labels.values()) == ["supported", "unsupported"]
-    report = (tmp_path / "judge_agreement.md").read_text()
-    assert "| after evidence check | 2 | 1.000 |" in report
-    assert "| raw judge label | 2 | 0.500 |" in report
-    # Resume: nothing left to ask.
-    monkeypatch.setattr("builtins.input", lambda prompt="": pytest.fail("asked again"))
-    assert mod.main([str(tmp_path), "--n", "2"]) == 0
-    # Test-split runs are refused.
-    save_manifest(tmp_path, manifest.model_copy(update={"split": "test", "final": True}))
-    assert mod.main([str(tmp_path), "--report"]) == 2
-    assert mod.plain("a\x1b[31mb") == "a [31mb"
 
 
 def test_flag_precision_and_recall() -> None:

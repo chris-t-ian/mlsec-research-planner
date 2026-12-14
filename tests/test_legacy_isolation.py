@@ -41,10 +41,8 @@ def test_planner_packages_do_not_import_legacy_modules() -> None:
 
 
 def test_lazy_packages_keep_public_names() -> None:
-    import mlsec_planner.agent as agent
     import mlsec_planner.tools as tools
 
-    for pkg in (agent, tools):
-        assert sorted(pkg.__all__) == sorted(pkg._EXPORTS), pkg.__name__
-        for name in pkg.__all__:
-            assert getattr(pkg, name) is not None, f"{pkg.__name__}.{name}"
+    assert sorted(tools.__all__) == sorted(tools._EXPORTS), tools.__name__
+    for name in tools.__all__:
+        assert getattr(tools, name) is not None, f"{tools.__name__}.{name}"

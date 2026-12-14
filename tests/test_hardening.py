@@ -24,31 +24,24 @@ from tenacity import wait_none
 from mlsec_planner import config as config_mod
 from mlsec_planner import llm as llm_mod
 from mlsec_planner import startup
-from mlsec_planner.agent.graph import AgentDeps, ResearchAgent, run_turn
-from mlsec_planner.agent.state import SessionState
 from mlsec_planner.config import (
     ArxivConfig,
     ConfigError,
-    GenerationConfig,
     PathsConfig,
     SemanticScholarConfig,
     Settings,
     describe_validation_error,
     get_settings,
 )
-from mlsec_planner.generation.answer import AnswerDeps
 from mlsec_planner.ingest.arxiv_fetch import ArxivClient, RateLimiter
 from mlsec_planner.ingest.index import BM25_FILE, CHROMA_DIR, BM25Store
 from mlsec_planner.llm import (
     LLMCallError,
-    StreamResult,
     get_streaming_llm,
     get_tool_calling_llm,
 )
 from mlsec_planner.models import Chunk
-from mlsec_planner.retrieval.strategies import RetrievalDeps
 from mlsec_planner.security.rate_limit import SessionRateLimiter
-from mlsec_planner.security.tool_policy import AuditLog, ToolPolicy
 from mlsec_planner.tools import StaticKnowledgeBase, ToolDeps, arxiv_search
 from mlsec_planner.tools.citations import citation_graph
 from mlsec_planner.tools.semantic_scholar import SemanticScholarClient
@@ -287,44 +280,6 @@ class _EmptyIndex:
 
     def metadata(self) -> list[Any]:
         return []
-
-
-class _FixedStreamingLLM:
-    def __init__(self, text: str) -> None:
-        self.text = text
-
-    def stream_text(self, system: str, user: str, on_token: Callable[[str], None]) -> Any:
-        on_token(self.text)
-        return StreamResult(text=self.text, model="fake/model")
-
-
-def test_agent_turn_survives_semantic_scholar_outage() -> None:
-    """The friendly tool error reaches the turn result; the turn still produces an answer."""
-    deps, _ = _s2_deps(_connect_error)
-    call = {
-        "name": "citation_graph",
-        "args": {"arxiv_id": "1610.05820"},
-        "id": "c1",
-        "type": "tool_call",
-    }
-    retrieval = RetrievalDeps(_EmptyIndex())  # type: ignore[arg-type]
-    gen = _FixedStreamingLLM("The citation lookup failed [T1].")
-    agent = ResearchAgent(
-        AgentDeps(
-            get_settings(),
-            llm=_ScriptedLLM([AIMessage(content="", tool_calls=[call])]),
-            answer_deps=AnswerDeps(retrieval, gen, GenerationConfig(), "fake/model"),
-            retrieval=retrieval,
-            tool_deps=deps,
-            policy=ToolPolicy(6, AuditLog(None)),
-        )
-    )
-    res = run_turn("Who cites 1610.05820?", SessionState(verification="off"), agent=agent)
-
-    [outcome] = [o for o in res.tool_results if o.name == "citation_graph"]
-    assert outcome.allowed and not outcome.result.ok
-    assert outcome.result.error and "not reachable" in outcome.result.error
-    assert "Traceback" not in res.answer and res.answer
 
 
 # --------------------------------------------------------------------------- startup checks

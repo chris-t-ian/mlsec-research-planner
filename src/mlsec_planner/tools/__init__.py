@@ -1,7 +1,7 @@
 """Domain tools for the agent (LangChain StructuredTools returning ToolResult).
 
 Public names are resolved lazily (PEP 562) so that importing a subpackage such as
-`mlsec_planner.tools.sources` does not load the legacy tool registry.
+`mlsec_planner.tools.sources` does not load the legacy tool modules.
 """
 
 from __future__ import annotations
@@ -25,7 +25,6 @@ if TYPE_CHECKING:
         default_deps,
     )
     from mlsec_planner.tools.citations import citation_graph
-    from mlsec_planner.tools.registry import build_tools
 
 _EXPORTS: dict[str, str] = {
     "ArxivId": "mlsec_planner.tools.arxiv_ids",
@@ -41,7 +40,6 @@ _EXPORTS: dict[str, str] = {
     "ToolDeps": "mlsec_planner.tools.base",
     "default_deps": "mlsec_planner.tools.base",
     "citation_graph": "mlsec_planner.tools.citations",
-    "build_tools": "mlsec_planner.tools.registry",
 }
 
 __all__ = [
@@ -54,7 +52,6 @@ __all__ = [
     "arxiv_ingest_request",
     "arxiv_search",
     "bibtex_export",
-    "build_tools",
     "citation_graph",
     "confirm_ingest",
     "default_deps",
