@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 import chainlit as cl
 from gate1_model import (
     TIMEOUT_NOTICE,
@@ -16,6 +18,14 @@ from pydantic import ValidationError
 
 from mlsec_planner.contracts import Gate1Decision, Gate1Request
 
+
+async def timed_out(on_timeout: Callable[[], None] | None) -> None:
+    """A gate question ran into its timeout: tell the user, tell the caller."""
+    if on_timeout is not None:
+        on_timeout()
+    await cl.Message(content=TIMEOUT_NOTICE).send()
+
+
 _LABELS = {
     Gate1Action.CONTINUE: "Continue",
     Gate1Action.REFINE: "Refine idea",
@@ -23,7 +33,9 @@ _LABELS = {
 }
 
 
-async def ask_gate1(request: Gate1Request) -> Gate1Decision:
+async def ask_gate1(
+    request: Gate1Request, on_timeout: Callable[[], None] | None = None
+) -> Gate1Decision:
     """Show Gate 1 and return the user's decision. Never returns None."""
     view: Gate1View = build_gate1_view(request)
     await cl.Message(content=gate1_markdown(view)).send()
@@ -36,7 +48,7 @@ async def ask_gate1(request: Gate1Request) -> Gate1Decision:
             content=actions_text(view), actions=actions, timeout=3600
         ).send()
         if answer is None:  # timeout: stop instead of asking forever with the wiring open
-            await cl.Message(content=TIMEOUT_NOTICE).send()
+            await timed_out(on_timeout)
             return Gate1Decision(action="stop")
         chosen = answer.get("payload", {}).get("action")
         if chosen not in {a.value for a in view.actions}:
@@ -45,7 +57,7 @@ async def ask_gate1(request: Gate1Request) -> Gate1Decision:
         if chosen == Gate1Action.REFINE:
             reply = await cl.AskUserMessage(content="Your refined idea:", timeout=3600).send()
             if reply is None:
-                await cl.Message(content=TIMEOUT_NOTICE).send()
+                await timed_out(on_timeout)
                 return Gate1Decision(action="stop")
             refined = reply.get("output")
         try:

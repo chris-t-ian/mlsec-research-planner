@@ -7,12 +7,14 @@ no ``Gate2Request`` reaches the UI there (see docs/decisions/stream-D.md).
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 import chainlit as cl
 from card_diagram import THREAT_NO_SKETCH, pipeline_spec, threat_spec
 from card_figure import figure_from_spec
 from card_markdown import actions_text, card_markdown
 from card_model import ActionKind, ExperimentCard, build_card, decision_for
-from gate1_model import TIMEOUT_NOTICE
+from gate1_render import timed_out
 from pydantic import ValidationError
 
 from mlsec_planner.contracts import Gate2Decision, Gate2Request
@@ -55,7 +57,9 @@ async def send_card(request: Gate2Request) -> ExperimentCard:
     return card
 
 
-async def ask_gate2(request: Gate2Request) -> Gate2Decision:
+async def ask_gate2(
+    request: Gate2Request, on_timeout: Callable[[], None] | None = None
+) -> Gate2Decision:
     """Show the card and return the user's decision. Never returns None."""
     card = await send_card(request)
     while True:
@@ -66,7 +70,7 @@ async def ask_gate2(request: Gate2Request) -> Gate2Decision:
         content = actions_text(card)
         answer = await cl.AskActionMessage(content=content, actions=actions, timeout=3600).send()
         if answer is None:  # timeout: stop instead of asking forever with the wiring open
-            await cl.Message(content=TIMEOUT_NOTICE).send()
+            await timed_out(on_timeout)
             return Gate2Decision(action="stop")
         chosen = answer.get("payload", {}).get("action")
         if chosen not in {a.value for a in card.actions}:
@@ -77,7 +81,7 @@ async def ask_gate2(request: Gate2Request) -> Gate2Decision:
                 content="What should the designer change?", timeout=3600
             ).send()
             if reply is None:
-                await cl.Message(content=TIMEOUT_NOTICE).send()
+                await timed_out(on_timeout)
                 return Gate2Decision(action="stop")
             feedback = reply.get("output")
         try:

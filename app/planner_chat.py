@@ -57,13 +57,18 @@ async def welcome() -> None:
 async def handle_idea(idea: str) -> None:
     sink = ProgressSink(ChainlitLayer(), cl.run_sync)  # one sink per run
 
+    timeout = {"hit": False}
+
+    def on_timeout() -> None:
+        timeout["hit"] = True
+
     async def gate1(request: Gate1Request) -> Gate1Decision:
         await sink.suspend()  # close the open steps before the gate UI
-        return await ask_gate1(request)
+        return await ask_gate1(request, on_timeout)
 
     async def gate2(request: Gate2Request) -> Gate2Decision:
         await sink.suspend()
-        return await ask_gate2(request)
+        return await ask_gate2(request, on_timeout)
 
     try:
         settings = get_settings()
@@ -85,4 +90,4 @@ async def handle_idea(idea: str) -> None:
         return
     finally:
         await sink.close_all()
-    await cl.Message(content=run_end_markdown(state)).send()
+    await cl.Message(content=run_end_markdown(state, timeout["hit"])).send()
