@@ -418,3 +418,5 @@
 - Re-review replay cache 0705324: MERGE (disable_streaming mutation-checked, response_metadata allowlist, 1908). Nits: async no_stream patched onto sync _stream; decision note omits "model"; record mode delivers writer stream as one chunk.
 - MERGED replay cache: dba7f97. Added llm.replay_mode: "off" to config/settings.yaml on main (bare off parsed as YAML false -> 21 collection errors; quoted, comment says so). Main 1908 passed, 3 skipped, 6 deselected, 1 xfailed.
 - Specs: removal step 1 (stream-a helper moves) and step 2 (stream-d app planner-only); demo badge after step 2 (both touch app/main.py). Delegated.
+- Review step 2 7a848de: MERGE (1878; on_chat_resume removal not a regression: planner resume was a no-op; reopened threads now read-only, Chris to confirm in click-through; nits: re-export gap in static check, weak "planner" assert, decision log not updated).
+- MERGED step 2: fc61db6. Removed custom_js claims.js line from .chainlit/config.toml on main (step 4 item). Main 1878 passed, 3 skipped, 6 deselected, 1 xfailed.
