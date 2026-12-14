@@ -398,3 +398,4 @@
 - Demo mode: only the source HTTP cache exists (sources.demo_mode); LLM calls are not cached, so demo mode is not offline. Design decision asked (record/replay LLM cache in core vs checkpoint replay in app).
 - Legacy Q&A removal: cleanup-proposal says "removed in one commit when the UI switches to the planner graph"; cross-stream (core agent/graph.py, generation, rag_trace, tools/registry, abtest, eval/, scripts, app/main.py). Asked Chris for go + plan before writing the spec.
 - Delegated stream-d polish (specs/2026-12-14-stream-d-polish.md): model names in query display, timeout end message, AskUserMessage timeout tests, named-logger guard.
+- stream-d polish returned d6cb2dd, 0995abb (1855 passed). Deviation: word after password/token/secret/key dropped only if it has a digit or interior capital (existing 'password guessing' test); bearer always. Reviewer started.
