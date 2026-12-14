@@ -11,9 +11,10 @@ from typing import Any, Literal, Protocol, TypeVar
 import openai
 from langchain_core.language_models import LanguageModelInput
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
+from langchain_core.outputs import ChatGeneration, ChatResult
 from langchain_core.runnables import Runnable
 from langchain_openai import ChatOpenAI
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, Field, SecretStr, ValidationError
 from tenacity import (
     RetryError,
     Retrying,
@@ -23,6 +24,8 @@ from tenacity import (
 )
 
 from mlsec_planner.config import Settings, get_settings
+from mlsec_planner.contracts import CONTRACTS_VERSION
+from mlsec_planner.llm_replay import STORE_FILE, ReplayMode, ReplayStore, free_copy, request_key
 from mlsec_planner.models import TokenUsage
 
 logger = logging.getLogger(__name__)
@@ -44,6 +47,18 @@ class LLMCallError(RuntimeError):
     def __init__(self, message: str = "", parsing_error: str | None = None) -> None:
         super().__init__(message)
         self.parsing_error = parsing_error
+
+
+REPLAY_MISS_MESSAGE = "This step was not recorded for demo mode."
+
+
+class ReplayMissError(LLMCallError):
+    """Replay mode found no recorded response for this request. Never retried, never sent."""
+
+    def __init__(
+        self, message: str = REPLAY_MISS_MESSAGE, parsing_error: str | None = None
+    ) -> None:
+        super().__init__(message, parsing_error)
 
 
 def _parsing_error_of(exc: BaseException | None) -> str | None:
@@ -86,20 +101,111 @@ def uses_prompt_cache(model: str, settings: Settings) -> bool:
     return settings.llm.prompt_cache and model.startswith(PROMPT_CACHE_PREFIXES)
 
 
-def _build(model: str, settings: Settings, *, cache: bool = False) -> ChatOpenAI:
+class ReplayChatOpenAI(ChatOpenAI):
+    """ChatOpenAI with a record/replay store under the model call (demo mode).
+
+    Sits below bind_tools / with_structured_output, so tools, schema and tool_choice arrive in
+    `kwargs` and are part of the key. `record`: real call, then store the raw response.
+    `replay`: never calls the provider; a miss raises ReplayMissError.
+    """
+
+    replay_mode: ReplayMode = "off"
+    replay_store: ReplayStore | None = Field(default=None, exclude=True)
+    replay_role: str | None = None
+    replay_contracts_version: str = CONTRACTS_VERSION
+
+    def _key(
+        self, messages: list[BaseMessage], stop: list[str] | None, kwargs: dict[str, Any]
+    ) -> str:
+        params = {
+            "temperature": self.temperature,
+            "max_tokens": self.max_tokens,
+            "extra_body": self.extra_body,
+            "stop": stop,
+            "call": kwargs,
+        }
+        return request_key(self.model_name, messages, params, self.replay_contracts_version)
+
+    def _lookup(self, key: str) -> ChatResult:
+        hit = self.replay_store.get(key) if self.replay_store else None
+        if hit is None:
+            raise ReplayMissError()
+        return ChatResult(generations=[ChatGeneration(message=free_copy(hit))])
+
+    def _record(self, key: str, result: ChatResult) -> None:
+        message = result.generations[0].message if result.generations else None
+        if self.replay_store is not None and isinstance(message, AIMessage):
+            self.replay_store.put(key, self.model_name, self.replay_role, message)
+
+    def _generate(
+        self,
+        messages: list[BaseMessage],
+        stop: list[str] | None = None,
+        run_manager: Any = None,
+        **kwargs: Any,
+    ) -> ChatResult:
+        if self.replay_mode == "off":
+            return super()._generate(messages, stop, run_manager, **kwargs)
+        key = self._key(messages, stop, kwargs)
+        if self.replay_mode == "replay":
+            return self._lookup(key)
+        result = super()._generate(messages, stop, run_manager, **kwargs)
+        self._record(key, result)
+        return result
+
+    async def _agenerate(
+        self,
+        messages: list[BaseMessage],
+        stop: list[str] | None = None,
+        run_manager: Any = None,
+        **kwargs: Any,
+    ) -> ChatResult:
+        if self.replay_mode == "off":
+            return await super()._agenerate(messages, stop, run_manager, **kwargs)
+        key = self._key(messages, stop, kwargs)
+        if self.replay_mode == "replay":
+            return self._lookup(key)
+        result = await super()._agenerate(messages, stop, run_manager, **kwargs)
+        self._record(key, result)
+        return result
+
+    def _stream(self, *args: Any, **kwargs: Any) -> Any:
+        if self.replay_mode == "replay":  # streamed answers are not recorded
+            raise ReplayMissError()
+        return super()._stream(*args, **kwargs)
+
+
+def _build(
+    model: str, settings: Settings, *, cache: bool = False, role: str | None = None
+) -> ChatOpenAI:
+    mode = settings.llm.replay_mode
     key = settings.openrouter_api_key
-    if key is None or not key.get_secret_value():
+    api_key: SecretStr
+    if mode == "replay":
+        # Offline: no request is ever made, so no key is needed (and none is used).
+        api_key = SecretStr("not-used-in-replay")
+    elif key is None or not key.get_secret_value():
         raise LLMConfigError("OPENROUTER_API_KEY is not set. Add it to your .env file.")
-    return ChatOpenAI(
-        model=model,
-        base_url=settings.llm.base_url,
-        api_key=key,
-        timeout=settings.llm.timeout_s,
-        max_retries=settings.llm.max_retries,
-        temperature=settings.llm.temperature,
-        max_tokens=settings.llm.max_tokens,
-        extra_body=dict(_AUTO_CACHE) if cache and uses_prompt_cache(model, settings) else None,
-        stream_usage=True,
+    else:
+        api_key = key
+    kwargs: dict[str, Any] = {
+        "model": model,
+        "base_url": settings.llm.base_url,
+        "api_key": api_key,
+        "timeout": settings.llm.timeout_s,
+        "max_retries": settings.llm.max_retries,
+        "temperature": settings.llm.temperature,
+        "max_tokens": settings.llm.max_tokens,
+        "extra_body": dict(_AUTO_CACHE) if cache and uses_prompt_cache(model, settings) else None,
+        "stream_usage": True,
+    }
+    if mode == "off":
+        return ChatOpenAI(**kwargs)
+    store = ReplayStore(settings.paths.resolve().cache_dir / STORE_FILE)
+    # disable_streaming: stream()/astream()/streaming callbacks fall back to one _generate /
+    # _agenerate call, so every path goes through the store and none reaches the provider.
+    return ReplayChatOpenAI(
+        disable_streaming=True, **kwargs, replay_mode=mode, replay_store=store, replay_role=role
     )
 
 
@@ -109,12 +215,12 @@ def get_chat_model(
     """Return the chat model for `role` (or `model`), falling back to the fallback model."""
     settings = settings or get_settings()
     model_name = model or getattr(settings.models, role)
-    primary = _build(model_name, settings)
+    primary = _build(model_name, settings, role=role)
     fallback_name = settings.models.fallback
     if fallback_name == model_name:
         return primary
     logger.debug("LLM role=%s model=%s fallback=%s", role, model_name, fallback_name)
-    return primary.with_fallbacks([_build(fallback_name, settings)])
+    return primary.with_fallbacks([_build(fallback_name, settings, role=role)])
 
 
 # --------------------------------------------------------------------------- structured output
@@ -282,7 +388,7 @@ class ChatStructuredLLM:
         )
         try:
             result = retrying(_once)
-        except AttemptRefused:
+        except (AttemptRefused, ReplayMissError):
             raise
         except RetryError as exc:
             cause = exc.last_attempt.exception()
@@ -366,7 +472,7 @@ class ChatToolCallingLLM:
         )
         try:
             return retrying(_once)
-        except AttemptRefused:
+        except (AttemptRefused, ReplayMissError):
             raise
         except RetryError as exc:
             cause = exc.last_attempt.exception()
@@ -387,12 +493,12 @@ def get_tool_calling_llm(
     settings = settings or get_settings()
     model_name = model or getattr(settings.models, role)
     primary: Runnable[LanguageModelInput, BaseMessage] = _build(
-        model_name, settings, cache=True
+        model_name, settings, cache=True, role=role
     ).bind_tools(list(tools))
     fallback_name = settings.models.fallback
     if fallback_name != model_name:
         primary = primary.with_fallbacks(
-            [_build(fallback_name, settings, cache=True).bind_tools(list(tools))]
+            [_build(fallback_name, settings, cache=True, role=role).bind_tools(list(tools))]
         )
     return ChatToolCallingLLM(primary, max_attempts=settings.llm.max_retries, model_name=model_name)
 
@@ -497,6 +603,8 @@ class ChatStreamingLLM:
         )
         try:
             return retrying(_once)
+        except ReplayMissError:
+            raise
         except RetryError as exc:
             cause = exc.last_attempt.exception()
             name = type(cause).__name__ if cause else "unknown"

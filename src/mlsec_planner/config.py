@@ -89,6 +89,12 @@ class LLMConfig(BaseModel):
         description="Ask Anthropic models for automatic prompt caching: repeated prompt "
         "prefixes (system prompt, earlier tool results) are billed at the cache-read rate.",
     )
+    replay_mode: Literal["off", "record", "replay"] = Field(
+        default="off",
+        description="Demo mode for LLM calls. off: normal. record: real call, the raw response "
+        "is stored under paths.cache_dir (llm_replay.sqlite3). replay: never touches the "
+        "network; a request that was not recorded raises ReplayMissError.",
+    )
 
 
 class PathsConfig(BaseModel):
