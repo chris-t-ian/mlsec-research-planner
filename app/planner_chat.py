@@ -13,6 +13,7 @@ from typing import Any
 
 import chainlit as cl
 from card_render import ask_gate2
+from demo_mode import REPLAY_MISS_LINE, badge, welcome_lines
 from gate1_render import ask_gate1
 from planner_run import run_planner
 from progress_render import ChainlitLayer, ProgressSink
@@ -22,7 +23,7 @@ from mlsec_planner.agent.planner.wiring import Wiring, build_graph_deps
 from mlsec_planner.config import ConfigError, Settings, get_settings
 from mlsec_planner.contracts import Gate1Decision, Gate1Request, Gate2Decision, Gate2Request
 from mlsec_planner.events import EventSink
-from mlsec_planner.llm import LLMConfigError
+from mlsec_planner.llm import LLMConfigError, ReplayMissError
 from mlsec_planner.retrieval.strategies import RetrievalDeps
 
 logger = logging.getLogger("app.planner")
@@ -49,8 +50,19 @@ async def offload(fn: Callable[..., Any], *args: Any) -> Any:
     return await cl.make_async(fn)(*args)
 
 
+def _mode_values() -> tuple[str, bool]:
+    settings = get_settings()
+    return settings.llm.replay_mode, settings.sources.demo_mode
+
+
 async def welcome() -> None:
     await cl.Message(content=WELCOME).send()
+    try:
+        lines = welcome_lines(*_mode_values())
+    except ConfigError:
+        return  # the run reports the setup error
+    if lines:
+        await cl.Message(content="\n\n".join(lines)).send()
 
 
 async def handle_idea(idea: str) -> None:
@@ -71,6 +83,9 @@ async def handle_idea(idea: str) -> None:
 
     try:
         settings = get_settings()
+        header = badge(settings.llm.replay_mode)
+        if header:
+            await cl.Message(content=header).send()
         state = await run_planner(
             settings,
             idea,
@@ -82,6 +97,10 @@ async def handle_idea(idea: str) -> None:
     except (ConfigError, LLMConfigError):
         logger.exception("Planner setup failed")
         await cl.Message(content=SETUP_ERROR).send()
+        return
+    except ReplayMissError:  # by type; GuardedReplayMissError is a subclass
+        logger.warning("Planner run stopped: step not recorded for demo mode")
+        await cl.Message(content=REPLAY_MISS_LINE).send()
         return
     except Exception:
         logger.exception("Planner run failed")

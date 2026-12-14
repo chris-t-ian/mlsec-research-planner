@@ -152,3 +152,11 @@ Decisions:
 - Question: orchestrator assumed `get_tool_calling_llm` becomes unused.
 - Finding: it stays used by agent/planner/llm_client.py; only the streaming types of llm.py become unused, and tests/planner/test_budget_guard_nodes.py imports them (stream A), so they stay for now (Q3).
 - Rule for held tests (removal plan): a Q&A e2e test whose security guarantee has no planner-path test is marked HELD and is deleted only after Q1 is answered or a planner-path test replaces it (8 tests: 4 in test_agent, 4 in test_injection_e2e).
+
+## 2026-12-14 Step 2 decisions (logged late, from review)
+- Profile selector dropped: the planner-only app has one flow, so the chat-profile choice (Q&A vs planner) had no remaining purpose.
+- `on_chat_resume` removed: a resumed thread cannot restore a LangGraph run (checkpoints are per run id, gates are live), so reopened threads are read-only history.
+
+## 2026-12-14 Demo mode UI
+- Wording lives in app/demo_mode.py (pure). Badge at chat start (welcome) and as run header (handle_idea); the mismatch warning only at chat start.
+- Replay miss: detected by `isinstance(exc, ReplayMissError)` in handle_idea (GuardedReplayMissError is a subclass). Core nodes catch GuardedLLMCallError inside `guarded_call_in_node` and return only status FAILED (llm_client.py), so a miss inside a node never reaches the app as an exception and state carries no reason. Not detected by string or by "replay mode and FAILED" guess (stop rule (c), reported).
