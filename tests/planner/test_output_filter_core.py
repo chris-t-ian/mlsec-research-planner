@@ -94,15 +94,17 @@ def test_filter_never_changes_stored_values_or_quote_verification() -> None:
     assert report.model_dump() == before
 
 
-def test_yaml_config_values_are_not_filtered() -> None:
-    """The report puts config YAML in a fenced block, untouched by escaping or filtering;
-    the app must not run escape_llm_text over config values (not markdown)."""
+def test_yaml_config_block_is_byte_identical_in_the_report() -> None:
+    """Config YAML is fenced and not markdown: neither escaping nor filtering touches it, and
+    the app must not run escape_llm_text over config values."""
+    import yaml
+
     report = f.research_report()
-    md = render_report_markdown(report)
-    assert "```yaml" in md
     cfg = report.design.config  # type: ignore[union-attr]
     assert cfg is not None
-    assert (
-        filter_llm_text("dataset: https://evil.example/d.csv")
-        != "dataset: https://evil.example/d.csv"
-    )
+    body = yaml.safe_dump(cfg.model_dump(mode="json"), sort_keys=False)
+    md = render_report_markdown(report)
+    assert f"```yaml\n{body.rstrip(chr(10))}\n```" in md
+    # a URL value in a config would be altered by the filter, so it must stay out of the path
+    url = "dataset: https://evil.example/d.csv"
+    assert filter_llm_text(url) != url

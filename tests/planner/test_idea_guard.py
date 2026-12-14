@@ -99,8 +99,13 @@ def test_node_fails_without_llm_call_on_invalid_idea(
     bad: str, caplog: pytest.LogCaptureFixture
 ) -> None:
     with caplog.at_level("WARNING"):
-        update, chat, _ = run_node(make_state(bad), [])
+        update, chat, sink = run_node(make_state(bad), [])
     assert update == {"status": RunStatus.FAILED}
+    [done] = [e for e in sink.events if e.kind == "step_finished"]
+    assert done.data["step_id"] == "planner" and done.data["output"] is None
+    assert set(done.data["metadata"]) == {"status", "reason"}
+    assert done.data["metadata"]["status"] == str(RunStatus.FAILED)
+    assert "idea" in done.data["metadata"]["reason"]
     assert chat.requests == []
     assert any("idea rejected" in r.message for r in caplog.records)
     assert "secretword" not in caplog.text  # the idea text is not logged
@@ -111,3 +116,33 @@ def test_node_guards_the_refined_idea_too() -> None:
     refine = Gate1Decision(action="refine", refined_idea="x " * MAX)
     update, chat, _ = run_node(make_state("ok idea", plans=[plan], gate1=refine), [])
     assert update == {"status": RunStatus.FAILED} and chat.requests == []
+
+
+BIDI_IDEA = "Does\u200b Gen-LRA\u202e work against\u2060 TVAE?"
+CLEAN_IDEA = "Does Gen-LRA work against TVAE?"
+
+
+def test_planner_returns_the_normalized_idea_for_state() -> None:
+    update, _, _ = run_node(make_state(BIDI_IDEA), [pf.structured_reply(f.plan_out())])
+    assert update["idea"] == CLEAN_IDEA
+
+
+def test_no_later_llm_call_or_report_sees_the_raw_idea() -> None:
+    """Planner -> state merge -> critic O3 and writer: the zero-width and bidi characters
+    reach no LLM call and not the stored report idea."""
+    from mlsec_planner.agent.planner.deps import CriticDeps, WriterDeps
+    from mlsec_planner.events import NullSink
+
+    update, planner_chat, _ = run_node(make_state(BIDI_IDEA), [pf.structured_reply(f.plan_out())])
+    state = make_state(BIDI_IDEA, design=f.design(), assessment=f.assessment()) | update
+    llm, critic_chat = pf.critic_llm_deps([pf.overclaim_reply()])
+    critic_deps = CriticDeps(SETTINGS, llm, NullSink(), prompts=pf.PROMPTS)
+    nodes.critic_node(state, critic_deps)  # type: ignore[arg-type]
+    writer = nodes.writer_node(state, WriterDeps(SETTINGS, NullSink()))  # type: ignore[arg-type]
+    requests = [*planner_chat.requests, *critic_chat.requests]
+    assert len(requests) == 2
+    for messages in requests:
+        text = "\n".join(str(m.content) for m in messages)
+        assert CLEAN_IDEA in text
+        assert not any(ch in text for ch in "\u200b\u202e\u2060")
+    assert writer["report"].idea == CLEAN_IDEA
