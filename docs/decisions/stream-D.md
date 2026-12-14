@@ -170,3 +170,7 @@ Decisions:
 - Render points (all escaped through escape_md, none unescaped): Gate 1 view (idea, restated idea, key terms, sub-questions, queries, assumptions, verdict, quotes, error); Gate 2 card (title, lead, rationale, expected outcome, falsified-if, threats, finding messages, critic and parameter table cells, evidence overlap/difference/quotes, error); run-end report (core render_report_markdown, escaped in core; its config YAML is a fenced block); progress step lines and tool output (sanitize_text allowlist, then escape_md). Unescaped free text rendered as markdown today: none.
 - Tests (tests/app/test_safe_text.py): per render point, an injected image, link, javascript: link, bare URL, www. address, e-mail and HTML tag parse (markdown-it, commonmark) to no image, link or HTML node, and contain no unescaped `://`, `www.` or `@` (GFM autolink literals; linkify is not installed, so these are checked textually). The checker is itself tested to fail on live links.
 - arXiv links: the app builds no paper links itself; escaped paper text stays literal (not clickable), as before.
+
+## 2026-12-14 Q1 app finish
+
+- Question: app-local escapes and idea check. Options: keep local copies / use core. Choice: all render points already import core escape_md (no local copies existed); sanitize_text ends in escape_md. check_idea now calls core prepare_idea; Gate 1 refined idea and Gate 2 feedback go through check_idea (reject: friendly message, ask again). Reason: spec items 1 and 3; autolink-safe output verified by autolinks() in tests/app/test_safe_text.py.

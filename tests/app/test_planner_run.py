@@ -292,3 +292,43 @@ def test_logging_guard_restores_root_level_and_handlers() -> None:
     assert root.level == outer_level
     assert root.handlers == outer_handlers
     assert noisy.level == noisy_level  # a named (noisy) logger gets its level back too
+
+
+class _Replies:
+    """AskUserMessage fake: returns the queued outputs in order."""
+
+    queue: ClassVar[list[str]] = []
+
+    def __init__(self, *a: Any, **k: Any) -> None: ...
+
+    async def send(self) -> dict[str, Any]:
+        return {"output": _Replies.queue.pop(0)}
+
+
+async def test_refined_idea_and_feedback_are_checked(
+    monkeypatch: pytest.MonkeyPatch, chainlit_context: None
+) -> None:
+    """Over-long free text is rejected with a friendly message and asked again; a valid text
+    reaches the decision normalized."""
+    import card_render
+    import chainlit as cl
+    import gate1_render
+    from card_model import build_card
+
+    async def fake_send_card(request: Any) -> Any:
+        return build_card(request)
+
+    monkeypatch.setattr(cl, "AskActionMessage", _Choose)
+    monkeypatch.setattr(cl, "AskUserMessage", _Replies)
+    monkeypatch.setattr(cl, "Message", _Msg)
+    monkeypatch.setattr(card_render, "send_card", fake_send_card)
+    _Msg.sent = []
+    _Choose.choice = "refine"
+    _Replies.queue = ["x " * 3000, "MIA on\u200b TVAE"]
+    d1 = await gate1_render.ask_gate1(gate1_request())
+    assert d1.refined_idea == "MIA on TVAE"
+    _Choose.choice = "revise"
+    _Replies.queue = ["y " * 3000, "use fewer seeds"]
+    d2 = await card_render.ask_gate2(mia_request())
+    assert d2.feedback == "use fewer seeds"
+    assert sum("too long" in m for m in _Msg.sent) == 2

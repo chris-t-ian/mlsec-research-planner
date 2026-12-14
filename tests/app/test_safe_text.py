@@ -8,7 +8,6 @@ Markdown renderer does and assert that no image, link, autolink or HTML element 
 from __future__ import annotations
 
 import re
-from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -33,6 +32,7 @@ from markdown_it import MarkdownIt
 from progress_model import tool_view
 from run_end import run_end_markdown
 
+from mlsec_planner.agent.planner.autolink_check import autolinks
 from mlsec_planner.config import get_settings
 
 IMG = "![x](https://evil.example/?q=SECRET)"
@@ -42,7 +42,10 @@ BARE = "https://evil.example/leak"
 WWW = "www.evil.example/leak"
 MAIL = "bob@evil.example"
 HTML = '<img src="https://evil.example/p.png"> <a href="https://evil.example">z</a>'
-EVIL = f"{IMG} {BAD_LINK} {JS_LINK} {BARE} {WWW} {MAIL} {HTML}"
+REF_LINK = "[click][r]\n\n[r]: https://evil.example/ref"
+ANGLE = "<https://evil.example/angle>"
+EURO = "€https://evil.example/euro"
+EVIL = f"{IMG} {BAD_LINK} {JS_LINK} {REF_LINK} {ANGLE} {BARE} {WWW} {MAIL} {EURO} {HTML}"
 
 _MD = MarkdownIt("commonmark").enable(["table", "strikethrough"])
 
@@ -59,6 +62,12 @@ def assert_no_live_link(md: str) -> None:
     walk(_MD.parse(md))
     # GFM autolink literals (needs linkify, not installed): scheme://, www., e-mail
     assert not re.search(r"(?<!\\)://|(?<!\\)\bwww\.|(?<!\\)@", md), "autolink literal"
+
+
+def assert_safe(md: str) -> None:
+    """Nothing the Chainlit frontend would autolink, and no live node in a Markdown parse."""
+    assert autolinks(md) == [], autolinks(md)
+    assert_no_live_link(md)
 
 
 def test_checker_detects_a_live_image_and_link() -> None:
@@ -190,4 +199,69 @@ async def test_invalid_idea_never_reaches_run_planner(monkeypatch: pytest.Monkey
     assert len(calls) == 1 and calls[0][1] == "MIA on TVAE"
 
 
-_ = SimpleNamespace  # keep import style uniform with sibling tests
+# ------------------------------------------------- autolink-safe at every render point
+
+
+def test_gate1_every_field_is_autolink_safe() -> None:
+    plan = research_plan(idea=EVIL, plan=plan_out(restated_idea=f"{EVIL} padding text"))
+    view = build_gate1_view(gate1_request(plan=plan, assessment=assessment(), error=EVIL))
+    q = view.sub_questions[0].model_copy(
+        update={"question": EVIL, "search_queries": [EVIL], "rationale": EVIL}
+    )
+    view = view.model_copy(
+        update={
+            "sub_questions": [q],
+            "key_terms": [EVIL],
+            "assumptions": [EVIL],
+            "avoid_paper_ids": [EVIL],
+            "verdict_label": EVIL,
+            "confidence": EVIL,
+        }
+    )
+    md = gate1_markdown(view)
+    assert "evil.example" in md
+    assert_safe(md)
+
+
+def test_card_title_lead_and_parameter_cells_are_autolink_safe() -> None:
+    card = build_card(mia_request())
+    row = card.params[0].model_copy(
+        update={k: EVIL for k in ("name", "value", "bound", "set_by", "rationale", "check")}
+    )
+    card = card.model_copy(update={"title": EVIL, "lead": EVIL, "params": [row]})
+    md = card_markdown(card)
+    assert "evil.example" in md
+    assert_safe(md)
+    cell_line = next(ln for ln in md.splitlines() if ln.startswith("| ") and "evil" in ln)
+    assert_safe(cell_line)
+
+
+def test_card_pipe_in_cell_is_autolink_safe() -> None:
+    card = build_card(mia_request())
+    row = card.params[0].model_copy(update={"value": "a|https://evil.example/x|b@evil.example"})
+    md = card_markdown(card.model_copy(update={"params": [row]}))
+    assert_safe(md)
+
+
+def test_sanitize_text_output_is_autolink_safe() -> None:
+    from progress_model import sanitize_text
+
+    for text in (EVIL, "see arXiv:2401.00001 and www.evil.example", "x@evil.example y"):
+        assert autolinks(sanitize_text(text)) == []
+
+
+def test_run_end_and_progress_are_autolink_safe() -> None:
+    state: Any = {"report": research_report(idea=EVIL), "status": "completed", "llm_calls": []}
+    assert_safe(run_end_markdown(state))
+    view = tool_view("search_arxiv", {"query": EVIL}, {"papers": 1})
+    assert autolinks("\n".join(view.lines)) == []
+
+
+def test_closest_work_quotes_are_autolink_safe() -> None:
+    plan = research_plan(idea="idea")
+    md = gate1_markdown(
+        build_gate1_view(gate1_request(plan=plan, assessment=assessment_with(EVIL, EVIL, EVIL)))
+    )
+    assert_safe(md)
+    req = mia_request(assessment=assessment_with(EVIL, EVIL, EVIL))
+    assert_safe(card_markdown(build_card(req)))
