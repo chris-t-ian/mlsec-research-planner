@@ -386,3 +386,4 @@
 - Re-review 3c044bd..1b826f0: MERGE (mutation-checked guard). Optional: named-logger restore not asserted; bare logging_state import depends on prepend import mode.
 - Full suite worktree D at 1b826f0: 1757 passed. (My merge script refused on "1 xfailed" matching "failed"; merged by hand.)
 - MERGED stream-d planner wiring + Gate 1 + run end: a3d63de, main 1763 passed, 3 skipped, 6 deselected, 1 xfailed (94 s; load gone).
+- Spec written and delegated: specs/2026-12-14-stream-d-progress-events.md (queue 5 part 2).
