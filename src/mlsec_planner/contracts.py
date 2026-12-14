@@ -12,6 +12,8 @@ v1.0.4: quote max_length = 1000 (before 500)
 v1.0.5: NoveltyOut.uncovered_dimension + NoveltyOut.dimension_conflict(); quote sanity bound
         1000 -> 2000 (a judge quote over 1000 chars still killed a whole answer);
         CONTRACTS_VERSION constant fixed (it had stayed at 1.0.2 since v1.0.3).
+v1.0.6: MIAGenLRAConfig.RUNNABLE = False (MIA core not implemented for the submission; the
+        config is a validated experiment plan); ADULT_N_RECORDS constant.
 Do not add `from __future__ import annotations`: the checkpoint coverage test resolves
 PlannerState with get_type_hints().
 
@@ -53,7 +55,7 @@ from pydantic import (
     model_validator,
 )
 
-CONTRACTS_VERSION = "1.0.5"
+CONTRACTS_VERSION = "1.0.6"
 
 # ---------------------------------------------------------------------------
 # Constants that define correctness (tunables such as top_k live in settings.yaml)
@@ -64,6 +66,7 @@ MAX_REVISIONS = 2
 MAX_JUDGE_RETRIES = 1  # decision 3: one retry on quote mismatch, then drop failing quotes
 MIN_SEEDS = 3
 MIN_EVENTS_AT_FPR = 10  # n_nonmembers * fpr must reach this for a TPR@FPR metric
+ADULT_N_RECORDS = 48_842  # Adult (UCI), train + test; Ward et al. 2025 setup
 
 # ---------------------------------------------------------------------------
 # Shared primitives
@@ -611,7 +614,9 @@ _FPR_OF_METRIC = {"tpr_at_fpr_1e-1": 1e-1, "tpr_at_fpr_1e-2": 1e-2}
 
 
 class MIAGenLRAConfig(ExperimentConfigBase):
-    """No-box MIA on synthetic tabular data (Gen-LRA). Implemented and tested.
+    """No-box MIA on synthetic tabular data (Gen-LRA). Schema only: a validated experiment
+    plan. The attack is not implemented (experiments/mia_gen_lra.py is a stub), so the
+    template is not runnable; loader, runner and critic T1 treat it like the other stubs.
 
     Setup and bounds follow Ward et al. 2025 (arXiv:2508.21146):
     - Main benchmark: 80/10/10 split into train T / holdout H / reference R, |S| = |T|,
@@ -625,11 +630,11 @@ class MIAGenLRAConfig(ExperimentConfigBase):
     Upper bounds are not a CPU guard; compute_estimate warns instead.
     - generator_epochs = Synthcity n_iter: defaults are 1000 (TVAE) and 2000 (CTGAN), with
       early stopping; SDV uses 300 epochs. Upper bound 2000 so the paper setup is expressible.
-    TODO(Chris): time one TVAE and one CTGAN fit at T=1000 and T=39k on the 2017 Mac.
+    Future work (runner): time TVAE and CTGAN fits before setting RUNNABLE = True;
     Synthcity vs SDV: document the defaults if SDV is used.
     """
 
-    RUNNABLE: ClassVar[bool] = True
+    RUNNABLE: ClassVar[bool] = False
     FIXED_FIELDS: ClassVar[frozenset[str]] = frozenset({"template", "dataset", "attack"})
 
     template: Literal["mia_gen_lra"] = "mia_gen_lra"

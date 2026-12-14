@@ -170,7 +170,8 @@ def test_clean_design_goes_straight_to_gate2(tmp_path: Path) -> None:
     g, chat, saver = make(round_(), tmp_path)
     request = request_of(run_to_gate2(g))
     assert request.critic.revision == 0 and len(chat.requests) == 2
-    assert [x.message[:3] for x in request.critic.findings] == ["C1:"]
+    # C1 (no estimate coefficients) and T1 (MIA not runnable, contracts v1.0.6): warnings only
+    assert [x.message[:3] for x in request.critic.findings] == ["C1:", "T1:"]
     saver.conn.close()
 
 

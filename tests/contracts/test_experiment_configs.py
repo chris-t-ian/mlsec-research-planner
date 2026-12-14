@@ -21,6 +21,7 @@ from contract_factories import (
 from pydantic import TypeAdapter, ValidationError
 
 from mlsec_planner.contracts import (
+    ADULT_N_RECORDS,
     TEMPLATES,
     TOPIC_TO_TEMPLATE,
     BackdoorPoisoningConfig,
@@ -69,6 +70,17 @@ def test_mia_valid_config_passes() -> None:
 def test_mia_rejects(override: dict[str, Any], fragment: str) -> None:
     with pytest.raises(ValidationError, match=fragment):
         MIAGenLRAConfig(**mia_config_data(**override))
+
+
+def test_no_template_is_runnable() -> None:
+    """contracts v1.0.6: the MIA core is not implemented; every config is a validated plan."""
+    assert MIAGenLRAConfig.RUNNABLE is False
+    assert not any(c.RUNNABLE for c in (SAEFeatureSuppressionConfig, BackdoorPoisoningConfig))
+
+
+def test_adult_record_count_matches_the_mia_docstring() -> None:
+    assert ADULT_N_RECORDS == 48_842
+    assert f"Adult = {ADULT_N_RECORDS:,} records" in (MIAGenLRAConfig.__doc__ or "")
 
 
 def test_mia_fpr_1e_2_accepts_exactly_1000_nonmembers() -> None:

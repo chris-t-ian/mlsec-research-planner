@@ -31,8 +31,11 @@ def _write(tmp_path: Path, data: object) -> Path:
     return p
 
 
-def test_load_example() -> None:
-    assert type(load_config(CPU)) is MIAGenLRAConfig
+def test_mia_example_validates_but_is_not_runnable() -> None:
+    """contracts v1.0.6: the MIA config is a validated plan; the loader refuses to run it."""
+    assert type(validate_config(CPU)) is MIAGenLRAConfig
+    with pytest.raises(ExperimentConfigError, match="not runnable"):
+        load_config(CPU)
 
 
 def test_missing_file(tmp_path: Path) -> None:

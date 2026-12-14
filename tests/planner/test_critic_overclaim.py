@@ -170,7 +170,8 @@ def test_failure_keeps_deterministic_findings_and_warns(steps: list[Any]) -> Non
     d = f.design(config=f.mia_config(baselines=["dcr_diff"]), estimate=f.estimate())
     out = run(deps, design=d)
     report = out["critic"]
-    assert [x.message[:3] for x in report.findings if x.origin == "deterministic"] == ["B1:", "B2:"]
+    det = [x.message[:3] for x in report.findings if x.origin == "deterministic"]
+    assert det == ["B1:", "B2:", "T1:"]  # T1: MIA not runnable since contracts v1.0.6
     assert overclaim.critic_warnings(report) == [overclaim.FAILED_WARNING]
     assert out["revisions"] == 1  # the deterministic blocker still routes
     assert "status" not in out  # not a run stop

@@ -157,8 +157,8 @@ def test_interrupt_carries_request_and_no_warning_when_o3_ran(tmp_path: Path) ->
     g, _, saver, result = at_gate2(design_round(), tmp_path, sink)
     request = request_of(result)
     assert request.revisions_left == MAX_REVISIONS and request.error is None
-    # the designer ran without estimate coefficients: only C1 (a warning) fires
-    assert [x.message[:3] for x in request.critic.findings] == ["C1:"]
+    # no estimate coefficients (C1) and MIA not runnable (T1, contracts v1.0.6): warnings only
+    assert [x.message[:3] for x in request.critic.findings] == ["C1:", "T1:"]
     assert request.design.revision == 0
     assert g.get_state(CFG).next == ("gate2",)
     started = [

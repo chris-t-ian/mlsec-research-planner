@@ -16,6 +16,7 @@ from mlsec_planner.contracts import (
     CheckName,
     CriticFinding,
     DesignOut,
+    MIAGenLRAConfig,
     Verdict,
 )
 
@@ -257,6 +258,12 @@ def test_t1_stub_template_and_t2_prose_only() -> None:
     assert ids(t1) == ["T1"] and (t1[0].severity, t1[0].ref) == ("warning", "template")
     t2 = cc.check_template_runnable(prose_only())
     assert ids(t2) == ["T2"] and (t2[0].severity, t2[0].ref) == ("warning", "topic")
+    t1_mia = cc.check_template_runnable(mia())  # contracts v1.0.6: MIA is a plan only
+    assert ids(t1_mia) == ["T1"] and (t1_mia[0].severity, t1_mia[0].ref) == ("warning", "template")
+
+
+def test_t1_silent_for_a_runnable_template(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(MIAGenLRAConfig, "RUNNABLE", True)
     assert cc.check_template_runnable(mia()) == []
 
 
