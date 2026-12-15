@@ -5,8 +5,7 @@ gives a quote-backed novelty verdict and designs an experiment as a **validated 
 plan**: a schema-validated YAML config plus a design text, shown as an Experiment Card for
 your approval. Experiments are planned, not executed (see Limitations).
 
-Course project (graded by live walkthrough). Builds on
-[MLsec-Research-Assistant](https://github.com/chris-t-ian/MLsec-Research-Assistant), whose
+Builds on [MLsec-Research-Assistant](https://github.com/chris-t-ian/MLsec-Research-Assistant), whose
 hybrid RAG, arXiv LaTeX ingest, spotlighting and canary tokens it reuses.
 
 ## What it does
@@ -87,8 +86,8 @@ pinned in `config/settings.yaml`.
   All templates are marked not runnable; the runner is plumbing for later work. Without
   compute coefficients the critic's budget check warns on every card (no compute estimate).
 - **Small corpus and free-tier sources.** The local corpus has 262 papers; Semantic Scholar
-  is disabled (no API key). A verdict covers only the papers the agent retrieved and judged,
-  which is why the wording is "among N papers judged".
+  is disabled. A verdict covers only the papers the agent retrieved and judged, which is why
+  the wording is "among N papers judged".
 - **Retrieval decides the verdict.** On the known-answer case (dev-01) the deciding evidence
   (the dataset table of the closest paper) was in the corpus but never retrieved by the
   workers' method-level queries, so the judge correctly said "partially done" for what it
