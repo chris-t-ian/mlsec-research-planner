@@ -1,4 +1,3 @@
-DRAFT: Chris replaces this
 Sub-question:
 {question}
 
