@@ -1,0 +1,13 @@
+# Paid-run ledger (docs/autonomy.md section 5, B4)
+
+Caps (B2): per run $0.15, per day (Europe/Berlin) $0.50, total until submission $3.00 (number to
+confirm), reserve: no run starts if limit_remaining minus the run's worst case is below $2.50.
+Billed = difference of `scripts/openrouter_usage.py` before and after (B3).
+An entry is written before the run starts and completed after.
+
+| date | command | question | stop criterion | usage before | usage after | billed | day sum | total |
+|---|---|---|---|---|---|---|---|---|
+| 2026-12-15 | backfill: all paid runs on Dec 15 before this ledger existed, each on Chris's explicit go (judge replay --add-passages, demo record x3 attempts, dev eval x2); details in log.md | see log.md | per-run caps | 17.4232 | 18.2829 | 0.8597 | 0.8597 | 0.8597 |
+
+Note: Dec 15's day sum is already above the $0.50 day cap (all on Chris's go, before the
+wrapper existed). Whether these count toward the $3.00 total is Chris's call; counted here.

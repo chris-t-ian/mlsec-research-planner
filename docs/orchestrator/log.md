@@ -559,3 +559,7 @@
 - Free check: LLM__REPLAY_MODE=replay SOURCES__DEMO_MODE=true e2e for dev-01 and dev-03 (zero network).
 - Both fail: planner hits, source results match the recording, but every round-1 literature_worker misses on its call after tool results; judge misses later; no Gate 2.
 - Spec docs/orchestrator/specs/2026-12-15-stream-a-replay-miss-diagnosis.md delegated to stream-a (diagnose with evidence, fix in agent/ only, no paid runs, stop if llm.py/llm_replay.py/sources needed). Worktree A fast-forwarded to fc9eac3 first.
+
+## 2026-12-15 ~20:40 Section 5 active (Chris, cf35f06); README approved (23dee02)
+- B4/B5 prerequisites missing: created docs/orchestrator/paid-ledger.md with a Dec 15 backfill row (17.4232 -> 18.2829, billed $0.8597, above the $0.50 day cap, all on Chris's go). Wrapper scripts/paid_run.py specced for stream-b (docs/orchestrator/specs/2026-12-15-stream-b-paid-run-wrapper.md). Until it exists, paid runs still need Chris's go.
+- stream-a replay fix 7c7110f (cause: worker first request identical across literature rounds -> one key, last-write-wins) under review.
