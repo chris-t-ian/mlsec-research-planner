@@ -100,3 +100,68 @@ the Dec 10 decision "judge_paper_ranking: score" (Chris 2026-12-10). No change m
   itself used score mode, so this is a counterfactual.
 - Only dev-05 was analysed; other dev ideas not checked for the same pattern (the script takes
   `--idea`).
+
+
+## 5. Option A implemented: reserved external slots (2026-12-15)
+
+Chris approved option A (2026-12-15). `build_judge_context` (ranking "score", also the rerank
+fallback) now keeps K = `external_rank.EXTERNAL_RESERVED_SLOTS` = 5 of the `judge_max_papers` (30)
+slots for the best unscored papers (all passages `score=None`, i.e. external abstracts). The proxy
+(`agent/planner/external_rank.py`): BM25 (rank_bm25, Okapi) of title plus abstract text against the
+tokens of the plan (idea, sub-questions, key_terms, target_terms); the BM25 statistics come from the
+unscored candidates only; ties keep retrieval order. No LLM, no model, no network. Unused reserved
+slots go to the next scored papers; without unscored papers, or when all candidates fit, the context
+is unchanged. The chosen papers keep their score-order position in the context. Abstract text is
+only tokenised (untrusted data, never forwarded). K is a code constant (no settings key).
+
+Measurement: `scripts/check_context_drop.py --root <runs>/eval --root <runs>/e2e --root
+<runs>/bakeoff --compare 0,3,5,8` replays today's `build_judge_context` on every stored dev
+checkpoint (K=0 is the old ranking; 68 runs of dev-01 to dev-05 incl. Dec 9 e2e, Dec 10/11 bake-offs,
+Dec 15 eval). Cell "E/N" = number of expected (any_of) / neighbour papers in the judge context.
+K values tried: 3, 5, 8.
+
+| idea | runs | K=0 (old) runs with E / with E or N / E+N papers | K=3 | K=5 (chosen) | K=8 |
+| --- | --- | --- | --- | --- | --- |
+| dev-01 | 19 | 19 / 19 / 50 | 19 / 19 / 49 | 19 / 19 / 49 | 19 / 19 / 48 |
+| dev-02 | 11 | 1 / 2 / 2 | 7 / 7 / 9 | 8 / 8 / 10 | 8 / 8 / 13 |
+| dev-03 | 16 | 15 / 16 / 65 | 15 / 16 / 65 | 15 / 16 / 65 | 15 / 16 / 65 |
+| dev-04 | 11 | 0 / 7 / 7 | 0 / 7 / 7 | 0 / 7 / 7 | 0 / 7 / 8 |
+| dev-05 | 11 | 1 / 1 / 1 | 11 / 11 / 11 | 11 / 11 / 12 | 11 / 11 / 13 |
+
+Result: no run is worse by "expected or neighbour paper in the judge context" at any K (checked per
+run). dev-05: expected paper in context in 11 of 11 runs at K=3/5/8 (old: 1 of 11); dev-02: 1 of 11
+runs (old) to 7 / 8 / 8; dev-01, dev-03, dev-04 unchanged in coverage. Small cost: one neighbour
+paper lost in dev-01 (e2e 20261209-163933, K>=3; expected paper kept). Total
+E+N papers kept: dev-01 50 -> 49 (K=5), others equal or higher. K=5 chosen: K=3 misses dev-02
+glm r2, K=8 displaces more scored papers (dev-01 50 -> 48) without a coverage gain. Honest limit:
+this is the retrieval-only form (T4); it does not show the judge uses the paper.
+
+CPU time of one `build_judge_context` on the stored literature: median 20.4 ms (K=0) vs 20.1 ms
+(K=5) over the 68 runs (K=3 20.7, K=8 20.1); the BM25 step is below the noise.
+
+Rows where the K values differ (`ms` columns omitted here; full output via the command above):
+
+| idea | run | K=0 | K=3 | K=5 | K=8 |
+| --- | --- | --- | --- | --- | --- |
+| dev-01 | e2e/20261209-163933 | 1/2 | 1/1 | 1/1 | 1/1 |
+| dev-01 | 20261210-163330/deepseek_deepseek-v4.1-flash-0910-dev-01-r2- | 1/1 | 1/1 | 1/1 | 1/0 |
+| dev-02 | 20261215-143923/eval-dev-02-r1-1215-143923 | 1/0 | 1/1 | 1/1 | 1/1 |
+| dev-02 | 20261215-143923/eval-dev-02-r2-1215-143923 | 0/1 | 1/0 | 1/0 | 1/1 |
+| dev-02 | 20261215-143923/eval-dev-02-r3-1215-143923 | 0/0 | 1/1 | 1/1 | 1/2 |
+| dev-02 | 20261210-163330/deepseek_deepseek-v4-flash-0423-dev-02-r1-12 | 0/0 | 1/0 | 1/0 | 1/0 |
+| dev-02 | 20261211-110705/openai_gpt-5.4-nano-0317-dev-02-r1-1211-1107 | 0/0 | 1/0 | 1/0 | 1/1 |
+| dev-02 | 20261211-110705/openai_gpt-5.4-nano-0317-dev-02-r2-1211-1107 | 0/0 | 1/0 | 1/0 | 1/0 |
+| dev-02 | 20261211-110705/z-ai_glm-5.2-0616-dev-02-r1-1211-110705 | 0/0 | 1/0 | 1/0 | 1/0 |
+| dev-02 | 20261211-110705/z-ai_glm-5.2-0616-dev-02-r2-1211-110705 | 0/0 | 0/0 | 1/0 | 1/0 |
+| dev-04 | 20261211-110705/z-ai_glm-5.2-0616-dev-04-r2-1211-110705 | 0/1 | 0/1 | 0/1 | 0/2 |
+| dev-05 | 20261215-143923/eval-dev-05-r1-1215-143923 | 0/0 | 1/0 | 1/0 | 1/0 |
+| dev-05 | 20261215-143923/eval-dev-05-r2-1215-143923 | 0/0 | 1/0 | 1/0 | 1/0 |
+| dev-05 | 20261215-143923/eval-dev-05-r3-1215-143923 | 0/0 | 1/0 | 1/0 | 1/0 |
+| dev-05 | 20261210-163330/deepseek_deepseek-v4-flash-0423-dev-05-r1-12 | 0/0 | 1/0 | 1/0 | 1/0 |
+| dev-05 | 20261210-163330/deepseek_deepseek-v4-flash-0423-dev-05-r2-12 | 0/0 | 1/0 | 1/0 | 1/0 |
+| dev-05 | 20261210-163330/deepseek_deepseek-v4.1-flash-0910-dev-05-r1- | 0/0 | 1/0 | 1/0 | 1/0 |
+| dev-05 | 20261210-163330/deepseek_deepseek-v4.1-flash-0910-dev-05-r2- | 0/0 | 1/0 | 1/0 | 1/0 |
+| dev-05 | 20261211-110705/openai_gpt-5.4-nano-0317-dev-05-r1-1211-1107 | 1/0 | 1/0 | 1/0 | 2/0 |
+| dev-05 | 20261211-110705/openai_gpt-5.4-nano-0317-dev-05-r2-1211-1107 | 0/0 | 1/0 | 1/0 | 1/0 |
+| dev-05 | 20261211-110705/z-ai_glm-5.2-0616-dev-05-r1-1211-110705 | 0/0 | 1/0 | 2/0 | 2/0 |
+| dev-05 | 20261211-110705/z-ai_glm-5.2-0616-dev-05-r2-1211-110705 | 0/0 | 1/0 | 1/0 | 1/0 |
