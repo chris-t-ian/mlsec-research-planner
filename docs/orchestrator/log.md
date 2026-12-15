@@ -481,3 +481,4 @@
 - dev-01 retrieval: no change yet; Chris asked for design alternatives to parameter tuning (answered in chat).
 - Main red after c2c5c29 (design_enabled true): 13 failed, 1915 passed; tests build the graph from settings.yaml without designer_llm (builder.py:93). Production wiring fine. Spec docs/orchestrator/specs/2026-12-15-tests-design-enabled.md (stream-a 12 tests, stream-d 1).
 - Chris: go for steps 1-4: commit (aae5557), test run, specs judge replay add-passages + eval runner (with Gate 2 auto-answer, missing in e2e/bake-off scripts). Order stream-a: tests fix, add-passages, eval runner. Worktrees fast-forwarded to main.
+- stream-d b810a0e (app test pins design_enabled False; 5-line diff, no assertion changed): checked inline, MERGED ff into main; tests/app 309 passed. 12 stream-a planner failures still open on main.
