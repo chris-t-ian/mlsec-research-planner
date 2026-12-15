@@ -427,3 +427,32 @@ def test_merge_only_source_failed_once_gives_no_ok_sources() -> None:
     )
     lit = out["literature"]
     assert (lit.sources_ok, lit.sources_failed) == ([], [Source.LOCAL_KB])
+
+
+# ------------------------------------------------------------------ replay key per round
+
+
+def first_request_key(**task_over: Any) -> str:
+    from mlsec_planner.llm_replay import request_key
+
+    _, chat = worker(lambda messages: pf.final_answer(), ok_source(), **task_over)
+    return request_key("m", chat._calls[0], {}, "v")
+
+
+def test_worker_first_request_key_is_stable_and_differs_per_round_and_pivot() -> None:
+    """Demo replay: the key is the request. Rounds of one worker used to send the same first
+    request, so a recording kept only the last round's answer and the follow-up requests of
+    earlier rounds missed on replay."""
+    assert first_request_key() == first_request_key()
+    keys = {
+        first_request_key(round=0),
+        first_request_key(round=1),
+        first_request_key(round=2),
+        first_request_key(pivot=1, round=0),
+    }
+    assert len(keys) == 4
+
+
+def test_worker_round_zero_prompt_is_unchanged() -> None:
+    _, chat = worker(lambda messages: pf.final_answer(), ok_source())
+    assert "Search round" not in str(chat._calls[0][1].content)
