@@ -16,6 +16,12 @@ judge phase estimate must fit --max-total, else the replay stops and says why.
 --dry-run prints contexts x configs, the idea id per context and the worst-case cost; it makes no
 LLM call and writes nothing.
 Report: Markdown to --out (JSON next to it, same stem) or stdout.
+
+--add-passages FILE (YAML, a list of {idea, paper, chunks}) appends chunks of the processed
+files (data/processed/<paper>.jsonl) to the judge context of every --context whose idea is that
+benchmark item, in memory only (the checkpoint stays read-only). The text reaches the judge
+through the normal judge_prompt spotlighting. Added passages are not capped by
+judge_max_passages_per_paper; the report marks quotes on them "added".
 """
 
 from __future__ import annotations
@@ -33,7 +39,8 @@ from contextlib import closing
 from pathlib import Path
 from typing import Any
 
-from pydantic import BaseModel, SecretStr, ValidationError
+import yaml
+from pydantic import BaseModel, ConfigDict, SecretStr, ValidationError
 
 from mlsec_planner.agent.planner.checkpoint import _make_serde
 from mlsec_planner.agent.planner.deps import BudgetGuardDeps, JudgeDeps
@@ -53,13 +60,18 @@ from mlsec_planner.config import (
 from mlsec_planner.contracts import (
     JudgeContext,
     NoveltyAssessment,
+    PaperRef,
+    Passage,
     PlannerState,
     RunStatus,
+    Source,
 )
 from mlsec_planner.events import NullSink
 from mlsec_planner.llm import LLMConfigError
 
 BENCHMARK = PROJECT_ROOT / "benchmarks" / "novelty" / "dev.yaml"
+PROCESSED_DIR = PROJECT_ROOT / "data" / "processed"
+MAX_PASSAGE_CHARS = 4000  # contracts.Passage.text max_length
 MISSING = "(missing)"
 _CONFIG_RE = re.compile(r"^(?P<prompt>.+\.md):(?P<model>[^:\s].*)$")
 _UNCOVERED_RE = re.compile(
@@ -84,6 +96,9 @@ class LoadedContext(BaseModel):
     idea_id: str | None
     acceptable: list[str] | None  # None: idea not in the benchmark
     state: dict[str, Any]
+    added_ids: list[str] = []  # passages appended by --add-passages
+    present_ids: list[str] = []  # requested, but already in the context
+    paper_counts: dict[str, int] = {}  # passages per paper after adding (only when added to)
 
 
 class SkippedContext(BaseModel):
@@ -139,6 +154,161 @@ def load_context(path: Path, items: Sequence[BenchmarkItem]) -> LoadedContext | 
         acceptable=[v.value for v in item.acceptable_verdicts] if item else None,
         state=values,
     )
+
+
+# --------------------------------------------------------------------------- added passages
+
+
+class AddSpec(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    idea: str
+    paper: str
+    chunks: list[str]
+
+
+class AddedChunk(BaseModel):
+    """One requested chunk, read from the processed file."""
+
+    idea: str
+    passage: Passage
+    paper: PaperRef
+
+
+def local_passage_id(chunk_id: str) -> str:
+    """'2508.21146:5:0' -> 'arxiv:2508.21146#5:0' (the id the local KB source gives it; same
+    as check_dev01_retrieval.chunk_passage_id)."""
+    paper, _, rest = chunk_id.partition(":")
+    return f"arxiv:{paper}#{rest}"
+
+
+def load_add_passages(
+    path: Path, items: Sequence[BenchmarkItem], processed_dir: Path = PROCESSED_DIR
+) -> dict[str, list[AddedChunk]]:
+    """The --add-passages file as passages per benchmark idea id. Every problem is a setup
+    error (nothing was run): bad YAML, unknown key, unknown idea, missing processed file or
+    chunk id, text over the contract maximum."""
+    try:
+        raw = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except (OSError, yaml.YAMLError) as exc:
+        raise ReplaySetupError(
+            f"--add-passages {path}: cannot read ({type(exc).__name__})"
+        ) from exc
+    if not isinstance(raw, list):
+        raise ReplaySetupError(f"--add-passages {path}: expected a list of entries")
+    known = {i.id for i in items}
+    out: dict[str, list[AddedChunk]] = {}
+    for n, entry in enumerate(raw, 1):
+        try:
+            spec = AddSpec.model_validate(entry)
+        except ValidationError as exc:
+            raise ReplaySetupError(f"--add-passages entry {n}: {exc.errors()[0]['msg']}") from exc
+        if spec.idea not in known:
+            raise ReplaySetupError(
+                f"--add-passages entry {n}: idea {spec.idea!r} is not in the benchmark"
+            )
+        bare = spec.paper.removeprefix("arxiv:")
+        file = processed_dir / f"{bare}.jsonl"
+        if not file.is_file():
+            raise ReplaySetupError(f"--add-passages entry {n}: no processed file for {spec.paper}")
+        lines = [json.loads(x) for x in file.read_text(encoding="utf-8").splitlines() if x]
+        by_id = {c["id"]: c for c in lines}
+        first = lines[0] if lines else {}
+        try:
+            paper = PaperRef(
+                paper_id=f"arxiv:{bare}",
+                title=str(first.get("title") or bare),
+                authors=[str(a) for a in first.get("authors") or []],
+                year=first.get("year"),
+                found_via=[Source.LOCAL_KB],
+                in_local_kb=True,
+            )
+        except ValidationError as exc:
+            raise ReplaySetupError(
+                f"--add-passages entry {n}: paper {spec.paper}: {exc.errors()[0]['msg']}"
+            ) from exc
+        for cid in spec.chunks:
+            chunk = by_id.get(cid)
+            if chunk is None:
+                raise ReplaySetupError(f"--add-passages entry {n}: chunk {cid} not in {file.name}")
+            text = str(chunk.get("text", ""))
+            if not text or len(text) > MAX_PASSAGE_CHARS:
+                raise ReplaySetupError(
+                    f"--add-passages entry {n}: chunk {cid} has {len(text)} characters "
+                    f"(allowed 1..{MAX_PASSAGE_CHARS})"
+                )
+            passage = Passage(
+                passage_id=local_passage_id(cid),
+                paper_id=paper.paper_id,
+                kind="chunk",
+                text=text,
+                section=chunk.get("section"),
+                source=Source.LOCAL_KB,
+                score=None,
+            )
+            out.setdefault(spec.idea, []).append(
+                AddedChunk(idea=spec.idea, passage=passage, paper=paper)
+            )
+    return out
+
+
+def add_passages(ctx: LoadedContext, added: dict[str, list[AddedChunk]]) -> LoadedContext:
+    """Copy of `ctx` whose judge_context has the passages for its idea appended (after the
+    existing ones; ids already present are skipped and listed). A missing paper is appended.
+    In memory only; the per-paper cap of the judge context does not apply."""
+    chunks = added.get(ctx.idea_id or "", [])
+    if not chunks:
+        return ctx
+    base: JudgeContext = ctx.state["judge_context"]
+    papers = list(base.papers)
+    passages = list(base.passages)
+    have = {p.passage_id for p in passages}
+    new_ids: list[str] = []
+    present: list[str] = []
+    for c in chunks:
+        pid = c.passage.passage_id
+        if pid in have:
+            present.append(pid)
+            continue
+        if all(p.paper_id != c.paper.paper_id for p in papers):
+            papers.append(c.paper)
+        passages.append(c.passage)
+        have.add(pid)
+        new_ids.append(pid)
+    touched = {c.passage.paper_id for c in chunks}
+    counts = {pid: sum(p.paper_id == pid for p in passages) for pid in sorted(touched)}
+    state = dict(ctx.state) | {"judge_context": JudgeContext(papers=papers, passages=passages)}
+    lit = state.get("literature")
+    if lit is not None:  # NoveltyAssessment: judged papers cannot exceed retrieved papers
+        known = {p.paper_id for p in lit.papers}
+        extra = [p for p in papers if p.paper_id not in known]
+        state["literature"] = lit.model_copy(update={"papers": [*lit.papers, *extra]})
+    return ctx.model_copy(
+        update={
+            "state": state,
+            "added_ids": new_ids,
+            "present_ids": present,
+            "paper_counts": counts,
+        }
+    )
+
+
+def added_lines(ctx: LoadedContext) -> list[str]:
+    """Dry-run lines: id, section and length of every added passage of a context."""
+    if not (ctx.added_ids or ctx.present_ids):
+        return []
+    jc: JudgeContext = ctx.state["judge_context"]
+    by_id = {p.passage_id: p for p in jc.passages}
+    lines = [f"    added passages: {len(ctx.added_ids)}, already present: {len(ctx.present_ids)}"]
+    for pid in ctx.added_ids:
+        p = by_id[pid]
+        lines.append(f"      {pid}  section: {p.section or '-'}  {len(p.text)} chars")
+    lines += [f"      {pid}  already present" for pid in ctx.present_ids]
+    lines.append(
+        "    passages per paper after adding: "
+        + ", ".join(f"{k}: {v}" for k, v in ctx.paper_counts.items())
+    )
+    return lines
 
 
 # --------------------------------------------------------------------------- configs
@@ -209,6 +379,8 @@ class Row(BaseModel):
     conflict: str | None = None  # dimension_conflict() text if it survived the retry
     quotes_verified: int = 0
     quotes_failed: int = 0
+    quote_ids: list[str] = []  # passage id of every quote of the verdict (verified or not)
+    added_cited: list[str] = []  # the quote_ids that are --add-passages passages
     failed_quote_reasons: list[str] = []
     judge_retries: int = 0
     status: str = "not_run"  # "ok" or the RunStatus / error kind of a failed call
@@ -343,6 +515,8 @@ def replay_call(
     total = sum(len(cw.quotes) for cw in assessment.judgement.closest_work)
     row.quotes_failed = len(assessment.failed_quotes)
     row.quotes_verified = total - row.quotes_failed
+    row.quote_ids = [q.passage_id for cw in assessment.judgement.closest_work for q in cw.quotes]
+    row.added_cited = [i for i in row.quote_ids if i in set(ctx.added_ids)]
     row.failed_quote_reasons = failed_quote_reasons(assessment, ctx.state["judge_context"])
     row.judge_retries = assessment.judge_retries
     return row
@@ -351,8 +525,16 @@ def replay_call(
 # --------------------------------------------------------------------------- the replay
 
 
+class AddedReport(BaseModel):
+    context: str
+    added: list[str]
+    already_present: list[str]
+    passages_per_paper: dict[str, int]
+
+
 class Report(BaseModel):
     rows: list[Row]
+    added: list[AddedReport] = []
     skipped: list[SkippedContext]
     configs: list[str]
     spent_usd: float
@@ -399,6 +581,16 @@ def run_replay(
                 rows.append(row)
     return Report(
         rows=rows,
+        added=[
+            AddedReport(
+                context=c.path.name,
+                added=c.added_ids,
+                already_present=c.present_ids,
+                passages_per_paper=c.paper_counts,
+            )
+            for c in contexts
+            if c.added_ids or c.present_ids
+        ],
         skipped=list(skipped),
         configs=[c.label for c in configs],
         spent_usd=spent,
@@ -419,7 +611,9 @@ def dry_run_lines(
     repeats: int = 1,
 ) -> list[str]:
     lines = ["dry run: no LLM call, nothing is written", f"contexts ({len(contexts)}):"]
-    lines += [f"  {c.path}  idea: {c.idea_id or 'not in benchmark'}" for c in contexts]
+    for c in contexts:
+        lines.append(f"  {c.path}  idea: {c.idea_id or 'not in benchmark'}")
+        lines += added_lines(c)
     lines += [f"  skipped: {s.path}: {s.reason}" for s in skipped]
     lines.append(f"configs ({len(configs)}):")
     total = 0.0
@@ -484,6 +678,31 @@ def render_markdown(report: Report) -> str:
             f"conflicts after retry {conflicts}/{len(mine)}; "
             f"cost ${sum(r.cost_usd for r in mine):.4f}"
         )
+    if report.added:
+        lines += ["", "## Added passages", ""]
+        for a in report.added:
+            counts = ", ".join(f"{k}: {v}" for k, v in a.passages_per_paper.items())
+            lines.append(
+                f"- {a.context}: added {len(a.added)} ({', '.join(a.added) or '-'}); already "
+                f"present {len(a.already_present)} ({', '.join(a.already_present) or '-'}); "
+                f"passages per paper after adding: {counts}"
+            )
+        added_all = {i for a in report.added for i in a.added}
+        lines += ["", "## Quotes per run", ""]
+        for r in report.rows:
+            marks = ", ".join(f"{i} (added)" if i in added_all else i for i in r.quote_ids)
+            lines.append(
+                f"- {r.config} / {r.context} / repeat {r.repeat}: "
+                f"{r.verdict or r.status}; quotes: {marks or '-'}"
+            )
+        lines += ["", "## Added passages cited per config", ""]
+        for label in report.configs:
+            mine = [r for r in report.rows if r.config == label]
+            cites = ", ".join(
+                f"{i}: {sum(i in r.added_cited for r in mine)}/{len(mine)} runs"
+                for i in sorted(added_all)
+            )
+            lines.append(f"- {label}: {cites}")
     if report.skipped:
         lines += ["", "## Skipped contexts", ""]
         lines += [f"- {s.path}: {s.reason}" for s in report.skipped]
@@ -527,6 +746,15 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--repeats", type=int, default=1, help="runs per (config, context); default 1"
     )
+    parser.add_argument(
+        "--add-passages",
+        type=Path,
+        default=None,
+        metavar="FILE",
+        help="YAML list of {idea, paper, chunks}: processed chunks appended to the judge "
+        "context of that idea (in memory only)",
+    )
+    parser.add_argument("--processed-dir", type=Path, default=PROCESSED_DIR)
     parser.add_argument("--dry-run", action="store_true", help="plan and worst case only")
     parser.add_argument("--benchmark", type=Path, default=BENCHMARK)
     return parser
@@ -544,8 +772,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.dry_run:  # no call is made: a placeholder key lets the clients be built
             settings = settings.model_copy(update={"openrouter_api_key": SecretStr("dry-run")})
         items = load_benchmark(args.benchmark)
+        added = (
+            load_add_passages(args.add_passages, items, args.processed_dir)
+            if args.add_passages
+            else {}
+        )
         configs = [parse_config(c, settings) for c in args.config]
         loaded = [load_context(p, items) for p in args.context]
+        loaded = [add_passages(c, added) if isinstance(c, LoadedContext) else c for c in loaded]
         contexts = [c for c in loaded if isinstance(c, LoadedContext)]
         skipped = [c for c in loaded if isinstance(c, SkippedContext)]
         if not contexts:

@@ -517,3 +517,12 @@ session prompts, not here.
 - test_literature::test_planner_to_writer_end_to_end pinned False too (not a fake designer_llm): the test is about planner to writer without design; giving it a designer would change its scripted-LLM sequence and assertions.
 - New test in test_wiring.py: settings.yaml as committed (design true) through `build_graph_deps` + `build_graph` (real client objects, no call) has designer/critic/gate2 nodes.
 - Remaining red in the worktree: tests/app/test_progress_render.py (stream-d's).
+
+## 2026-12-15: replay_judge --add-passages (spec 2026-12-15-stream-a-judge-replay-add-passages)
+
+- Loader runs before `--config` parsing, so a bad add file fails first (setup error, exit 2). Also `--processed-dir` (default data/processed) for tests.
+- Passage id: copied the 3-line `chunk_passage_id` form (`local_passage_id`) instead of importing check_dev01_retrieval (scripts are not a package).
+- Finding: `NoveltyAssessment` refuses `judged papers > retrieved papers`. A paper added to the judge context that is not in the stored `literature` would make every run an error row, so the in-memory copy of `literature.papers` gets the PaperRef too (stored checkpoint untouched). Only papers, not passages, are added there.
+- Quote attribution: Row.quote_ids (all quotes of the verdict, verified or not) and Row.added_cited; the Markdown sections "Added passages", "Quotes per run" and "Added passages cited per config" appear only when something was added, so the existing report format is unchanged otherwise. JSON gets `Report.added` and the two Row fields.
+- Added passages are not capped by judge_max_passages_per_paper; per-paper counts after adding are in the dry run and the report. A passage listed twice, or already in the context, is "already present".
+- Dry-run sample (3 contexts = gpt-5.4-nano r1 bakeoff checkpoints of dev-01/03/04, copied to the scratchpad because mode=ro creates -shm files next to a WAL database): worst case $0.0575 / $0.0559 / $0.0546, total $0.1680 for judge.md with the configured judge model.
