@@ -21,6 +21,7 @@ from mlsec_planner.agent.planner.prompt_files import PromptFiles
 from mlsec_planner.config import Settings
 from mlsec_planner.events import EventSink
 from mlsec_planner.experiments.estimate import EstimateCoefficients
+from mlsec_planner.retrieval.strategies import RetrievalDeps
 from mlsec_planner.tools.sources.base import SourceClient
 
 
@@ -113,6 +114,16 @@ class BudgetGuardDeps:
 
 
 @dataclass
+class TargetedSearchDeps:
+    """Local-KB index for the targeted in-paper search (no LLM). retrieval=None: the search
+    finds nothing and the graph goes on with the first assessment."""
+
+    settings: Settings
+    sink: EventSink
+    retrieval: RetrievalDeps | None
+
+
+@dataclass
 class GraphDeps:
     """Everything `build_graph` wires into the nodes."""
 
@@ -128,3 +139,5 @@ class GraphDeps:
     writer: WriterDeps
     budget_guard: BudgetGuardDeps
     checkpointer: BaseCheckpointSaver[str] | None  # from checkpoint.make_checkpointer
+    # None: no targeted search, whatever planner.targeted_search_enabled says
+    targeted_search: TargetedSearchDeps | None = None

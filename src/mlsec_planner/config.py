@@ -282,6 +282,9 @@ class PlannerConfig(BaseModel):
     use_fallback_model: bool
     # Designer branch (designer -> writer) in the graph; Chris enables it after writing prompts.
     design_enabled: bool = False
+    # Targeted in-paper search before a second judge pass (PARTIALLY_DONE, uncovered target).
+    # Code default True (spec 2026-12-15); settings.yaml may override it.
+    targeted_search_enabled: bool = True
 
 
 class LocalKBSourceConfig(BaseModel):

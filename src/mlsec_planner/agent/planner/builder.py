@@ -6,10 +6,14 @@ phase. This session wires Planner -> Gate 1 -> budget_literature -> workers -> m
 judge context -> budget_judge -> judge -> writer. With planner.design_enabled: judge ->
 budget_design -> designer -> critic (interim code stand-in, no findings) -> Gate 2 ->
 budget_design (revise) | writer.
+With planner.targeted_search_enabled and GraphDeps.targeted_search: a PARTIALLY_DONE verdict
+with uncovered dimension "target" and grounded target terms goes judge -> targeted_search ->
+(new passages) budget_judge_2 -> judge_2 -> the normal routing after the judge.
 """
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from functools import partial
 from typing import Any
 
@@ -17,7 +21,7 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.types import Send
 
-from mlsec_planner.agent.planner import nodes, routing
+from mlsec_planner.agent.planner import nodes, routing, targeted_search
 from mlsec_planner.agent.planner.deps import GraphDeps
 from mlsec_planner.agent.planner.views import current_assessment, is_running
 from mlsec_planner.config import Settings
@@ -50,6 +54,10 @@ def _after_budget_judge(state: PlannerState) -> str:
     return "judge" if routing.after_budget_guard(state) == "continue" else "writer"
 
 
+def _after_budget_judge_2(state: PlannerState) -> str:
+    return "judge_2" if routing.after_budget_guard(state) == "continue" else "writer"
+
+
 def _after_judge_design(state: PlannerState) -> str:
     """Design enabled: a run that is not ALREADY_DONE and has an assessment gets designed
     (after_judge sends it to the writer; the builder applies the flag). ALREADY_DONE goes to
@@ -58,6 +66,14 @@ def _after_judge_design(state: PlannerState) -> str:
     if target == "writer" and is_running(state) and current_assessment(state) is not None:
         return "budget_design"
     return target
+
+
+def _after_judge_targeted(state: PlannerState, inner: Callable[[PlannerState], str]) -> str:
+    """Targeted search enabled: PARTIALLY_DONE with uncovered "target" and grounded target
+    terms goes to the targeted search before the normal routing (`inner`)."""
+    if is_running(state) and targeted_search.should_search(state):
+        return "targeted_search"
+    return inner(state)
 
 
 def _after_budget_design(state: PlannerState) -> str:
@@ -168,14 +184,38 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph[PlannerState, Any, Any, A
     g.add_conditional_edges("merge", after_merge, ["literature_worker", "build_judge_context"])
     g.add_edge("build_judge_context", "budget_judge")
     g.add_conditional_edges("budget_judge", _after_budget_judge, ["judge", "writer"])
+    after_judge: Callable[[PlannerState], str] = (
+        _after_judge_design if design else routing.after_judge
+    )
+    after_judge_targets = ["gate1", "budget_design", "writer"] if design else ["gate1", "writer"]
+    if deps.targeted_search is not None and deps.planner.settings.planner.targeted_search_enabled:
+        g.add_node(
+            "targeted_search",
+            partial(
+                targeted_search.targeted_search_node,
+                deps=deps.targeted_search,
+                route=after_judge,
+            ),
+            destinations=(targeted_search.SECOND_BUDGET_NODE, *after_judge_targets),
+        )
+        g.add_node(
+            targeted_search.SECOND_BUDGET_NODE,
+            partial(nodes.budget_guard, deps=guard, phase="judge"),
+        )
+        g.add_node("judge_2", partial(targeted_search.judge_second_pass_node, deps=deps.judge))
+        g.add_conditional_edges(
+            targeted_search.SECOND_BUDGET_NODE, _after_budget_judge_2, ["judge_2", "writer"]
+        )
+        g.add_conditional_edges("judge_2", after_judge, after_judge_targets)
+        judge_router = partial(_after_judge_targeted, inner=after_judge)
+        g.add_conditional_edges("judge", judge_router, ["targeted_search", *after_judge_targets])
+    else:
+        g.add_conditional_edges("judge", after_judge, after_judge_targets)
     if design:
-        g.add_conditional_edges("judge", _after_judge_design, ["gate1", "budget_design", "writer"])
         g.add_conditional_edges("budget_design", _after_budget_design, ["designer", "writer"])
         g.add_conditional_edges("designer", _after_designer, ["critic", "writer"])
         g.add_conditional_edges("critic", _after_critic, ["budget_design", "gate2"])
         g.add_conditional_edges("gate2", _after_gate2, ["budget_design", "writer"])
-    else:
-        g.add_conditional_edges("judge", routing.after_judge, ["gate1", "writer"])
     g.add_edge("writer", END)
     return g.compile(checkpointer=deps.checkpointer)
 

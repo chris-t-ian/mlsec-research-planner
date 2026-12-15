@@ -58,6 +58,7 @@ from mlsec_planner.agent.planner.messages import (
 from mlsec_planner.agent.planner.prompt_files import PromptFiles
 from mlsec_planner.agent.planner.quote_check import REASON_NOT_VERBATIM, quote_failure_reason
 from mlsec_planner.agent.planner.spotlight import new_boundary, untrusted_block
+from mlsec_planner.agent.planner.target_terms import filter_target_terms
 from mlsec_planner.agent.planner.views import assessment_for, is_running
 from mlsec_planner.agent.planner.worker_tools import (
     parse_request,
@@ -148,7 +149,8 @@ def planner_node(state: PlannerState, deps: PlannerDeps) -> StateUpdate:
     deps.sink.step_started("planner", "Planner", {"pivot": pivot, "idea": idea})
 
     if refine is not None and refine.edited_plan is not None:
-        plan = ResearchPlan(idea=idea, pivot=pivot, plan=refine.edited_plan, avoid_paper_ids=avoid)
+        edited = _grounded_terms(refine.edited_plan, idea, deps)
+        plan = ResearchPlan(idea=idea, pivot=pivot, plan=edited, avoid_paper_ids=avoid)
         deps.sink.step_finished("planner", plan.plan.model_dump(), {"llm": False})
         return {"plans": [plan], "idea": base_idea}
 
@@ -161,9 +163,27 @@ def planner_node(state: PlannerState, deps: PlannerDeps) -> StateUpdate:
             "planner", None, {"status": str(update.get("status")), **failure_meta(update)}
         )
         return update
+    out = _grounded_terms(out, idea, deps)
     plan = ResearchPlan(idea=idea, pivot=pivot, plan=out, avoid_paper_ids=avoid)
     deps.sink.step_finished("planner", out.model_dump(), {"llm_calls": len(update["llm_calls"])})
     return {**update, "plans": [plan], "idea": base_idea}
+
+
+def _grounded_terms(out: PlanOut, idea: str, deps: PlannerDeps) -> PlanOut:
+    """Keep only target_terms that occur in the idea text the plan was made from (search
+    arguments never come from retrieved text). Dropped terms: a warning and one event."""
+    if not out.target_terms:
+        return out
+    kept, dropped = filter_target_terms(out.target_terms, idea)
+    if dropped:
+        logger.warning("planner: dropped %d target term(s) not found in the idea", len(dropped))
+        deps.sink.step_started("planner_target_terms", "Target terms", {"dropped": dropped})
+        deps.sink.step_finished(
+            "planner_target_terms",
+            {"kept": kept, "dropped": dropped},
+            {"reason": "term does not occur in the idea text"},
+        )
+    return out.model_copy(update={"target_terms": kept})
 
 
 def _avoid_paper_ids(state: PlannerState, previous: ResearchPlan | None) -> list[str]:

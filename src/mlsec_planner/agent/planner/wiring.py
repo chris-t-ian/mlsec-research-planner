@@ -26,6 +26,7 @@ from mlsec_planner.agent.planner.deps import (
     LiteratureWorkerDeps,
     MergeDeps,
     PlannerDeps,
+    TargetedSearchDeps,
     WriterDeps,
 )
 from mlsec_planner.agent.planner.llm_client import structured_client, tool_client
@@ -160,6 +161,7 @@ def build_graph_deps(
                 settings, sink, worker_llm, judge_llm, designer_llm=planner_llm
             ),
             checkpointer=make_checkpointer(checkpoint_path),
+            targeted_search=TargetedSearchDeps(settings, sink, retrieval),
         )
     except BaseException:
         infra.close()
