@@ -57,3 +57,27 @@ Proposed replay (judge.md v1.3, gemini-3.5-flash-lite, same as the Dec 14 replay
 - dev-03: stays partially_done.
 - About 27 to 33 calls. The Dec 14 replay of 27 calls billed $0.20. It needs a small replay
   option that adds passages to a stored context (stream-a plumbing, free).
+
+## Result of the paid judge replay (2026-12-15, Chris's go)
+Same 9 contexts as the Dec 14 v1.3 replay; #36:0, #19:0, #5:0 added to dev-01 and dev-04; dev-03
+unchanged; judge.md v1.3 x gemini-3.5-flash-lite; 3 repeats, 27 calls; measured $0.2914 (cap 0.35).
+Report: orchestrator scratchpad judge_add/replay_add.md (+ .json).
+
+| Criterion | Dec 14 (no added passages) | Dec 15 (added) | Pass |
+|---|---|---|---|
+| dev-01 already_done | 11/21 (52 %) | 21/21 | yes |
+| dev-01 runs quoting #36 or #19 | 0 | 16/21 | - |
+| runs quoting the trap #5 | - | 0/27 | yes |
+| dev-03 partially_done | 3/3 | 3/3 | yes |
+| dev-04 not already_done | no_prior_work_found 3/3 | no_prior_work_found 3/3 | yes |
+| conflicts after retry | 0/27 | 0/27 | yes |
+
+Notes:
+- 5 of 21 dev-01 already_done runs quote only the abstract or #1:1, not the added evidence; 2 of
+  them (glm r1 contexts, repeats 2 and 3) have 0 verified quotes (abstract quote not verbatim),
+  so their verdict is UNVERIFIED in the graph. Same pattern existed on Dec 14 (1 case).
+- dev-04 quotes #19 in 2 of 3 runs as related work while keeping no_prior_work_found: the judge
+  used the TVAE/Adult text without over-reaching on a different question.
+- This is an upper bound for option 1: the chunks were hand-picked. In the graph they must come
+  from a targeted query; offline, "Adult dataset" ranks #36 first and "TVAE" ranks #19 fifth
+  inside the paper, with #5 in the top 5 for both (the judge ignored #5 here 27/27).
