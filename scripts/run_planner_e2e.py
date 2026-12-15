@@ -46,9 +46,11 @@ from mlsec_planner.contracts import (
     NoveltyAssessment,
     PlannerState,
     ResearchReport,
+    RunStatus,
     Source,
 )
-from mlsec_planner.llm import LLMConfigError
+from mlsec_planner.llm import LLMConfigError, open_recording_store
+from mlsec_planner.llm_replay import StagedReplayStore, commit_staged
 from mlsec_planner.retrieval.strategies import RetrievalDeps
 from mlsec_planner.tools.sources.local_kb import LocalKBConfigError
 
@@ -125,11 +127,22 @@ def _json(value: Any) -> Any:
 
 
 def build_wiring(
-    settings: Any, checkpoint_path: Path, sources: list[Source] | None = None
+    settings: Any,
+    checkpoint_path: Path,
+    sources: list[Source] | None = None,
+    replay_store: StagedReplayStore | None = None,
 ) -> Wiring:
-    """`sources` (None: all enabled sources), built once and shared by the workers."""
+    """`sources` (None: all enabled sources), built once and shared by the workers.
+    `replay_store`: the run's staging buffer in record mode (None otherwise)."""
     retrieval = RetrievalDeps.from_settings(settings)
-    return build_graph_deps(settings, PrintSink(), checkpoint_path, retrieval, sources=sources)
+    return build_graph_deps(
+        settings,
+        PrintSink(),
+        checkpoint_path,
+        retrieval,
+        sources=sources,
+        replay_store=replay_store,
+    )
 
 
 def run_graph(
@@ -276,6 +289,14 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _finish_recording(staged: StagedReplayStore | None, completed: bool) -> None:
+    if staged is None:
+        return
+    written = commit_staged(staged, completed=completed)
+    if completed:
+        print(f"replay store: {written} recorded LLM entries committed")
+
+
 def main() -> int:
     args = build_parser().parse_args()
 
@@ -292,7 +313,10 @@ def main() -> int:
         run_id = f"e2e-{args.idea_id}-{stamp}"
         chosen = parse_sources(args.sources)
         state = initial_state(settings, run_id=run_id, idea=idea, budget_usd=args.budget)
-        wiring = build_wiring(settings, OUT_DIR / f"{stamp}.checkpoints.sqlite", chosen)
+        staged = open_recording_store(settings)  # None unless llm.replay_mode is record
+        wiring = build_wiring(
+            settings, OUT_DIR / f"{stamp}.checkpoints.sqlite", chosen, replay_store=staged
+        )
     except (ConfigError, LLMConfigError, LocalKBConfigError, ValidationError, ValueError) as exc:
         print(f"Setup failed: {exc}", file=sys.stderr)
         return 2
@@ -303,10 +327,12 @@ def main() -> int:
     try:
         result = run_graph(wiring, state, run_id, args.auto_gate1, args.auto_gate2)
     except KeyboardInterrupt:
+        _finish_recording(staged, False)
         print("\ninterrupted; checkpoints kept")
         return 130
     except Exception as exc:  # friendly message; details only in the log
         logger.debug("run failed", exc_info=True)
+        _finish_recording(staged, False)
         print(f"Run failed ({type(exc).__name__}); see the log for details.", file=sys.stderr)
         return 1
     finally:
@@ -316,6 +342,8 @@ def main() -> int:
     show_assessment(final)
     show_failures(collector.failures)
     report: ResearchReport | None = final.get("report")
+    # Record mode: only a COMPLETED run reaches the shared replay store.
+    _finish_recording(staged, report is not None and report.status is RunStatus.COMPLETED)
     calls = final.get("llm_calls", [])
     print("\n=== Cost ===")
     for c in calls:

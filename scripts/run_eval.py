@@ -56,7 +56,8 @@ from mlsec_planner.config import (
 )
 from mlsec_planner.contracts import PlannerState, RunStatus, Source
 from mlsec_planner.events import NullSink
-from mlsec_planner.llm import LLMConfigError
+from mlsec_planner.llm import LLMConfigError, open_recording_store
+from mlsec_planner.llm_replay import ReplayStoreError, StagedReplayStore, commit_staged
 from mlsec_planner.retrieval.strategies import RetrievalDeps
 from mlsec_planner.tools.sources.ids import normalize_paper_id
 from mlsec_planner.tools.sources.local_kb import LocalKBConfigError
@@ -204,9 +205,20 @@ GraphRunner = Callable[..., Any]  # (wiring, state, run_id, auto_gate1, auto_gat
 def default_wiring_factory(sources: list[Source] | None) -> WiringFactory:
     """One infra per run, models from settings, no override."""
 
-    def make(settings: Settings, checkpoint_path: Path) -> Wiring:
+    def make(
+        settings: Settings,
+        checkpoint_path: Path,
+        replay_store: StagedReplayStore | None = None,
+    ) -> Wiring:
         retrieval = RetrievalDeps.from_settings(settings)
-        return build_graph_deps(settings, NullSink(), checkpoint_path, retrieval, sources=sources)
+        return build_graph_deps(
+            settings,
+            NullSink(),
+            checkpoint_path,
+            retrieval,
+            sources=sources,
+            replay_store=replay_store,
+        )
 
     return make
 
@@ -225,16 +237,30 @@ def run_one(
     only)."""
     run_id = f"eval-{item.id}-r{repeat}-{stamp}"
     started = time.monotonic()
+    staged = open_recording_store(settings)  # record mode only: commit on COMPLETED only
+    completed = False
     try:
         state = initial_state(settings, run_id=run_id, idea=agent_input(item), budget_usd=budget)
-        wiring = wiring_factory(settings, out / f"{run_id}.checkpoints.sqlite")
+        checkpoint = out / f"{run_id}.checkpoints.sqlite"
+        if staged is None:
+            wiring = wiring_factory(settings, checkpoint)
+        else:
+            wiring = wiring_factory(settings, checkpoint, replay_store=staged)  # type: ignore[call-arg]
         result = graph_runner(wiring, state, run_id, "approve", "approve")  # closes the infra
-        return record_from_state(item, result, time.monotonic() - started, repeat)
+        rec = record_from_state(item, result, time.monotonic() - started, repeat)
+        completed = rec.status == RunStatus.COMPLETED.value
+        return rec
     except Exception as exc:
         logger.warning("run %s failed (%s)", run_id, type(exc).__name__)
         logger.debug("run failed", exc_info=True)
         rec = _base(item, "failed", type(exc).__name__, repeat)
         return rec.model_copy(update={"wall_s": time.monotonic() - started})
+    finally:
+        if staged is not None:
+            try:
+                commit_staged(staged, completed=completed)
+            except ReplayStoreError:
+                logger.error("run %s: committing the recorded LLM entries FAILED", run_id)
 
 
 def record_path(out: Path, rec: EvalRecord) -> Path:
