@@ -501,3 +501,4 @@
 - Not delegated (low value after critic option A): replay_critic_o3 follow-ups. Queued: stream-b public chunk->Passage helper, then stream-a switches targeted_search.py:83-99 to it.
 - Usage check 2026-12-15 afternoon: 17.7119 of 20 (remaining 2.288; +0.0094 since 17.7025, below the B6 threshold). Delegated stream-d (targeted-search UI steps) and stream-a (test follow-ups), both running.
 - stream-a 677f8c8 (tests only, 2022 passed): reviewer started. Spec 2026-12-15-stream-b-chunk-passage-helper.md; worktree B fast-forwarded to main; delegated to stream-b.
+- stream-d d9e9976 (targeted_search / judge_second_pass UI steps; 2027 passed; new field kinds words/count; core warning string replaced by fixed lines; second-pass NO_PRIOR_WORK_FOUND shown without N): reviewer started, incl. verdict-wording check.
