@@ -538,3 +538,4 @@
 - Specs: 2026-12-15-stream-d-app-record-on-success.md (app hook), option A 2026-12-15-stream-a-external-abstract-slots.md. Worktrees A and D fast-forwarded; delegated both.
 - stream-d 37bbf0d app record-on-success (staged per run, commit only COMPLETED in finally, CancelledError discards, friendly RECORD_COMMIT_ERROR; 2087 passed; app has no on_stop/on_chat_end hook): reviewer started.
 - Review stream-d 37bbf0d: FIX FIRST (commit catches only ReplayStoreError; sqlite3/OSError escape finally and Chainlit shows str(e); decision log wrong on disconnect (no cancel in Chainlit 2.12.0); 'is' -> '==' for RunStatus). Sent back.
+- Same narrow catch on main in scripts/run_planner_e2e.py:297 and scripts/run_eval.py:262 (only ReplayStoreError; outputs already written in e2e, so impact = traceback). Queued for stream-a after option A.
