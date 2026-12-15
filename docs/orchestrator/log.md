@@ -563,3 +563,7 @@
 ## 2026-12-15 ~20:40 Section 5 active (Chris, cf35f06); README approved (23dee02)
 - B4/B5 prerequisites missing: created docs/orchestrator/paid-ledger.md with a Dec 15 backfill row (17.4232 -> 18.2829, billed $0.8597, above the $0.50 day cap, all on Chris's go). Wrapper scripts/paid_run.py specced for stream-b (docs/orchestrator/specs/2026-12-15-stream-b-paid-run-wrapper.md). Until it exists, paid runs still need Chris's go.
 - stream-a replay fix 7c7110f (cause: worker first request identical across literature rounds -> one key, last-write-wins) under review.
+
+## 2026-12-15 ~21:00 Reviewer: stream-a 7c7110f ESCALATE (not merged)
+- Cause confirmed (routing.py:119-157 same sub_question each round; exclusions filter tool results only; INSERT OR REPLACE last-write-wins). No other node has the bug (rare edge: refine with unchanged idea).
+- Escalation: the fix appends "Plan revision: P. Search round: R." to the worker user message = de facto worker-prompt change outside the section 4 process (P1/P3/P6; placeholder would be I3). Reviewer recommends instead a replay-key fix: per-run occurrence count of a key, appended from the 2nd use on (first use = today's key), in llm.py/llm_replay.py (plumbing, but outside stream-a's files). Tests green 2105. Asked Chris.
