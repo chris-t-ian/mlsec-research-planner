@@ -182,3 +182,8 @@ Decisions:
 
 ## 2026-12-15 second-pass head for no prior work found (updates the verdict-wording entry above)
 - Question: the summary now carries `n_papers_judged` (92cc154), so can the second pass show an NPWF head again? Options: keep no head / build it from N. Choice: `_verdict_of` builds "No prior work found among N paper(s) judged" exactly as `NoveltyAssessment.label` (singular for 1) when `n_papers_judged` is an int, not bool, 0 to 999999; otherwise no head, as before. NPWF never gets "(unverified)" (verified by definition); already/partially done keep the rule unchanged. Never "novel". Reason: spec 2026-12-15 stream-d second-pass NPWF N; supersedes "no_prior_work_found shows no head".
+
+## 2026-12-15 app recording commits only on a completed run
+- Question: where to stage and commit. Choice: handle_idea opens `open_recording_store(settings)` after the idea check (None outside record mode), passes it to `build_graph_deps(replay_store=...)` via wiring_factory, and in `finally` calls `commit_staged(staged, completed=state status is COMPLETED)`. Error, stop, budget, replay miss, setup error and cancellation leave state None or non-COMPLETED, so the buffer is discarded (the discard runs synchronously, no await, so a cancelled task still discards). Only the commit is offloaded.
+- Question: commit error. Choice: `ReplayStoreError` is logged without content and the fixed line RECORD_COMMIT_ERROR is sent after the run-end report, which stays shown.
+- Session hooks: the app has only on_chat_start and on_message (no on_stop / on_chat_end). A Chainlit stop or disconnect cancels the handler task; CancelledError reaches `finally`, so completed is False. Not tested against real Chainlit, only with a CancelledError from run_planner.

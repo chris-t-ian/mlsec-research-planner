@@ -22,9 +22,16 @@ from run_end import RUN_FAILED, run_end_markdown
 
 from mlsec_planner.agent.planner.wiring import Wiring, build_graph_deps
 from mlsec_planner.config import ConfigError, Settings, get_settings
-from mlsec_planner.contracts import Gate1Decision, Gate1Request, Gate2Decision, Gate2Request
+from mlsec_planner.contracts import (
+    Gate1Decision,
+    Gate1Request,
+    Gate2Decision,
+    Gate2Request,
+    RunStatus,
+)
 from mlsec_planner.events import EventSink
-from mlsec_planner.llm import LLMConfigError, ReplayMissError
+from mlsec_planner.llm import LLMConfigError, ReplayMissError, open_recording_store
+from mlsec_planner.llm_replay import ReplayStoreError, StagedReplayStore, commit_staged
 from mlsec_planner.retrieval.strategies import RetrievalDeps
 
 logger = logging.getLogger("app.planner")
@@ -42,9 +49,20 @@ SETUP_ERROR = (
 )
 
 
-def wiring_factory(settings: Settings, path: Path, sink: EventSink) -> Wiring:
+RECORD_COMMIT_ERROR = (
+    "The run finished, but its recorded answers could not be saved for demo mode. "
+    "The report above is unaffected."
+)
+
+
+def wiring_factory(
+    settings: Settings,
+    path: Path,
+    sink: EventSink,
+    staged: StagedReplayStore | None = None,
+) -> Wiring:
     retrieval = RetrievalDeps.from_settings(settings)
-    return build_graph_deps(settings, sink, path, retrieval)
+    return build_graph_deps(settings, sink, path, retrieval, replay_store=staged)
 
 
 async def offload(fn: Callable[..., Any], *args: Any) -> Any:
@@ -83,6 +101,9 @@ async def handle_idea(idea: str) -> None:
         await sink.suspend()
         return await ask_gate2(request, on_timeout)
 
+    staged: StagedReplayStore | None = None  # record mode only, one buffer per run
+    state: Any = None
+    commit_failed = False
     try:
         settings = get_settings()
         checked = check_idea(idea, settings)  # the one place the idea is prepared
@@ -92,10 +113,11 @@ async def handle_idea(idea: str) -> None:
         header = badge(settings.llm.replay_mode)
         if header:
             await cl.Message(content=header).send()
+        staged = open_recording_store(settings)  # None outside record mode
         state = await run_planner(
             settings,
             checked.text,
-            wiring_factory=lambda s, p: wiring_factory(s, p, sink),
+            wiring_factory=lambda s, p: wiring_factory(s, p, sink, staged),
             ask_gate1=gate1,
             ask_gate2=gate2,
             offload=offload,
@@ -114,4 +136,17 @@ async def handle_idea(idea: str) -> None:
         return
     finally:
         await sink.close_all()
+        if staged is not None:
+            # Also reached on error, stop and cancellation (state is None then): discard.
+            completed = state is not None and state.get("status") is RunStatus.COMPLETED
+            try:
+                if completed:
+                    await offload(lambda: commit_staged(staged, completed=True))
+                else:
+                    commit_staged(staged, completed=False)  # in-memory discard, no await
+            except ReplayStoreError:
+                logger.error("Recorded answers could not be committed")  # no content, no key
+                commit_failed = True
     await cl.Message(content=run_end_markdown(state, timeout["hit"], sink.replay_miss_seen)).send()
+    if commit_failed:
+        await cl.Message(content=RECORD_COMMIT_ERROR).send()

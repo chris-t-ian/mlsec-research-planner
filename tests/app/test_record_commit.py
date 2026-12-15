@@ -1,0 +1,145 @@
+"""Record-mode staging: commit only when the run completed (fakes, no store on disk)."""
+
+from __future__ import annotations
+
+import asyncio
+from types import SimpleNamespace
+from typing import Any, ClassVar
+
+import pytest
+
+from mlsec_planner.contracts import RunStatus
+from mlsec_planner.llm_replay import ReplayStoreError
+
+
+class FakeMessage:
+    sent: ClassVar[list[str]] = []
+
+    def __init__(self, content: str = "") -> None:
+        self.content = content
+
+    async def send(self) -> None:
+        FakeMessage.sent.append(self.content)
+
+
+class FakeSink:
+    replay_miss_seen = False
+
+    async def suspend(self) -> None: ...
+    async def close_all(self) -> None: ...
+
+
+def setup(monkeypatch: pytest.MonkeyPatch, mode: str, run: Any, commit_error: bool = False) -> Any:
+    import planner_chat as chat
+
+    FakeMessage.sent = []
+    staged = object()
+    calls: list[tuple[object, bool]] = []
+
+    def fake_commit(store: Any, *, completed: bool) -> int:
+        calls.append((store, completed))
+        if commit_error and completed:
+            raise ReplayStoreError("locked: secret-content")
+        return 0
+
+    settings = SimpleNamespace(
+        llm=SimpleNamespace(replay_mode=mode),
+        sources=SimpleNamespace(demo_mode=True),
+        limits=SimpleNamespace(max_question_chars=2000),
+        security=SimpleNamespace(max_token_chars=200),
+    )
+    monkeypatch.setattr(chat.cl, "Message", FakeMessage)
+    monkeypatch.setattr(chat.cl, "run_sync", None, raising=False)
+    monkeypatch.setattr(chat, "get_settings", lambda: settings)
+    store = staged if mode == "record" else None
+    monkeypatch.setattr(chat, "open_recording_store", lambda s: store)
+    monkeypatch.setattr(chat, "commit_staged", fake_commit)
+    monkeypatch.setattr(chat, "run_planner", run)
+    monkeypatch.setattr(chat, "ProgressSink", lambda *_a, **_k: FakeSink())
+    monkeypatch.setattr(chat, "ChainlitLayer", lambda: None)
+
+    async def sync_offload(fn: Any, *args: Any) -> Any:
+        return fn(*args)
+
+    monkeypatch.setattr(chat, "offload", sync_offload)
+    monkeypatch.setattr(chat, "run_end_markdown", lambda *_a: "REPORT")
+    chat.calls = calls  # type: ignore[attr-defined]
+    chat.staged = staged  # type: ignore[attr-defined]
+    return chat
+
+
+def run_with(status: RunStatus | BaseException) -> Any:
+    async def run(*_a: Any, **_k: Any) -> Any:
+        if isinstance(status, BaseException):
+            raise status
+        return {"status": status}
+
+    return run
+
+
+def go(chat: Any) -> None:
+    asyncio.new_event_loop().run_until_complete(chat.handle_idea("idea"))
+
+
+def test_completed_is_committed(monkeypatch: pytest.MonkeyPatch) -> None:
+    chat = setup(monkeypatch, "record", run_with(RunStatus.COMPLETED))
+    go(chat)
+    assert chat.calls == [(chat.staged, True)]
+
+
+@pytest.mark.parametrize(
+    "outcome",
+    [
+        RunStatus.FAILED,
+        RunStatus.STOPPED_BY_USER,
+        RunStatus.BUDGET_EXHAUSTED,
+        RuntimeError("boom"),
+    ],
+)
+def test_not_completed_is_discarded(monkeypatch: pytest.MonkeyPatch, outcome: Any) -> None:
+    chat = setup(monkeypatch, "record", run_with(outcome))
+    go(chat)
+    assert chat.calls == [(chat.staged, False)]
+
+
+def test_cancelled_session_is_discarded(monkeypatch: pytest.MonkeyPatch) -> None:
+    chat = setup(monkeypatch, "record", run_with(asyncio.CancelledError()))
+    with pytest.raises(asyncio.CancelledError):
+        go(chat)
+    assert chat.calls == [(chat.staged, False)]
+
+
+def test_replay_miss_is_discarded(monkeypatch: pytest.MonkeyPatch) -> None:
+    from mlsec_planner.llm import ReplayMissError
+
+    chat = setup(monkeypatch, "record", run_with(ReplayMissError()))
+    go(chat)
+    assert chat.calls == [(chat.staged, False)]
+
+
+def test_commit_error_is_friendly_and_report_stays(monkeypatch: pytest.MonkeyPatch) -> None:
+    chat = setup(monkeypatch, "record", run_with(RunStatus.COMPLETED), commit_error=True)
+    go(chat)
+    assert FakeMessage.sent[-2:] == ["REPORT", chat.RECORD_COMMIT_ERROR]
+    assert "secret-content" not in "".join(FakeMessage.sent)
+    assert "Traceback" not in chat.RECORD_COMMIT_ERROR
+
+
+@pytest.mark.parametrize("mode", ["off", "replay"])
+def test_other_modes_do_not_stage(monkeypatch: pytest.MonkeyPatch, mode: str) -> None:
+    chat = setup(monkeypatch, mode, run_with(RunStatus.COMPLETED))
+    go(chat)
+    assert chat.calls == []
+    assert "REPORT" in FakeMessage.sent[-1]
+
+
+def test_wiring_gets_the_staged_store(monkeypatch: pytest.MonkeyPatch) -> None:
+    import planner_chat as chat
+
+    seen: dict[str, Any] = {}
+    monkeypatch.setattr(chat.RetrievalDeps, "from_settings", lambda s: "ret")
+    monkeypatch.setattr(
+        chat, "build_graph_deps", lambda *a, **k: seen.update(args=a, kwargs=k) or "w"
+    )
+    assert chat.wiring_factory("s", "p", "sink", "STAGED") == "w"  # type: ignore[arg-type]
+    assert seen["kwargs"] == {"replay_store": "STAGED"}
