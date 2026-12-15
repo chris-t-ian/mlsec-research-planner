@@ -533,3 +533,14 @@ session prompts, not here.
 - `run_planner_e2e.run_graph(..., auto_gate2=None)`: without the flag Gate 2 asks on the terminal (a/r/s). `--auto-gate2 approve`. The state JSON gets `design_summary`.
 - Bake-off: its graph runner is now `functools.partial(e2e.run_graph, auto_gate2="approve")` (otherwise every bake-off run would wait for terminal input at Gate 2 since design_enabled is true); run_bakeoff's functions and tests unchanged. No design fields added to the bake-off records (not asked).
 - config_valid: the config model re-validated from its own dump (designer already validates; this makes the field a real check). None for no design or prose-only design.
+
+## 2026-12-15: scripts/run_eval.py + benchmark/stats.py (spec 2026-12-15-stream-a-eval-runner, part 2)
+
+- Bootstrap lives in `src/mlsec_planner/benchmark/stats.py` (new module, outside agent/, as the spec allows): pure, numpy, seeded `default_rng`. Statistic = pooled mean over all runs of the chosen items; items with no observation are dropped; < 2 items gives `low=high=None` and prints "no CI"; n items and n runs are printed next to every CI (`BootstrapResult.format`).
+- run_eval reuses run_bakeoff by path (`_load("run_bakeoff")`, registered in sys.modules): score_assessment, retrieved_expected, cost_by_node, check_budget, check_sources, check_out_dir, slug, `_load_e2e` and, via the e2e script, `run_graph(..., "approve", "approve")`. run_bakeoff itself is unchanged here.
+- Metric populations: verdict accuracy = all non-skipped runs minus judge failures (a run that raised counts as wrong, as in the bake-off); retrieval = ok runs of items with expected ids (any expected id in the merged literature); citation = the same minus judge failures (an expected id cited with a verified quote); design reached = ok runs; mean cost = ok runs.
+- Budget: `--budget-per-run` is validated against planner.run_budget_usd by the bake-off's check_budget; the cap check is per run (`spent + budget <= max-total`, micro-USD); the rest is recorded as skipped (error "max-total reached"). Dry run reports how many runs fit at worst case; its warning is worded for the eval, not the bake-off.
+- No model override and no fallback switch-off (unlike the bake-off): the settings are used as committed.
+- `--seed` seeds the bootstrap only (the run order is fixed, file order, idea-major). `--resamples` (default 2000) added for tests.
+- Test-set guard: a benchmark path whose file name starts with "test" and no `--allow-test-set` prints only "test set: run by Chris with --allow-test-set" and exits 2, before any file is opened; the guard test uses a synthetic `test_fixture.yaml` in tmp_path.
+- Out of scope, as asked: ablations. There is no worker-count setting (settings.planner.worker_max_tool_calls limits tool calls per worker; the number of workers is the number of plan sub-questions, capped at 3 in routing); agent-vs-pipeline does not exist.
