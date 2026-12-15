@@ -19,6 +19,7 @@ EXPECTED_KEYS = {
     "lit_top_k",
     "use_fallback_model",
     "design_enabled",
+    "targeted_search_enabled",
 }
 
 
@@ -27,7 +28,8 @@ def test_settings_yaml_loads_planner_section() -> None:
     assert isinstance(planner, PlannerConfig)
     assert set(PlannerConfig.model_fields) == EXPECTED_KEYS
     raw = yaml.safe_load(SETTINGS_YAML.read_text(encoding="utf-8"))["planner"]
-    assert planner.model_dump() == raw
+    # targeted_search_enabled has a code default (spec 2026-12-15); settings.yaml may omit it
+    assert planner.model_dump() == {"targeted_search_enabled": True} | raw
 
 
 def test_planner_section_is_required() -> None:
