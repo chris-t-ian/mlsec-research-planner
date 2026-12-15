@@ -572,3 +572,8 @@
 - HIGH: argparse abbreviations bypass the budget check (e.g. `--budget 0.15 --budg 5`; `--max-t 9`; `--allow`); store_true flags confuse the hand parser. LOW: traceback from Refusal in finally; no ledger lock; name-only test-set check; NaN budget traceback.
 - Holds: command paths, no shell, ledger append-before/complete-after atomic, backfill parses (day 0.8597 -> today refused), key never printed, usage reused.
 - All items sent back to stream-b.
+
+## 2026-12-15 ~22:00 Merged stream-b paid-run wrapper
+- Reviewer re-review 9bf2963..9adbf50: MERGE (abbreviation bypass closed via the target script's own parser; import side-effect-free under blocked sockets; lock/symlink/NaN fixed; no test weakened). Residual LOW: run_eval without --max-total writes a ~$0 ledger row (run_eval itself refuses).
+- git merge --no-ff stream-b; main green: 2163 passed, 3 skipped, 6 deselected, 1 xfailed.
+- Dry run on main: "Refused: Day cap: day sum 0.8597 + worst case 0.1500 > 0.50." as expected. Paid runs via the wrapper from Dec 16 (Berlin). Section 7.3 allow rule for the wrapper is Chris's file (.claude/settings.json).
