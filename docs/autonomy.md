@@ -77,9 +77,7 @@ Process:
 - P6. The reviewer agent checks I1 to I6 on every prompt diff and answers ESCALATE on a violation.
 - P7. Freeze on Dec 18, as T7.
 
-## 5. Paid runs (PROPOSED, inactive until Chris enables it after the key limit is raised)
-
-Today: about $3.2 left on the key, the eval needs about $1.5 to 2. So every paid run still needs Chris's go.
+## 5. Paid runs (active)
 
 - B1. Activation: Chris sets this section ACTIVE after the org raised the limit.
 - B2. Caps, all in billed dollars: per run at most `planner.run_budget_usd` (0.15). Per day (Europe/Berlin) $0.50. A new session on the same day does not reset the day. Total until the submission $3.00 (number to confirm). Reserve: no run starts if the key's remaining credit minus the worst case of the run is below $2.50.
