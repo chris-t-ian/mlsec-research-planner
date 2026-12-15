@@ -510,3 +510,37 @@ session prompts, not here.
 - Rubric match: category digit at the start of the message (`O3: 2 ...`); counted over hitting findings of ok overclaim runs only (a hit counts as matching if any hitting finding has the rubric number).
 - A raised exception in a call is charged the worst case (as in replay_judge); a prompt error is such a row. Worst case per call = 2 attempts (MAX_ATTEMPTS) of the real prompt.
 - Tests that call `main` patch `configure_logging` (it changed global logging state and broke an unrelated caplog test in the full suite).
+
+## 2026-12-15: tests independent of planner.design_enabled (spec 2026-12-15-tests-design-enabled)
+
+- The four test modules (budget_guard_phases, gate1_graph, literature, saturation_loop) define their module `SETTINGS` with `design_enabled=False` pinned (model_copy), instead of per-test edits: one place per file, all later `model_copy` calls inherit it.
+- test_literature::test_planner_to_writer_end_to_end pinned False too (not a fake designer_llm): the test is about planner to writer without design; giving it a designer would change its scripted-LLM sequence and assertions.
+- New test in test_wiring.py: settings.yaml as committed (design true) through `build_graph_deps` + `build_graph` (real client objects, no call) has designer/critic/gate2 nodes.
+- Remaining red in the worktree: tests/app/test_progress_render.py (stream-d's).
+
+## 2026-12-15: replay_judge --add-passages (spec 2026-12-15-stream-a-judge-replay-add-passages)
+
+- Loader runs before `--config` parsing, so a bad add file fails first (setup error, exit 2). Also `--processed-dir` (default data/processed) for tests.
+- Passage id: copied the 3-line `chunk_passage_id` form (`local_passage_id`) instead of importing check_dev01_retrieval (scripts are not a package).
+- Finding: `NoveltyAssessment` refuses `judged papers > retrieved papers`. A paper added to the judge context that is not in the stored `literature` would make every run an error row, so the in-memory copy of `literature.papers` gets the PaperRef too (stored checkpoint untouched). Only papers, not passages, are added there.
+- Quote attribution: Row.quote_ids (all quotes of the verdict, verified or not) and Row.added_cited; the Markdown sections "Added passages", "Quotes per run" and "Added passages cited per config" appear only when something was added, so the existing report format is unchanged otherwise. JSON gets `Report.added` and the two Row fields.
+- Added passages are not capped by judge_max_passages_per_paper; per-paper counts after adding are in the dry run and the report. A passage listed twice, or already in the context, is "already present".
+- Dry-run sample (3 contexts = gpt-5.4-nano r1 bakeoff checkpoints of dev-01/03/04, copied to the scratchpad because mode=ro creates -shm files next to a WAL database): worst case $0.0575 / $0.0559 / $0.0546, total $0.1680 for judge.md with the configured judge model.
+
+## 2026-12-15: Gate 2 auto-answer (spec 2026-12-15-stream-a-eval-runner, part 1)
+
+- Shared helpers in `agent/planner/`: `auto_gates.py` (`drive_graph` loops over interrupts with an answer callback; `approve_decision`: Gate 1 continue, Gate 2 approve) and `run_summary.py` (`design_summary(state)`: design_status designed/not_designed, template, config_valid, per-check critic status ok/warning/blocker, O3 status and count of LLM findings, revisions, gate2_reached = a Gate 2 decision is in the state).
+- `run_planner_e2e.run_graph(..., auto_gate2=None)`: without the flag Gate 2 asks on the terminal (a/r/s). `--auto-gate2 approve`. The state JSON gets `design_summary`.
+- Bake-off: its graph runner is now `functools.partial(e2e.run_graph, auto_gate2="approve")` (otherwise every bake-off run would wait for terminal input at Gate 2 since design_enabled is true); run_bakeoff's functions and tests unchanged. No design fields added to the bake-off records (not asked).
+- config_valid: the config model re-validated from its own dump (designer already validates; this makes the field a real check). None for no design or prose-only design.
+
+## 2026-12-15: scripts/run_eval.py + benchmark/stats.py (spec 2026-12-15-stream-a-eval-runner, part 2)
+
+- Bootstrap lives in `src/mlsec_planner/benchmark/stats.py` (new module, outside agent/, as the spec allows): pure, numpy, seeded `default_rng`. Statistic = pooled mean over all runs of the chosen items; items with no observation are dropped; < 2 items gives `low=high=None` and prints "no CI"; n items and n runs are printed next to every CI (`BootstrapResult.format`).
+- run_eval reuses run_bakeoff by path (`_load("run_bakeoff")`, registered in sys.modules): score_assessment, retrieved_expected, cost_by_node, check_budget, check_sources, check_out_dir, slug, `_load_e2e` and, via the e2e script, `run_graph(..., "approve", "approve")`. run_bakeoff itself is unchanged here.
+- Metric populations: verdict accuracy = all non-skipped runs minus judge failures (a run that raised counts as wrong, as in the bake-off); retrieval = ok runs of items with expected ids (any expected id in the merged literature); citation = the same minus judge failures (an expected id cited with a verified quote); design reached = ok runs; mean cost = ok runs.
+- Budget: `--budget-per-run` is validated against planner.run_budget_usd by the bake-off's check_budget; the cap check is per run (`spent + budget <= max-total`, micro-USD); the rest is recorded as skipped (error "max-total reached"). Dry run reports how many runs fit at worst case; its warning is worded for the eval, not the bake-off.
+- No model override and no fallback switch-off (unlike the bake-off): the settings are used as committed.
+- `--seed` seeds the bootstrap only (the run order is fixed, file order, idea-major). `--resamples` (default 2000) added for tests.
+- Test-set guard: a benchmark path whose file name starts with "test" and no `--allow-test-set` prints only "test set: run by Chris with --allow-test-set" and exits 2, before any file is opened; the guard test uses a synthetic `test_fixture.yaml` in tmp_path.
+- Out of scope, as asked: ablations. There is no worker-count setting (settings.planner.worker_max_tool_calls limits tool calls per worker; the number of workers is the number of plan sub-questions, capped at 3 in routing); agent-vs-pipeline does not exist.

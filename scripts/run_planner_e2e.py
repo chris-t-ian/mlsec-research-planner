@@ -1,15 +1,16 @@
 """End-to-end smoke run of the research planner with REAL OpenRouter calls (costs money).
 
     uv run python scripts/run_planner_e2e.py --idea-id dev-01 --budget 0.10 \\
-        [--auto-gate1 approve] [--sources local_kb,arxiv,openalex|all]
+        [--auto-gate1 approve] [--auto-gate2 approve] [--sources local_kb,arxiv,openalex|all]
 
 Planner -> Gate 1 -> literature workers (local KB, arXiv, Semantic Scholar, OpenAlex; built
 once, shared by all workers; --sources picks a subset, default local_kb,arxiv,openalex:
 Semantic Scholar is left out unless named, "all" means all enabled sources) -> merge -> judge ->
-writer, with
+(designer -> critic -> Gate 2 when planner.design_enabled) -> writer, with
 the models from config/settings.yaml. The idea comes from benchmarks/novelty/dev.yaml via
 agent_input() (idea only, never notes or labels). Gate 1 is answered on the terminal, or
-automatically with --auto-gate1 approve (= continue at every Gate 1).
+automatically with --auto-gate1 approve (= continue at every Gate 1). Gate 2 likewise, with
+--auto-gate2 approve (revise is never automated).
 
 Prints the plan, retrieved vs judged paper ids, verdict with quotes and the quote check,
 failed sources and the total cost from the LLMCalls; writes the full state as JSON to
@@ -27,18 +28,21 @@ from enum import Enum
 from pathlib import Path
 from typing import Any
 
-from langgraph.types import Command
 from pydantic import BaseModel, ValidationError
 
 from mlsec_planner.agent.planner import llm_client
+from mlsec_planner.agent.planner.auto_gates import approve_decision, drive_graph
 from mlsec_planner.agent.planner.builder import build_graph, initial_state
 from mlsec_planner.agent.planner.report_markdown import render_report_markdown
+from mlsec_planner.agent.planner.run_summary import design_summary
 from mlsec_planner.agent.planner.wiring import Wiring, build_graph_deps
 from mlsec_planner.benchmark.novelty import agent_input, load_benchmark
 from mlsec_planner.config import PROJECT_ROOT, ConfigError, configure_logging, get_settings
 from mlsec_planner.contracts import (
     Gate1Decision,
     Gate1Request,
+    Gate2Decision,
+    Gate2Request,
     NoveltyAssessment,
     PlannerState,
     ResearchReport,
@@ -90,10 +94,17 @@ class FailureCollector(logging.Handler):
 def state_output(final: PlannerState, failures: list[str]) -> dict[str, Any]:
     """The dict written as the state JSON: the final state plus `failures` and
     `dimension_conflict` (the verdict / uncovered_dimension conflict that survived the judge
-    retry, recomputed from the assessment; None if there is none or no assessment)."""
+    retry, recomputed from the assessment; None if there is none or no assessment) and
+    `design_summary` (design status, template, config validity, critic checks, O3 status and
+    finding count, revisions, Gate 2 reached)."""
     assessment = final.get("assessment")
     conflict = assessment.judgement.dimension_conflict() if assessment is not None else None
-    return {**dict(final), "failures": failures, "dimension_conflict": conflict}
+    return {
+        **dict(final),
+        "failures": failures,
+        "dimension_conflict": conflict,
+        "design_summary": design_summary(final).model_dump(mode="json"),
+    }
 
 
 def show_failures(failures: list[str]) -> None:
@@ -121,16 +132,25 @@ def build_wiring(
     return build_graph_deps(settings, PrintSink(), checkpoint_path, retrieval, sources=sources)
 
 
-def run_graph(wiring: Wiring, state: PlannerState, run_id: str, auto_gate1: str | None) -> Any:
-    """Invoke the graph, answering Gate 1; closes the source infra and checkpoints always."""
+def run_graph(
+    wiring: Wiring,
+    state: PlannerState,
+    run_id: str,
+    auto_gate1: str | None,
+    auto_gate2: str | None = None,
+) -> Any:
+    """Invoke the graph, answering Gate 1 and Gate 2 (automatically with "approve", else on the
+    terminal); closes the source infra and checkpoints always."""
     graph = build_graph(wiring.deps)
     config = {"configurable": {"thread_id": run_id}}
+
+    def answer(request: Gate1Request | Gate2Request) -> Any:
+        if isinstance(request, Gate2Request):
+            return ask_gate2(request, auto_gate2)
+        return ask_gate1(request, auto_gate1)
+
     try:
-        result = graph.invoke(state, config)
-        while "__interrupt__" in result:
-            request = result["__interrupt__"][0].value
-            result = graph.invoke(Command(resume=ask_gate1(request, auto_gate1)), config)
-        return result
+        return drive_graph(graph, state, config, answer)
     finally:
         wiring.close()
 
@@ -166,6 +186,33 @@ def ask_gate1(request: Gate1Request, auto: str | None) -> Gate1Decision | dict[s
             return {"action": "stop"}
         if choice == "r":
             return {"action": "refine", "refined_idea": input("refined idea: ").strip()}
+
+
+def show_gate2(request: Gate2Request) -> None:
+    print("\n=== Gate 2 ===")
+    if request.error:
+        print(f"!! {request.error}")
+    design = request.design
+    print(f"design revision {design.revision} ({request.revisions_left} revisions left)")
+    print(f"template: {design.template or '-'}   config: {'yes' if design.config else 'no'}")
+    for finding in request.critic.findings:
+        print(f"  critic {finding.severity} {finding.check.value}: {finding.message}")
+    print(f"O3 overclaim check: {request.critic.overclaim_status}")
+
+
+def ask_gate2(request: Gate2Request, auto: str | None) -> Gate2Decision | dict[str, Any]:
+    show_gate2(request)
+    if auto == "approve":
+        print("[auto] approve")
+        return approve_decision(request)
+    while True:
+        choice = input("[a]pprove / [r]evise / [s]top? ").strip().lower()[:1]
+        if choice == "a":
+            return {"action": "approve"}
+        if choice == "s":
+            return {"action": "stop"}
+        if choice == "r":
+            return {"action": "revise", "feedback": input("feedback: ").strip()}
 
 
 def show_assessment(state: PlannerState) -> None:
@@ -219,6 +266,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--idea-id", required=True, help="benchmark item id, e.g. dev-01")
     parser.add_argument("--budget", type=float, required=True, help="run budget in USD")
     parser.add_argument("--auto-gate1", choices=["approve"], default=None)
+    parser.add_argument("--auto-gate2", choices=["approve"], default=None)
     parser.add_argument(
         "--sources",
         default=DEFAULT_SOURCES,
@@ -253,7 +301,7 @@ def main() -> int:
     collector = FailureCollector()
     llm_client.logger.addHandler(collector)
     try:
-        result = run_graph(wiring, state, run_id, args.auto_gate1)
+        result = run_graph(wiring, state, run_id, args.auto_gate1, args.auto_gate2)
     except KeyboardInterrupt:
         print("\ninterrupted; checkpoints kept")
         return 130
@@ -275,6 +323,8 @@ def main() -> int:
     print(f"total: ${sum(c.usd for c in calls):.5f} in {len(calls)} LLM calls")
     if report is not None:
         print(f"status: {report.status.value}; warnings: {report.warnings or '-'}")
+    summary = design_summary(final)
+    print(f"design: {summary.design_status}; Gate 2 reached: {summary.gate2_reached}")
 
     out = OUT_DIR / f"{stamp}.json"
     out.write_text(

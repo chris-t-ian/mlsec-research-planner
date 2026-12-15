@@ -23,8 +23,8 @@ validation or parsing after the retries) is a judge failure, not a worker failur
 counts it per model and leaves it out of the verdict-accuracy and judge-citation denominators.
 --summarize-only DIR rebuilds summary.md / summary.json in DIR from the stored per-run JSON
 records, with no model, graph or network call.
-Gate 1 is approved automatically. Writes one JSON per run, summary.json and summary.md to
-runs/bakeoff/<timestamp>/ (git-ignored). Not part of the test suite.
+Gate 1 and Gate 2 are approved automatically. Writes one JSON per run, summary.json and
+summary.md to runs/bakeoff/<timestamp>/ (git-ignored). Not part of the test suite.
 """
 
 from __future__ import annotations
@@ -32,6 +32,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import datetime as dt
+import functools
 import importlib.util
 import itertools
 import json
@@ -1021,7 +1022,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             max_total=args.max_total,
             out=out,
             wiring_factory=default_wiring_factory(chosen, plan.model_params),
-            graph_runner=e2e.run_graph,
+            graph_runner=functools.partial(e2e.run_graph, auto_gate2="approve"),
             stamp=stamp,
             repeats=args.repeats,
         )
