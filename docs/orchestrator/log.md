@@ -567,3 +567,8 @@
 ## 2026-12-15 ~21:00 Reviewer: stream-a 7c7110f ESCALATE (not merged)
 - Cause confirmed (routing.py:119-157 same sub_question each round; exclusions filter tool results only; INSERT OR REPLACE last-write-wins). No other node has the bug (rare edge: refine with unchanged idea).
 - Escalation: the fix appends "Plan revision: P. Search round: R." to the worker user message = de facto worker-prompt change outside the section 4 process (P1/P3/P6; placeholder would be I3). Reviewer recommends instead a replay-key fix: per-run occurrence count of a key, appended from the 2nd use on (first use = today's key), in llm.py/llm_replay.py (plumbing, but outside stream-a's files). Tests green 2105. Asked Chris.
+
+## 2026-12-15 ~21:30 Reviewer: stream-b 9bf2963 (paid_run wrapper) FIX FIRST
+- HIGH: argparse abbreviations bypass the budget check (e.g. `--budget 0.15 --budg 5`; `--max-t 9`; `--allow`); store_true flags confuse the hand parser. LOW: traceback from Refusal in finally; no ledger lock; name-only test-set check; NaN budget traceback.
+- Holds: command paths, no shell, ledger append-before/complete-after atomic, backfill parses (day 0.8597 -> today refused), key never printed, usage reused.
+- All items sent back to stream-b.
