@@ -230,8 +230,11 @@ def test_dev_benchmark_allowed(tmp_path: Path) -> None:
 
 
 def test_missing_budget_flag(tmp_path: Path) -> None:
-    code, out, _, ran = _call(tmp_path, command=E2E[:-2])
-    assert code != 0 and "--budget" in out[0] and not ran
+    cmd = ["uv", "run", "python", "scripts/run_eval.py", "--max-total", "0.1"]
+    code, out, _, ran = _call(tmp_path, command=cmd)
+    assert code != 0 and "--budget-per-run" in out[0] and not ran
+    code, out, _, ran = _call(tmp_path, command=E2E[:-2])  # parser requires --budget
+    assert code != 0 and not ran
 
 
 def test_budget_flag_too_high(tmp_path: Path) -> None:
@@ -242,7 +245,7 @@ def test_budget_flag_too_high(tmp_path: Path) -> None:
 def test_budget_flag_equals_form_and_garbage(tmp_path: Path) -> None:
     cmd = [*E2E[:-2], "--budget=abc"]
     code, out, _, ran = _call(tmp_path, command=cmd)
-    assert code != 0 and "not a number" in out[0] and not ran
+    assert code != 0 and "do not parse" in out[0] and not ran
 
 
 def test_max_total_must_fit_worst_case(tmp_path: Path) -> None:
@@ -253,7 +256,8 @@ def test_max_total_must_fit_worst_case(tmp_path: Path) -> None:
 
 
 def test_replay_judge_max_total_is_its_budget(tmp_path: Path) -> None:
-    cmd = ["uv", "run", "python", "scripts/replay_judge.py", "--max-total", "0.14"]
+    cmd = ["uv", "run", "python", "scripts/replay_judge.py", "--context", "c.sqlite"]
+    cmd += ["--config", "judge.md:model", "--max-total", "0.14"]
     code, _, _, ran = _call(tmp_path, command=cmd, usage=Usage(_u(), _u(18.3)))
     assert code == 0 and ran
     code, _out, _, ran = _call(tmp_path, command=[*cmd[:-1], "0.20"])
@@ -421,3 +425,99 @@ def test_empty_command_refused(tmp_path: Path) -> None:
         out=out.append,
     )
     assert code != 0 and "No command" in out[0]
+
+
+# --- reviewer fixes: abbreviations, store_true, lock, NaN, symlinks ----------------------
+
+EVAL = ["uv", "run", "python", "scripts/run_eval.py"]
+JUDGE = ["uv", "run", "python", "scripts/replay_judge.py", "--context", "c.sqlite"]
+JUDGE += ["--config", "j.md:m"]
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        [*E2E, "--budg", "5"],
+        [*E2E[:-1], "0.15", "--budg=5"],
+        [*EVAL, "--budget-per-run", "0.15", "--max-total", "0.15", "--max-t", "9"],
+        [*EVAL, "--budget-per-run", "0.15", "--max-total", "0.15", "--budget", "9"],
+        [*JUDGE, "--max-total", "0.1", "--max", "9"],
+        [*EVAL, "--budget-per-run", "0.1", "--max-total", "0.1", "--allow"],
+        [*EVAL, "--budget-per-run", "0.1", "--max-total", "0.1", "--allow-test"],
+    ],
+)
+def test_abbreviation_bypass_refused(tmp_path: Path, command: list[str]) -> None:
+    code, out, _, ran = _call(tmp_path, command=command)
+    assert code != 0 and out[0].startswith("Refused") and not ran
+
+
+def test_store_true_flag_does_not_eat_budget(tmp_path: Path) -> None:
+    cmd = [*EVAL, "--dry-run", "--budget-per-run", "0.1", "--max-total", "0.1"]
+    code, _, _, ran = _call(tmp_path, command=cmd, usage=Usage(_u(), _u(18.3)))
+    assert code == 0 and ran
+    cmd = [*EVAL, "--max-total", "0.1", "--dry-run", "--budget-per-run", "9"]
+    code, _, _, ran = _call(tmp_path, command=cmd)
+    assert code != 0 and not ran
+
+
+@pytest.mark.parametrize("bad", ["nan", "inf", "-1", "0"])
+def test_nonfinite_or_nonpositive_budget_refused(tmp_path: Path, bad: str) -> None:
+    code, out, _, ran = _call(tmp_path, command=[*E2E[:-1], bad])
+    assert code != 0 and out[0].startswith("Refused") and "Traceback" not in out[0] and not ran
+
+
+def test_nan_cap_per_run_refused(tmp_path: Path) -> None:
+    code, out, _, ran = _call(tmp_path, cap="nan")
+    assert code != 0 and out[0].startswith("Refused") and not ran
+
+
+def test_symlink_to_test_set_refused(tmp_path: Path) -> None:
+    target = tmp_path / "benchmarks" / "novelty"
+    target.mkdir(parents=True)
+    real = target / "test.yaml"
+    real.write_text("x: 1\n")
+    link = tmp_path / "innocent.yaml"
+    link.symlink_to(real)
+    cmd = [*EVAL, "--budget-per-run", "0.1", "--max-total", "0.1", "--benchmark", str(link)]
+    code, out, _, ran = _call(tmp_path, command=cmd)
+    assert code != 0 and "Test-set" in out[0] and not ran
+
+
+def test_lock_held_refuses_and_is_released(tmp_path: Path) -> None:
+    led = _ledger(tmp_path)
+    lock = Path(str(led) + ".lock")
+    lock.write_text("")
+    code, out, _, ran = _call(tmp_path, ledger=led)
+    assert code != 0 and "holds" in out[0] and not ran and lock.exists()
+    lock.unlink()
+    code, _, _, ran = _call(tmp_path, ledger=led, usage=Usage(_u(), _u(18.3)))
+    assert code == 0 and ran and not lock.exists()
+
+
+def test_lock_released_after_crash(tmp_path: Path) -> None:
+    led = _ledger(tmp_path)
+
+    def boom(argv: list[str]) -> int:
+        raise RuntimeError("x")
+
+    with pytest.raises(RuntimeError):
+        _call(tmp_path, ledger=led, usage=Usage(_u(), _u(18.3)), runner=boom)
+    assert not Path(str(led) + ".lock").exists()
+
+
+def test_dry_run_takes_no_lock(tmp_path: Path) -> None:
+    led = _ledger(tmp_path)
+    Path(str(led) + ".lock").write_text("")
+    code, _, _, _ = _call(tmp_path, ledger=led, extra=["--dry-run"])
+    assert code == 0
+
+
+def test_complete_failure_is_friendly_and_row_stays_pending(tmp_path: Path) -> None:
+    led = _ledger(tmp_path)
+
+    def tamper(argv: list[str]) -> int:
+        led.write_text(HEADER + BACKFILL + "\n")  # pending row removed during the run
+        return 0
+
+    code, out, _, _ = _call(tmp_path, ledger=led, usage=Usage(_u(), _u(18.3)), runner=tamper)
+    assert code == 0 and any("Complete it by hand" in o for o in out)

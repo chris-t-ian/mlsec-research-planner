@@ -17,8 +17,10 @@ runs (B8).
 from __future__ import annotations
 
 import argparse
+import contextlib
 import datetime as dt
 import importlib.util
+import io
 import logging
 import os
 import subprocess
@@ -178,13 +180,69 @@ def _norm_script(token: str) -> str:
 
 def _is_test_set(arg: str) -> bool:
     low = arg.replace("\\", "/").lower()
-    if any(m in low for m in TEST_SET_MARKERS) or arg == "--allow-test-set":
+    if any(m in low for m in TEST_SET_MARKERS):
         return True
     value = low.split("=", 1)[1] if low.startswith("--") and "=" in low else low
     name = value.rsplit("/", 1)[-1]
     return (name.startswith("test") and name.endswith((".yaml", ".yml"))) or (
         "benchmarks/novelty/test" in value
     )
+
+
+def _looks_test_set(value: str) -> bool:
+    """Name check on the raw value and, for existing paths, on the resolved target (symlinks).
+    A renamed copy of the test set cannot be detected."""
+    if _is_test_set(value):
+        return True
+    try:
+        resolved = (PROJECT_ROOT / value).resolve()
+    except (OSError, ValueError, RuntimeError):
+        return False
+    return resolved.exists() and _is_test_set(resolved.as_posix())
+
+
+def _script_parser(script: str) -> argparse.ArgumentParser:
+    """The target script's own parser, so abbreviations and store_true flags are read exactly
+    as the script will read them. The script is imported, not run."""
+    path = PROJECT_ROOT / script
+    spec = importlib.util.spec_from_file_location(f"paid_target_{path.stem}", path)
+    assert spec and spec.loader
+    mod = importlib.util.module_from_spec(spec)
+    sys.path.insert(0, str(path.parent))
+    try:
+        spec.loader.exec_module(mod)
+    finally:
+        sys.path.remove(str(path.parent))
+    return mod.build_parser()
+
+
+def _parse_target(script: str, args: list[str]) -> dict[str, Any]:
+    parser = _script_parser(script)
+    sink = io.StringIO()
+    try:
+        with contextlib.redirect_stderr(sink), contextlib.redirect_stdout(sink):
+            ns = parser.parse_args(args)
+    except SystemExit:
+        raise Refusal("The command's arguments do not parse for that script.") from None
+    return vars(ns)
+
+
+def _walk(value: Any) -> list[str]:
+    if isinstance(value, (list, tuple)):
+        return [x for v in value for x in _walk(v)]
+    if isinstance(value, (str, Path)):
+        return [str(value)]
+    return []
+
+
+def _finite_decimal(name: str, raw: Any) -> Decimal:
+    try:
+        value = Decimal(str(raw))
+    except InvalidOperation:
+        raise Refusal(f"{name} is not a number: {raw!r}.") from None
+    if not value.is_finite():
+        raise Refusal(f"{name} must be a finite number, got {raw!r}.")
+    return value
 
 
 def check_command(command: list[str], cap: Decimal, worst: Decimal) -> list[str]:
@@ -199,39 +257,29 @@ def check_command(command: list[str], cap: Decimal, worst: Decimal) -> list[str]
         allowed = ", ".join(sorted(ALLOWED_SCRIPTS))
         raise Refusal(f"Script {command[idx]} is not on the paid-run allow-list ({allowed}).")
     args = command[idx + 1 :]
-    for arg in args:
-        if _is_test_set(arg):
-            raise Refusal("Test-set paths and --allow-test-set are refused (B7).")
-    values = _flag_values(args)
+    refused = "Test-set paths and --allow-test-set are refused (B7)."
+    if any(_is_test_set(a) for a in args):
+        raise Refusal(refused)
+    parsed = _parse_target(script, args)
+    if parsed.get("allow_test_set"):
+        raise Refusal(refused)
+    for value in parsed.values():
+        if any(_looks_test_set(v) for v in _walk(value)):
+            raise Refusal(refused)
     flag = ALLOWED_SCRIPTS[script]
-    if flag not in values:
+    dest = flag.lstrip("-").replace("-", "_")
+    if parsed.get(dest) is None:
         raise Refusal(f"The command must carry its own budget flag {flag} (<= cap-per-run).")
-    limits = {flag: worst if flag in TOTAL_FLAGS else cap}
-    limits.update({f: worst for f in TOTAL_FLAGS if f in values})
-    for name, limit in limits.items():
-        raw = values[name]
-        try:
-            value = Decimal(raw)
-        except InvalidOperation:
-            raise Refusal(f"{name} is not a number: {raw!r}.") from None
+    limits = {flag: (dest, worst if flag in TOTAL_FLAGS else cap)}
+    for f in TOTAL_FLAGS:
+        d = f.lstrip("-").replace("-", "_")
+        if parsed.get(d) is not None:
+            limits[f] = (d, worst)
+    for name, (d, limit) in limits.items():
+        value = _finite_decimal(name, parsed[d])
         if value <= 0 or value > limit:
-            raise Refusal(f"{name} {raw} must be > 0 and <= {limit}.")
+            raise Refusal(f"{name} {parsed[d]} must be > 0 and <= {limit}.")
     return [*command[:idx], script, *args] if command[:idx] else [sys.executable, script, *args]
-
-
-def _flag_values(args: list[str]) -> dict[str, str]:
-    out: dict[str, str] = {}
-    i = 0
-    while i < len(args):
-        a = args[i]
-        if a.startswith("--") and "=" in a:
-            k, v = a.split("=", 1)
-            out[k] = v
-        elif a.startswith("--") and i + 1 < len(args):
-            out[a] = args[i + 1]
-            i += 1
-        i += 1
-    return out
 
 
 # --- defaults for the real world --------------------------------------------------------
@@ -279,7 +327,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--question", required=True, help="question this run answers")
     p.add_argument("--stop", required=True, help="stop criterion")
     p.add_argument("--runs", type=int, required=True, help="number of runs the command makes")
-    p.add_argument("--cap-per-run", type=Decimal, required=True, help="USD per run")
+    p.add_argument("--cap-per-run", type=str, required=True, help="USD per run")
     p.add_argument("--dry-run", action="store_true", help="checks only; no ledger, no command")
     p.add_argument("command", nargs=argparse.REMAINDER, help="-- <allowed paid script ...>")
     return p
@@ -308,13 +356,46 @@ def run(
     command = args.command[1:] if args.command[:1] == ["--"] else args.command
     clock = now or (lambda: dt.datetime.now(TZ))
     today = clock().astimezone(TZ).date()
+    lock = ledger_path.with_suffix(ledger_path.suffix + ".lock")
+    locked = False
     try:
-        before, row_cells, worst = _prechecks(
-            args, command, usage_fn, ledger_path, today, run_budget
-        )
+        if not args.dry_run:
+            _acquire(lock)
+            locked = True
+        return _run_locked(args, command, today, usage_fn, ledger_path, runner, run_budget, out)
     except Refusal as exc:
         out(f"Refused: {exc}")
         return 2
+    finally:
+        if locked:
+            with contextlib.suppress(OSError):
+                lock.unlink()
+
+
+def _acquire(lock: Path) -> None:
+    """O_EXCL lockfile next to the ledger: a second wrapper (or a stale lock after a crash)
+    refuses instead of interleaving ledger rows."""
+    try:
+        fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+    except FileExistsError:
+        raise Refusal(
+            f"Another paid run holds {lock.name}. If none is running (crash), delete it by "
+            "hand after checking the ledger."
+        ) from None
+    os.close(fd)
+
+
+def _run_locked(
+    args: argparse.Namespace,
+    command: list[str],
+    today: dt.date,
+    usage_fn: UsageFn | None,
+    ledger_path: Path,
+    runner: Runner,
+    run_budget: Decimal | None,
+    out: Callable[[str], None],
+) -> int:
+    before, row_cells, worst = _prechecks(args, command, usage_fn, ledger_path, today, run_budget)
     argv_run, state = row_cells
     row = _render(
         [
@@ -356,7 +437,7 @@ def _prechecks(
 ) -> tuple[Decimal, tuple[list[str], tuple[Decimal, Decimal, Decimal]], Decimal]:
     if args.runs < 1:
         raise Refusal("--runs must be at least 1.")
-    cap = _dec(args.cap_per_run)
+    cap = _finite_decimal("--cap-per-run", args.cap_per_run)
     if cap <= 0:
         raise Refusal("--cap-per-run must be positive.")
     limit = run_budget if run_budget is not None else default_run_budget()
@@ -396,6 +477,9 @@ def _complete(
     ledger_path: Path,
     out: Callable[[str], None],
 ) -> None:
+    """Close the pending row. Fails closed: if this cannot finish (for example a second
+    Ctrl-C while it runs) the row stays "pending" and the next run refuses until Chris
+    completes it by hand from scripts/openrouter_usage.py."""
     day, total, _ = state
     base = _split_row(row)[:5]
     try:
@@ -410,7 +494,10 @@ def _complete(
         out(f"Billed ${_fmt(billed)} (worst case ${_fmt(worst)}).")
         if billed > worst:
             out("Warning: billed exceeds the worst case; report to Chris.")
-    _replace_row(ledger_path, row, _render(cells))
+    try:
+        _replace_row(ledger_path, row, _render(cells))
+    except (Refusal, OSError) as exc:
+        out(f"Could not complete the ledger row ({exc}). Complete it by hand: {_render(cells)}")
 
 
 def main(argv: Sequence[str] | None = None) -> int:
