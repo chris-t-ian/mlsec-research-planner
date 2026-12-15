@@ -174,3 +174,8 @@ Decisions:
 ## 2026-12-14 Q1 app finish
 
 - Question: app-local escapes and idea check. Options: keep local copies / use core. Choice: all render points already import core escape_md (no local copies existed); sanitize_text ends in escape_md. check_idea now calls core prepare_idea; Gate 1 refined idea and Gate 2 feedback go through check_idea (reject: friendly message, ask again). Reason: spec items 1 and 3; autolink-safe output verified by autolinks() in tests/app/test_safe_text.py.
+
+## 2026-12-15 targeted search and second judge pass steps
+- Question: how to show the new step payloads. Choice: both are top-level steps. targeted_search shows terms (new kind `words`: at most 5, each through sanitize_text and clipped to 60), papers as a count (the event carries a list; new kind `count` = length), chunks added and two flags; paper and passage ids are not shown. judge_second_pass shows passages, failed quotes, replaced, skipped, failure (enum) and, when replaced, "first -> second" (or "unchanged") from the summary verdicts.
+- Question: the core warning string. Choice: never shown (it embeds a status and may grow detail); replaced False shows a fixed line keyed on `skipped == "budget"` or else "the pass failed". Reason: spec item 2.
+- Question: verdict wording. The summary carries the enum value without N, so the second-pass head reads "No prior work found" (no "among N papers judged"); the judge step's own label keeps its N. Never "novel".

@@ -28,6 +28,13 @@ _ID = re.compile(r"^[A-Za-z0-9_-]{1,20}$")
 _VERDICT = re.compile(
     r"^(Already done|Partially done|No prior work found among \d{1,6} papers? judged)\b"
 )
+_VERDICT_HEADS = {
+    "already_done": "Already done",
+    "partially_done": "Partially done",
+    "no_prior_work_found": "No prior work found",
+}
+MAX_TERMS = 5
+MAX_TERM = 60
 _UNVERIFIED = "[UNVERIFIED"
 _WORD = re.compile(r"^[A-Za-z0-9][A-Za-z0-9.'+-]{0,39}$")
 _PREFIXES = (
@@ -145,6 +152,24 @@ _KNOWN: dict[str, tuple[str, str | None, StepFields]] = {
             input=_COUNTS,
             output={"": "verdict"},  # the output is the label string itself
             meta={"retries": "int", "failed_quotes": "int", "status": "enum"},
+        ),
+    ),
+    "targeted_search": (
+        "Targeted search",
+        None,
+        StepFields(
+            input={"terms": "words"},
+            output={"papers": "count", "chunks_added": "int"},
+            meta={"index_unavailable": "bool", "second_judge_pass": "bool"},
+        ),
+    ),
+    "judge_second_pass": (
+        "Novelty judge, second pass",
+        None,
+        StepFields(
+            input={"passages": "int"},
+            output={"failed_quotes": "int"},
+            meta={"replaced": "bool", "skipped": "enum", "failure": "enum"},
         ),
     ),
     "designer": (
@@ -304,6 +329,16 @@ def _value(kind: str, v: Any) -> str | None:
         if not m:
             return None
         return m.group(1) + (" (unverified)" if _UNVERIFIED in v else "")
+    if kind == "verdict_enum":
+        return _VERDICT_HEADS.get(str(getattr(v, "value", v)))
+    if kind == "count":  # a list shown as its length
+        return str(len(v)) if isinstance(v, list | tuple) else None
+    if kind == "words":  # a few short terms of the user's idea: allowlist, clip, escape
+        if not isinstance(v, list | tuple):
+            return None
+        terms = [sanitize_text(t, MAX_TERM) for t in v[:MAX_TERMS] if isinstance(t, str)]
+        terms = [t for t in terms if t]
+        return "; ".join(terms) if terms else None
     return None
 
 
@@ -335,7 +370,33 @@ def finish_lines(step_id: str, output: Any, metadata: Mapping[str, Any] | None) 
     for ln in _lines(fields.meta, metadata or {}):
         if ln.split(":")[0] not in seen:
             lines.append(ln)
+    if step_id.partition(":")[0] == "judge_second_pass":
+        lines += _second_pass_lines(output, metadata or {})
     return lines
+
+
+def _verdict_of(summary: Any) -> str | None:
+    return _value("verdict_enum", summary.get("verdict")) if isinstance(summary, Mapping) else None
+
+
+def _second_pass_lines(output: Any, meta: Mapping[str, Any]) -> list[str]:
+    """First -> second verdict when replaced; otherwise a FIXED friendly line (the core's
+    warning text is never shown: it may carry a status or failure detail)."""
+    if meta.get("replaced") is True:
+        first, second = _verdict_of(meta.get("first_assessment")), _verdict_of(output)
+        if first and second:
+            return [
+                f"- verdict: {first} -> {second}"
+                if first != second
+                else f"- verdict: {first} (unchanged)"
+            ]
+        return []
+    if meta.get("replaced") is False:
+        why = (
+            "the budget did not allow it" if meta.get("skipped") == "budget" else "the pass failed"
+        )
+        return [f"- note: first assessment kept ({why})"]
+    return []
 
 
 @dataclass(frozen=True)
