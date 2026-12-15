@@ -28,12 +28,22 @@ sub_questions (1 to 3, ids q1, q2, q3)
     ratio attack"),
   - the established term for the task (e.g. "membership inference synthetic data"),
   - for q2: method name plus baseline name (e.g. "likelihood ratio attack DCR baseline").
+  - for q3: at least one query that contains the target_terms (e.g. "membership
+    inference CIFAR-10 ResNet-18").
   No full sentences, no quotes, no boolean operators, no years.
 - rationale: one sentence, why this facet matters for deciding whether the idea is done.
 
 key_terms
 - Up to 12 terms a relevant paper would contain: method names, acronyms AND their
   spelled-out forms, baseline names, dataset and model names, metric names.
+
+target_terms
+- Up to 4 names of the concrete target the idea is about, copied exactly as they appear
+  in the idea: dataset names, model or generator names, benchmark or system names
+  (e.g. for "... a ResNet-18 trained on CIFAR-10 ..." -> "ResNet-18", "CIFAR-10").
+- Only names that appear word for word in the idea. No method or attack names, no
+  baselines, no metrics, no general terms ("tabular data", "LLM", "classifier").
+- Empty list if the idea names no concrete dataset, model or system.  
 
 topic
 - The primary topic: the OBJECT that is attacked, defended or studied. Attack and
