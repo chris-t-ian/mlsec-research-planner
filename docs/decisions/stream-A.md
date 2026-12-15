@@ -510,3 +510,10 @@ session prompts, not here.
 - Rubric match: category digit at the start of the message (`O3: 2 ...`); counted over hitting findings of ok overclaim runs only (a hit counts as matching if any hitting finding has the rubric number).
 - A raised exception in a call is charged the worst case (as in replay_judge); a prompt error is such a row. Worst case per call = 2 attempts (MAX_ATTEMPTS) of the real prompt.
 - Tests that call `main` patch `configure_logging` (it changed global logging state and broke an unrelated caplog test in the full suite).
+
+## 2026-12-15: tests independent of planner.design_enabled (spec 2026-12-15-tests-design-enabled)
+
+- The four test modules (budget_guard_phases, gate1_graph, literature, saturation_loop) define their module `SETTINGS` with `design_enabled=False` pinned (model_copy), instead of per-test edits: one place per file, all later `model_copy` calls inherit it.
+- test_literature::test_planner_to_writer_end_to_end pinned False too (not a fake designer_llm): the test is about planner to writer without design; giving it a designer would change its scripted-LLM sequence and assertions.
+- New test in test_wiring.py: settings.yaml as committed (design true) through `build_graph_deps` + `build_graph` (real client objects, no call) has designer/critic/gate2 nodes.
+- Remaining red in the worktree: tests/app/test_progress_render.py (stream-d's).

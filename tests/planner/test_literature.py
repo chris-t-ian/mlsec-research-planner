@@ -49,7 +49,12 @@ from mlsec_planner.contracts import (
 from mlsec_planner.events import NullSink
 from mlsec_planner.tools.sources.base import SourceClient
 
-SETTINGS = Settings(_env_file=None, openrouter_api_key=SecretStr("test-key"))  # type: ignore[call-arg]
+_SETTINGS = Settings(_env_file=None, openrouter_api_key=SecretStr("test-key"))  # type: ignore[call-arg]
+# These tests are about the path before design; they must not inherit design_enabled from
+# config/settings.yaml (spec 2026-12-15-tests-design-enabled).
+SETTINGS = _SETTINGS.model_copy(
+    update={"planner": _SETTINGS.planner.model_copy(update={"design_enabled": False})}
+)
 SINK = NullSink()
 TOOL = "search_local_kb"
 CAP = SETTINGS.planner.lit_top_k

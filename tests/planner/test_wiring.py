@@ -220,3 +220,19 @@ def test_o3_uses_the_critic_model_not_the_judge_model(tmp_path: Path) -> None:
     assert wiring.deps.critic.llm.model == critic
     assert wiring.deps.judge.llm.model == models.judge
     wiring.close()
+
+
+def test_committed_settings_build_a_graph_through_the_real_wiring(tmp_path: Path) -> None:
+    """settings.yaml as committed (design_enabled true): wiring passes designer_llm, so
+    build_graph accepts it. Real LLM client objects are built, none is called."""
+    from mlsec_planner.agent.planner.builder import build_graph
+
+    assert SETTINGS.planner.design_enabled
+    spy = Spy()
+    wiring = _build(tmp_path, spy)
+    try:
+        assert wiring.deps.budget_guard.designer_llm is not None
+        graph = build_graph(wiring.deps)
+        assert {"designer", "critic", "gate2"} <= set(graph.get_graph().nodes)
+    finally:
+        wiring.close()
