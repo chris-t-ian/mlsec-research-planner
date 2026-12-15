@@ -31,7 +31,6 @@ _VERDICT = re.compile(
 _VERDICT_HEADS = {
     "already_done": "Already done",
     "partially_done": "Partially done",
-    "no_prior_work_found": "No prior work found",
 }
 MAX_TERMS = 5
 MAX_TERM = 60
@@ -376,7 +375,17 @@ def finish_lines(step_id: str, output: Any, metadata: Mapping[str, Any] | None) 
 
 
 def _verdict_of(summary: Any) -> str | None:
-    return _value("verdict_enum", summary.get("verdict")) if isinstance(summary, Mapping) else None
+    """Head for already/partially done only (never "No prior work found" without its N: the
+    judge step's own label carries that), plus the unverified flag as in ``verified``."""
+    if not isinstance(summary, Mapping):
+        return None
+    head = _value("verdict_enum", summary.get("verdict"))
+    if head is None:
+        return None
+    quotes, failed = summary.get("quote_passage_ids"), summary.get("failed_quotes")
+    if isinstance(quotes, list) and isinstance(failed, int) and failed >= len(quotes):
+        head += " (unverified)"
+    return head
 
 
 def _second_pass_lines(output: Any, meta: Mapping[str, Any]) -> list[str]:

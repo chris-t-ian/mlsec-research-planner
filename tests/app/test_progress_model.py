@@ -336,7 +336,7 @@ def _summary(verdict: str) -> dict[str, object]:
         "uncovered_dimension": "free <b>text</b>",
         "confidence": "high",
         "quote_passage_ids": ["p1"],
-        "failed_quotes": 1,
+        "failed_quotes": 0,
     }
 
 
@@ -384,7 +384,7 @@ def test_second_pass_replaced_shows_first_to_second() -> None:
     meta = {"first_assessment": _summary("partially_done"), "replaced": True}
     lines = finish_lines("judge_second_pass", _summary("already_done"), meta)
     assert lines == [
-        "- failed quotes: 1",
+        "- failed quotes: 0",
         "- replaced: yes",
         "- verdict: Partially done -> Already done",
     ]
@@ -416,3 +416,22 @@ def test_second_pass_failed_never_shows_exception_text() -> None:
     assert "- failure: llm_error" in lines
     assert "- note: first assessment kept (the pass failed)" in lines
     assert "Traceback" not in shown and "sk-" not in shown
+
+
+def test_second_pass_no_prior_work_found_shows_no_head_without_n() -> None:
+    meta = {"first_assessment": _summary("partially_done"), "replaced": True}
+    lines = finish_lines("judge_second_pass", _summary("no_prior_work_found"), meta)
+    assert not any("No prior work" in ln or "verdict" in ln for ln in lines)
+    back = {"first_assessment": _summary("no_prior_work_found"), "replaced": True}
+    lines = finish_lines("judge_second_pass", _summary("already_done"), back)
+    assert not any("No prior work" in ln for ln in lines)
+
+
+def test_second_pass_unverified_flag_is_shown() -> None:
+    weak = {**_summary("already_done"), "failed_quotes": 1, "quote_passage_ids": ["p1"]}
+    meta = {"first_assessment": _summary("partially_done"), "replaced": True}
+    lines = finish_lines("judge_second_pass", weak, meta)
+    assert "- verdict: Partially done -> Already done (unverified)" in lines
+    ok = {**weak, "failed_quotes": 0}
+    lines = finish_lines("judge_second_pass", ok, {**meta, "first_assessment": ok})
+    assert "- verdict: Already done (unchanged)" in lines
