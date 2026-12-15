@@ -375,11 +375,18 @@ def finish_lines(step_id: str, output: Any, metadata: Mapping[str, Any] | None) 
 
 
 def _verdict_of(summary: Any) -> str | None:
-    """Head for already/partially done only (never "No prior work found" without its N: the
-    judge step's own label carries that), plus the unverified flag as in ``verified``."""
+    """Verdict head. No prior work found needs a valid ``n_papers_judged`` (wording as
+    ``NoveltyAssessment.label``) and is never "(unverified)", as in ``verified``. Already or
+    partially done get the unverified flag when every quote failed."""
     if not isinstance(summary, Mapping):
         return None
-    head = _value("verdict_enum", summary.get("verdict"))
+    verdict = str(getattr(summary.get("verdict"), "value", summary.get("verdict")))
+    if verdict == "no_prior_work_found":
+        n = summary.get("n_papers_judged")
+        if isinstance(n, int) and not isinstance(n, bool) and 0 <= n <= 999_999:
+            return f"No prior work found among {n} paper{'s' if n != 1 else ''} judged"
+        return None
+    head = _value("verdict_enum", verdict)
     if head is None:
         return None
     quotes, failed = summary.get("quote_passage_ids"), summary.get("failed_quotes")
