@@ -116,7 +116,7 @@ only tokenised (untrusted data, never forwarded). K is a code constant (no setti
 
 Measurement: `scripts/check_context_drop.py --root <runs>/eval --root <runs>/e2e --root
 <runs>/bakeoff --compare 0,3,5,8` replays today's `build_judge_context` on every stored dev
-checkpoint (K=0 is the old ranking; 74 runs of dev-01 to dev-05 incl. Dec 9 e2e, Dec 10/11 bake-offs,
+checkpoint (K=0 is the old ranking; 68 runs of dev-01 to dev-05 incl. Dec 9 e2e, Dec 10/11 bake-offs,
 Dec 15 eval). Cell "E/N" = number of expected (any_of) / neighbour papers in the judge context.
 K values tried: 3, 5, 8.
 
@@ -131,13 +131,13 @@ K values tried: 3, 5, 8.
 Result: no run is worse by "expected or neighbour paper in the judge context" at any K (checked per
 run). dev-05: expected paper in context in 11 of 11 runs at K=3/5/8 (old: 1 of 11); dev-02: 1 of 11
 runs (old) to 7 / 8 / 8; dev-01, dev-03, dev-04 unchanged in coverage. Small cost: one neighbour
-paper lost in dev-01 (e2e 20261209-163933, K>=3; expected paper kept), one at dev-04 none. Total
+paper lost in dev-01 (e2e 20261209-163933, K>=3; expected paper kept). Total
 E+N papers kept: dev-01 50 -> 49 (K=5), others equal or higher. K=5 chosen: K=3 misses dev-02
 glm r2, K=8 displaces more scored papers (dev-01 50 -> 48) without a coverage gain. Honest limit:
 this is the retrieval-only form (T4); it does not show the judge uses the paper.
 
 CPU time of one `build_judge_context` on the stored literature: median 20.4 ms (K=0) vs 20.1 ms
-(K=5) over the 74 runs (K=3 20.7, K=8 20.1); the BM25 step is below the noise.
+(K=5) over the 68 runs (K=3 20.7, K=8 20.1); the BM25 step is below the noise.
 
 Rows where the K values differ (`ms` columns omitted here; full output via the command above):
 
