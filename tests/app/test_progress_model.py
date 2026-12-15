@@ -21,6 +21,8 @@ INVENTORY = [
     "literature_round",
     "build_judge_context",
     "judge",
+    "targeted_search",
+    "judge_second_pass",
     "designer",
     "critic",
     "gate2",
@@ -323,3 +325,113 @@ def test_unverified_verdict_is_never_shown_plain() -> None:
     flagged = "Already done [UNVERIFIED: no quote matched its source] (sources: arxiv)"
     assert finish_lines("judge", plain, None) == ["- result: Already done"]
     assert finish_lines("judge", flagged, None) == ["- result: Already done (unverified)"]
+
+
+# --- targeted search and second judge pass ---------------------------------------------
+
+
+def _summary(verdict: str) -> dict[str, object]:
+    return {
+        "verdict": verdict,
+        "uncovered_dimension": "free <b>text</b>",
+        "confidence": "high",
+        "quote_passage_ids": ["p1"],
+        "failed_quotes": 0,
+    }
+
+
+def test_new_steps_are_top_level_and_named() -> None:
+    assert step_info("targeted_search").name == "Targeted search"
+    assert step_info("judge_second_pass").name == "Novelty judge, second pass"
+    assert step_info("targeted_search").parent is None
+    assert step_info("judge_second_pass").parent is None
+
+
+def test_targeted_search_start_and_finish() -> None:
+    start = {"terms": ["gradient masking", "x"], "closest": ["a"]}
+    assert start_lines("targeted_search", start) == ["- terms: gradient masking; x"]
+    out = {"terms": ["t"], "papers": ["p1", "p2"], "chunks_added": 4, "passage_ids": ["c1"]}
+    meta = {"skipped_external_only": ["p3"], "index_unavailable": False, "second_judge_pass": True}
+    assert finish_lines("targeted_search", out, meta) == [
+        "- papers: 2",
+        "- chunks added: 4",
+        "- index unavailable: no",
+        "- second judge pass: yes",
+    ]
+
+
+def test_targeted_search_term_injection_renders_no_live_link() -> None:
+    from mlsec_planner.agent.planner.autolink_check import autolinks
+
+    terms = [
+        "[click](https://evil.example/x)",
+        "![i](https://evil.example/i.png)",
+        "mail me@evil.example <a href='http://e.x'>hi</a>",
+        "https://evil.example www.evil.example",
+    ]
+    shown = "\n".join(start_lines("targeted_search", {"terms": terms, "closest": []}))
+    assert "<a" not in shown and "@" not in shown.replace(r"\@", "")
+    assert autolinks(shown) == [], autolinks(shown)
+
+
+def test_second_pass_start() -> None:
+    start = {"first_assessment": _summary("already_done"), "passages": 12}
+    assert start_lines("judge_second_pass", start) == ["- passages: 12"]
+    assert start_lines("judge_second_pass", None) == []
+
+
+def test_second_pass_replaced_shows_first_to_second() -> None:
+    meta = {"first_assessment": _summary("partially_done"), "replaced": True}
+    lines = finish_lines("judge_second_pass", _summary("already_done"), meta)
+    assert lines == [
+        "- failed quotes: 0",
+        "- replaced: yes",
+        "- verdict: Partially done -> Already done",
+    ]
+    same = finish_lines("judge_second_pass", _summary("partially_done"), meta)
+    assert "- verdict: Partially done (unchanged)" in same
+    assert "novel" not in "\n".join(lines + same).lower()
+
+
+def test_second_pass_budget_skip_uses_fixed_line() -> None:
+    meta = {"warning": "budget: raw reason", "replaced": False, "skipped": "budget"}
+    lines = finish_lines("judge_second_pass", None, meta)
+    assert lines == [
+        "- replaced: no",
+        "- skipped: budget",
+        "- note: first assessment kept (the budget did not allow it)",
+    ]
+    assert "raw reason" not in "\n".join(lines)
+
+
+def test_second_pass_failed_never_shows_exception_text() -> None:
+    meta = {
+        "first_assessment": _summary("already_done"),
+        "replaced": False,
+        "warning": "failed (FAILED); Traceback (most recent call last) sk-abcdefghijkl",
+        "failure": "llm_error",
+    }
+    lines = finish_lines("judge_second_pass", None, meta)
+    shown = "\n".join(lines)
+    assert "- failure: llm_error" in lines
+    assert "- note: first assessment kept (the pass failed)" in lines
+    assert "Traceback" not in shown and "sk-" not in shown
+
+
+def test_second_pass_no_prior_work_found_shows_no_head_without_n() -> None:
+    meta = {"first_assessment": _summary("partially_done"), "replaced": True}
+    lines = finish_lines("judge_second_pass", _summary("no_prior_work_found"), meta)
+    assert not any("No prior work" in ln or "verdict" in ln for ln in lines)
+    back = {"first_assessment": _summary("no_prior_work_found"), "replaced": True}
+    lines = finish_lines("judge_second_pass", _summary("already_done"), back)
+    assert not any("No prior work" in ln for ln in lines)
+
+
+def test_second_pass_unverified_flag_is_shown() -> None:
+    weak = {**_summary("already_done"), "failed_quotes": 1, "quote_passage_ids": ["p1"]}
+    meta = {"first_assessment": _summary("partially_done"), "replaced": True}
+    lines = finish_lines("judge_second_pass", weak, meta)
+    assert "- verdict: Partially done -> Already done (unverified)" in lines
+    ok = {**weak, "failed_quotes": 0}
+    lines = finish_lines("judge_second_pass", ok, {**meta, "first_assessment": ok})
+    assert "- verdict: Already done (unchanged)" in lines
