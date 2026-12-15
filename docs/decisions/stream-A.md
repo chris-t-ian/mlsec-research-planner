@@ -225,7 +225,7 @@ session prompts, not here.
 - Date: 2026-12-09
 - Question: how does the second structured call take a template's JSON schema, which model, how is the graph gated?
 - Choices: (1) `agent/planner/designer_config.config_out_model(template)`: an LLM-facing subclass of the template config that advertises `llm_json_schema()` (FIXED_FIELDS removed) and strips FIXED_FIELDS keys from input; `finalize_config` sets them from the class defaults and validates with the real class. A validation failure is therefore a parse failure and uses the llm.py policy (one retry with the field named, then FAILED); no extra retry code. (2) Model: `models.main` (the planner client), Chris's decision; no new model key. (3) `planner.design_enabled: bool = False` (PlannerConfig, settings.yaml, Chris-approved). On: judge -> budget_design -> designer -> writer for any running, non-ALREADY_DONE assessment; critic and Gate 2 stay parked. Off: graph unchanged. (4) Budget phase "design" = prose call + config call, two attempts each, worst case of the real prompts (config prompt plus the output cap for the prose); `BudgetGuardDeps.designer_llm` optional. (5) `DesignerDeps.estimate_coefficients` default None -> estimate None. (6) Prompts `designer.md` / `designer_user.md` are DRAFT stubs; the assessment, critic findings and Gate 2 feedback enter only inside spotlight blocks; the prose design is passed to the config call as a spotlighted block. (7) `test_planner_settings` EXPECTED_KEYS gained `design_enabled`; the designer skeleton xfail was removed.
-- Not done: after_gate1 "design anyway" still goes to the writer; routing.after_judge is unchanged (the builder applies the flag).
+- Done 2026-12-15: after_gate1 "design anyway" (see the section below).
 
 ### D32: Gate 2 and interim critic wiring (spec 2026-12-09)
 - Date: 2026-12-09
@@ -544,3 +544,9 @@ session prompts, not here.
 - `--seed` seeds the bootstrap only (the run order is fixed, file order, idea-major). `--resamples` (default 2000) added for tests.
 - Test-set guard: a benchmark path whose file name starts with "test" and no `--allow-test-set` prints only "test set: run by Chris with --allow-test-set" and exits 2, before any file is opened; the guard test uses a synthetic `test_fixture.yaml` in tmp_path.
 - Out of scope, as asked: ablations. There is no worker-count setting (settings.planner.worker_max_tool_calls limits tool calls per worker; the number of workers is the number of plan sub-questions, capped at 3 in routing); agent-vs-pipeline does not exist.
+
+## 2026-12-15: "design anyway" after ALREADY_DONE (spec 2026-12-15-stream-a-design-anyway)
+
+- With planner.design_enabled, Gate 1 "continue" after an assessment (ALREADY_DONE) goes budget_design -> designer -> critic -> Gate 2 -> writer. Implemented as builder wrapper `_after_gate1_design` (same pattern as `_after_judge_design`); `routing.after_gate1` stays pure and still returns "writer" for that case, so the existing routing tests are unchanged. Stop, refine and a non-running state are not rerouted. Flag off: the gate1 edge is the old one (writer).
+- Checked: designer, critic and O3 have no ALREADY_DONE special case; nothing refused it. Writer and Gate 2 take the design without looking at the verdict.
+- Tests (test_gate2_graph.py): ALREADY_DONE -> continue -> designer -> Gate 2 approve -> writer with design in state and report; flag off -> writer; stop -> writer with no designer call; refine routes to the planner. No test expectation changed.

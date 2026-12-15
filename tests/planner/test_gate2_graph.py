@@ -38,9 +38,12 @@ from mlsec_planner.agent.planner.designer_config import config_out_model
 from mlsec_planner.config import Settings
 from mlsec_planner.contracts import (
     MAX_REVISIONS,
+    Gate1Decision,
+    Gate1Request,
     Gate2Decision,
     Gate2Request,
     RunStatus,
+    Verdict,
 )
 from mlsec_planner.events import NullSink, RecordingSink
 
@@ -63,10 +66,12 @@ def design_round() -> list[Any]:
     return [prose(), config_reply()]
 
 
-def make_graph(steps: list[Any], tmp_path: Path, sink: Any = None) -> tuple[Any, Any, Any]:
+def make_graph(
+    steps: list[Any], tmp_path: Path, sink: Any = None, design: bool = True
+) -> tuple[Any, Any, Any]:
     sink = sink or NullSink()
     settings = SETTINGS.model_copy(
-        update={"planner": SETTINGS.planner.model_copy(update={"design_enabled": True})}
+        update={"planner": SETTINGS.planner.model_copy(update={"design_enabled": design})}
     )
     planner, _ = pf.llm_deps([])
     worker, _ = pf.tool_llm_deps([])
@@ -308,4 +313,69 @@ def test_designer_failure_on_revision_round_keeps_previous_design(tmp_path: Path
     assert report.status == RunStatus.FAILED
     assert report.design is not None and report.design.revision == 0
     assert any("failed" in w.lower() for w in report.warnings)
+    saver.conn.close()
+
+
+# ------------------------------------------------- "design anyway" after ALREADY_DONE
+
+
+def at_gate1_already_done(
+    steps: list[Any], tmp_path: Path, design: bool = True
+) -> tuple[Any, Any, Any, Any]:
+    """judge (ALREADY_DONE assessment) -> Gate 1 interrupt."""
+    g, chat, saver = make_graph(steps, tmp_path, design=design)
+    verdict = f.assessment(judgement=f.novelty_out(verdict=Verdict.ALREADY_DONE))
+    seed = f.planner_state(
+        assessment=verdict,
+        gate1=None,
+        design=None,
+        critic=None,
+        gate2=None,
+        revisions=0,
+        llm_calls=[],
+        report=None,
+    )
+    g.update_state(CFG, seed, as_node="judge")
+    result = g.invoke(None, CFG)
+    assert isinstance(result["__interrupt__"][0].value, Gate1Request)
+    return g, chat, saver, result
+
+
+def test_already_done_continue_designs_then_gate2_then_writer(tmp_path: Path) -> None:
+    g, chat, saver, _ = at_gate1_already_done(design_round(), tmp_path)
+    result = g.invoke(Command(resume=Gate1Decision(action="continue")), CFG)
+    request = request_of(result)  # designer -> critic -> Gate 2
+    assert request.design is not None
+    assert len(chat.requests) == 2  # the designer ran (prose + config), no other LLM
+    final = g.invoke(Command(resume=Gate2Decision(action="approve")), CFG)
+    assert final["status"] == RunStatus.COMPLETED
+    assert final["design"] is not None and final["report"].design is not None
+    assert final["assessment"].judgement.verdict == Verdict.ALREADY_DONE
+    saver.conn.close()
+
+
+def test_already_done_continue_without_design_goes_to_writer(tmp_path: Path) -> None:
+    g, _, saver, _ = at_gate1_already_done([], tmp_path, design=False)
+    final = g.invoke(Command(resume=Gate1Decision(action="continue")), CFG)
+    assert "__interrupt__" not in final
+    assert final.get("design") is None and final["report"].design is None
+    saver.conn.close()
+
+
+def test_already_done_stop_goes_to_writer_without_design(tmp_path: Path) -> None:
+    g, chat, saver, _ = at_gate1_already_done([], tmp_path)
+    final = g.invoke(Command(resume=Gate1Decision(action="stop")), CFG)
+    assert "__interrupt__" not in final and final["status"] == RunStatus.STOPPED_BY_USER
+    assert final.get("design") is None and not chat.requests
+    saver.conn.close()
+
+
+def test_already_done_refine_goes_back_to_the_planner(tmp_path: Path) -> None:
+    g, _, saver, _ = at_gate1_already_done([], tmp_path)
+    assert (
+        routing.after_gate1(f.planner_state(gate1=Gate1Decision(action="refine", refined_idea="x")))
+        == "planner"
+    )
+    edges = {(e.source, e.target) for e in g.get_graph().edges}
+    assert ("gate1", "planner") in edges and ("gate1", "budget_design") in edges
     saver.conn.close()

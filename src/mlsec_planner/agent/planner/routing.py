@@ -30,9 +30,9 @@ def after_planner(state: PlannerState) -> Literal["gate1", "writer"]:
 def after_gate1(
     state: PlannerState,
 ) -> Literal["planner", "literature_worker", "designer", "writer"]:
-    """continue on the first pass -> literature_worker; continue after ALREADY_DONE ->
-    designer (replication; until the designer exists: writer); refine -> planner; stop ->
-    writer.
+    """continue on the first pass -> literature_worker; continue after an assessment
+    (ALREADY_DONE, "design anyway") -> writer here; build_graph sends it to the designer
+    when planner.design_enabled (_after_gate1_design); refine -> planner; stop -> writer.
     """
     decision = state.get("gate1")
     if decision is None or decision.action == "stop" or not is_running(state):
@@ -40,7 +40,7 @@ def after_gate1(
     if decision.action == "refine":
         return "planner"
     if current_assessment(state) is not None:
-        return "writer"  # "design anyway": designer is next session's scope
+        return "writer"  # "design anyway": the builder routes it to the designer if enabled
     return "literature_worker"
 
 
@@ -81,7 +81,8 @@ def after_merge(
 
 def after_judge(state: PlannerState) -> Literal["gate1", "designer", "writer"]:
     """ALREADY_DONE -> gate1 (also with no pivots left: "continue" must stay reachable);
-    PARTIALLY_DONE and NO_PRIOR_WORK_FOUND -> designer (until it exists: writer).
+    PARTIALLY_DONE and NO_PRIOR_WORK_FOUND -> writer here (build_graph sends them to the
+    designer when planner.design_enabled).
     No assessment, or a final status (budget, failure) -> writer.
     """
     assessment = current_assessment(state)
@@ -89,7 +90,7 @@ def after_judge(state: PlannerState) -> Literal["gate1", "designer", "writer"]:
         return "writer"
     if assessment.judgement.verdict == Verdict.ALREADY_DONE:
         return "gate1"
-    return "writer"  # designer is next session's scope
+    return "writer"  # the builder routes it to the designer if design is enabled
 
 
 def after_critic(state: PlannerState) -> Literal["designer", "gate2"]:

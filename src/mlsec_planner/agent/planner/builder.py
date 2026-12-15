@@ -29,13 +29,31 @@ def _after_gate1(state: PlannerState) -> str:
     return "budget_literature" if target == "literature_worker" else target
 
 
+def _after_gate1_design(state: PlannerState) -> str:
+    """Design enabled: "continue" at Gate 1 after an assessment (ALREADY_DONE: "design
+    anyway") goes to the designer. routing.after_gate1 says "writer" for that case; stop,
+    refine and a run that is no longer running are not touched."""
+    target = _after_gate1(state)
+    decision = state.get("gate1")
+    if (
+        target == "writer"
+        and decision is not None
+        and decision.action == "continue"
+        and is_running(state)
+        and current_assessment(state) is not None
+    ):
+        return "budget_design"
+    return target
+
+
 def _after_budget_judge(state: PlannerState) -> str:
     return "judge" if routing.after_budget_guard(state) == "continue" else "writer"
 
 
 def _after_judge_design(state: PlannerState) -> str:
     """Design enabled: a run that is not ALREADY_DONE and has an assessment gets designed
-    (after_judge sends it to the writer until the designer is its target)."""
+    (after_judge sends it to the writer; the builder applies the flag). ALREADY_DONE goes to
+    Gate 1 and is designed after "continue" (_after_gate1_design)."""
     target = routing.after_judge(state)
     if target == "writer" and is_running(state) and current_assessment(state) is not None:
         return "budget_design"
@@ -106,7 +124,14 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph[PlannerState, Any, Any, A
 
     g.add_edge(START, "planner")
     g.add_conditional_edges("planner", routing.after_planner, ["gate1", "writer"])
-    g.add_conditional_edges("gate1", _after_gate1, ["planner", "budget_literature", "writer"])
+    if design:
+        g.add_conditional_edges(
+            "gate1",
+            _after_gate1_design,
+            ["planner", "budget_literature", "budget_design", "writer"],
+        )
+    else:
+        g.add_conditional_edges("gate1", _after_gate1, ["planner", "budget_literature", "writer"])
     max_tool_calls = deps.literature_worker.settings.planner.worker_max_tool_calls
 
     def after_budget_literature(state: PlannerState) -> str | list[Send]:
