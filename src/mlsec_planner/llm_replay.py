@@ -246,9 +246,10 @@ class ReplayStore:
                 return None
         return load_message(row[0]) if row else None
 
-    def put(self, key: str, model: str, role: str | None, message: AIMessage) -> None:
+    @staticmethod
+    def _row(key: str, model: str, role: str | None, message: AIMessage) -> tuple[Any, ...]:
         usage = message.usage_metadata or {}
-        row = (
+        return (
             key,
             model,
             role,
@@ -259,15 +260,28 @@ class ReplayStore:
             datetime.now(UTC).isoformat(timespec="seconds"),
         )
 
+    def put(self, key: str, model: str, role: str | None, message: AIMessage) -> None:
+        self.put_many([(key, model, role, message)])
+
+    def put_many(self, items: Sequence[tuple[str, str, str | None, AIMessage]]) -> None:
+        """All rows in ONE transaction (same write lock, retry and ReplayStoreError as `put`):
+        on failure nothing is written. Same key twice: the last one wins."""
+        rows = [self._row(*item) for item in items]
+        if not rows:
+            return
+
         def write() -> None:
             with closing(self._connect()) as conn, conn:
-                conn.execute(
-                    "INSERT OR REPLACE INTO llm_replay VALUES (?, ?, ?, ?, ?, ?, ?, ?)", row
+                conn.executemany(
+                    "INSERT OR REPLACE INTO llm_replay VALUES (?, ?, ?, ?, ?, ?, ?, ?)", rows
                 )
 
-        with self._write_lock():
-            self._init()
-            self._retrying(write)
+        try:
+            with self._write_lock():
+                self._init()
+                self._retrying(write)
+        except ReplayStoreError as exc:
+            raise ReplayStoreError(f"{exc} (while writing {len(rows)} entries)") from exc
 
     def entries(self) -> list[ReplayEntry]:
         """Metadata of every row (no message text)."""
@@ -342,6 +356,5 @@ def commit_staged(store: StagedReplayStore, *, completed: bool) -> int:
                 len(entries),
             )
         return 0
-    for e in entries:
-        store.target.put(e.key, e.model, e.role, e.message)
+    store.target.put_many([(e.key, e.model, e.role, e.message) for e in entries])
     return len(entries)

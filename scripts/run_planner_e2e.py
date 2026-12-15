@@ -50,7 +50,7 @@ from mlsec_planner.contracts import (
     Source,
 )
 from mlsec_planner.llm import LLMConfigError, open_recording_store
-from mlsec_planner.llm_replay import StagedReplayStore, commit_staged
+from mlsec_planner.llm_replay import ReplayStoreError, StagedReplayStore, commit_staged
 from mlsec_planner.retrieval.strategies import RetrievalDeps
 from mlsec_planner.tools.sources.local_kb import LocalKBConfigError
 
@@ -292,7 +292,12 @@ def build_parser() -> argparse.ArgumentParser:
 def _finish_recording(staged: StagedReplayStore | None, completed: bool) -> None:
     if staged is None:
         return
-    written = commit_staged(staged, completed=completed)
+    try:
+        written = commit_staged(staged, completed=completed)
+    except ReplayStoreError:
+        logger.error("committing the recorded LLM entries FAILED")
+        print("Recording could not be saved (replay store busy); the demo cache is unchanged.")
+        return
     if completed:
         print(f"replay store: {written} recorded LLM entries committed")
 
@@ -342,8 +347,6 @@ def main() -> int:
     show_assessment(final)
     show_failures(collector.failures)
     report: ResearchReport | None = final.get("report")
-    # Record mode: only a COMPLETED run reaches the shared replay store.
-    _finish_recording(staged, report is not None and report.status is RunStatus.COMPLETED)
     calls = final.get("llm_calls", [])
     print("\n=== Cost ===")
     for c in calls:
@@ -364,6 +367,8 @@ def main() -> int:
         md = OUT_DIR / f"{stamp}.md"
         md.write_text(render_report_markdown(report), encoding="utf-8")
         print(f"report written to {md.relative_to(PROJECT_ROOT)}")
+    # Record mode: only a COMPLETED run reaches the shared replay store (after the outputs).
+    _finish_recording(staged, report is not None and report.status is RunStatus.COMPLETED)
     return 0
 
 

@@ -9,7 +9,6 @@ from typing import Any
 
 import pytest
 from langchain_core.messages import AIMessage
-from langchain_openai import ChatOpenAI
 from test_llm_replay import API_KEY, Answer, Provider, provider, settings_for  # noqa: F401
 
 from mlsec_planner.agent.planner.llm_client import structured_client
@@ -17,6 +16,7 @@ from mlsec_planner.llm import open_recording_store
 from mlsec_planner.llm_replay import (
     STORE_FILE,
     ReplayStore,
+    ReplayStoreError,
     StagedReplayStore,
     commit_staged,
 )
@@ -127,4 +127,42 @@ def test_replay_mode_is_unaffected(tmp_path: Path, provider: Provider) -> None: 
     before = len(provider.calls)
     structured_client(replay, "main").llm.invoke_structured(Answer, "system", "idea")
     assert len(provider.calls) == before
-    assert ChatOpenAI is not None
+
+
+def _staged_three(shared: ReplayStore) -> StagedReplayStore:
+    staged = StagedReplayStore(shared)
+    staged.put("k-old", "m", "main", msg("replacement"))
+    staged.put("k-a", "m", "main", msg("a"))
+    staged.put("k-b", "m", "main", msg("b"))
+    return staged
+
+
+def test_failure_in_the_middle_of_a_commit_leaves_the_store_identical(tmp_path: Path) -> None:
+    shared = seeded(tmp_path)
+    before = rows(tmp_path)
+    with sqlite3.connect(tmp_path / STORE_FILE) as conn:  # the 3rd row aborts the statement
+        conn.execute(
+            "CREATE TRIGGER stop BEFORE INSERT ON llm_replay WHEN NEW.key = 'k-b' "
+            "BEGIN SELECT RAISE(ABORT, 'boom'); END"
+        )
+    staged = _staged_three(shared)
+    with pytest.raises(sqlite3.Error):
+        commit_staged(staged, completed=True)
+    assert rows(tmp_path) == before  # one transaction: no partial commit
+
+
+def test_locked_store_raises_typed_error_with_count_only(tmp_path: Path) -> None:
+    shared = ReplayStore(tmp_path / STORE_FILE, busy_timeout_s=0.01, retries=1, backoff_s=0.001)
+    shared.put("k-old", "m", "main", msg("old"))
+    before = rows(tmp_path)
+    staged = _staged_three(shared)
+    blocker = sqlite3.connect(tmp_path / STORE_FILE, isolation_level=None)
+    blocker.execute("BEGIN EXCLUSIVE")
+    try:
+        with pytest.raises(ReplayStoreError) as err:
+            commit_staged(staged, completed=True)
+    finally:
+        blocker.execute("ROLLBACK")
+        blocker.close()
+    assert "3 entries" in str(err.value) and "k-a" not in str(err.value)
+    assert rows(tmp_path) == before
