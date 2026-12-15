@@ -14,6 +14,8 @@ v1.0.5: NoveltyOut.uncovered_dimension + NoveltyOut.dimension_conflict(); quote 
         CONTRACTS_VERSION constant fixed (it had stayed at 1.0.2 since v1.0.3).
 v1.0.6: MIAGenLRAConfig.RUNNABLE = False (MIA core not implemented for the submission; the
         config is a validated experiment plan); ADULT_N_RECORDS constant.
+v1.0.7: PlanOut.target_terms (concrete datasets/models/systems named in the idea; default [],
+        so older checkpoints load; the planner node keeps only terms found in the idea).
 Do not add `from __future__ import annotations`: the checkpoint coverage test resolves
 PlannerState with get_type_hints().
 
@@ -55,7 +57,7 @@ from pydantic import (
     model_validator,
 )
 
-CONTRACTS_VERSION = "1.0.6"
+CONTRACTS_VERSION = "1.0.7"
 
 # ---------------------------------------------------------------------------
 # Constants that define correctness (tunables such as top_k live in settings.yaml)
@@ -218,6 +220,11 @@ class PlanOut(StrictModel):
     restated_idea: str = Field(min_length=20, max_length=800)
     sub_questions: list[SubQuestion] = Field(min_length=1, max_length=MAX_WORKERS)
     key_terms: list[str] = Field(max_length=12)
+    # Concrete datasets, models or systems named in the idea (targeted in-paper search).
+    # The planner node drops every term that does not occur in the idea text.
+    target_terms: list[Annotated[str, StringConstraints(min_length=2, max_length=60)]] = Field(
+        default_factory=list, max_length=4
+    )
     topic: Topic | None  # primary topic; None = unsure (no template, no filter). Editable at Gate 1
     assumptions: list[str] = Field(max_length=5)
 
