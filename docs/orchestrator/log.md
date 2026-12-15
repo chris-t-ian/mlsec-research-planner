@@ -502,3 +502,4 @@
 - Usage check 2026-12-15 afternoon: 17.7119 of 20 (remaining 2.288; +0.0094 since 17.7025, below the B6 threshold). Delegated stream-d (targeted-search UI steps) and stream-a (test follow-ups), both running.
 - stream-a 677f8c8 (tests only, 2022 passed): reviewer started. Spec 2026-12-15-stream-b-chunk-passage-helper.md; worktree B fast-forwarded to main; delegated to stream-b.
 - stream-d d9e9976 (targeted_search / judge_second_pass UI steps; 2027 passed; new field kinds words/count; core warning string replaced by fixed lines; second-pass NO_PRIOR_WORK_FOUND shown without N): reviewer started, incl. verdict-wording check.
+- Review stream-a 677f8c8: MERGE (tests only; non-vacuous; minor: replay test's store error text carries no content, so a store exception embedding message data is not covered). MERGED c29b435; main: 2022 passed, 3 skipped, 6 deselected, 1 xfailed.
