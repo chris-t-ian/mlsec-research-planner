@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+import time
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -34,6 +35,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from check_dev01_retrieval import local_scorer
 from check_saturation import _fold, _ids, read_channel_values
 
+from mlsec_planner.agent.planner import external_rank
 from mlsec_planner.agent.planner.deps import JudgeContextDeps
 from mlsec_planner.agent.planner.nodes import build_judge_context
 from mlsec_planner.agent.planner.passage_scorer import PassageScorer
@@ -256,6 +258,52 @@ def render(
     return "\n".join(out) + "\n"
 
 
+def compare(
+    roots: Sequence[Path], items: Sequence[BenchmarkItem], settings: Settings, ks: Sequence[int]
+) -> str:
+    """Old (K=0) vs new ranking: per idea and run, is an expected (E) or neighbour (N) paper in
+    the judge context built by today's build_judge_context with K reserved external slots, and
+    the CPU time of one context build. Restores the module constant afterwards."""
+    saved = external_rank.EXTERNAL_RESERVED_SLOTS
+    head = ["idea", "run", *[f"K={k} E/N" for k in ks], *[f"ms K={k}" for k in ks]]
+    out = [
+        "| " + " | ".join(head) + " |",
+        "| " + " | ".join("---" for _ in head) + " |",
+    ]
+    try:
+        for item in items:
+            idea = _fold(item.idea)
+            exp = {normalize_paper_id(i) for i in item.expected_ids}
+            nb = {normalize_paper_id(i) for i in item.neighbor_ids}
+            for root in roots:
+                for path in sorted(root.rglob("*.checkpoints.sqlite")):
+                    values = read_channel_values(path)
+                    if isinstance(values, str) or values.get("literature") is None:
+                        continue
+                    if _fold(str(values.get("idea", ""))) != idea:
+                        continue
+                    lit: MergedLiterature = values["literature"]
+                    plans = list(values.get("plans", []))
+                    cells: list[str] = []
+                    times: list[str] = []
+                    for k in ks:
+                        external_rank.EXTERNAL_RESERVED_SLOTS = k
+                        t0 = time.process_time()
+                        ctx = _context(
+                            lit, settings, papers=settings.planner.judge_max_papers, plans=plans
+                        )
+                        times.append(f"{(time.process_time() - t0) * 1000:.1f}")
+                        have = set()
+                        for p in ctx.papers:
+                            have |= _ids(p)
+                        cells.append(f"{len(exp & have)}/{len(nb & have)}")
+                    label = f"{path.parent.name}/{path.name.removesuffix('.checkpoints.sqlite')}"
+                    out.append(f"| {item.id} | {label} | {' | '.join([*cells, *times])} |")
+    finally:
+        external_rank.EXTERNAL_RESERVED_SLOTS = saved
+    return "\n".join(out) + "\n"
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--root", type=Path, action="append", required=True)
@@ -263,11 +311,22 @@ def main(argv: Sequence[str] | None = None) -> int:
     ap.add_argument("--benchmark", type=Path, default=PROJECT_ROOT / "benchmarks/novelty/dev.yaml")
     ap.add_argument("--scorer", choices=("none", "local"), default="none")
     ap.add_argument("--out", type=Path)
+    ap.add_argument(
+        "--compare", help="comma list of K (reserved external slots), 0 = old ranking; all ideas"
+    )
     args = ap.parse_args(argv)
     settings = Settings(_env_file=None)  # type: ignore[call-arg]  # never reads .env
     item = next((i for i in load_benchmark(args.benchmark) if i.id == args.idea), None)
     if item is None:
         ap.error(f"idea {args.idea!r} is not in {args.benchmark}")
+    if args.compare:
+        ks = [int(k) for k in args.compare.split(",")]
+        text = compare(args.root, load_benchmark(args.benchmark), settings, ks)
+        if args.out:
+            args.out.write_text(text, encoding="utf-8")
+        else:
+            sys.stdout.write(text)
+        return 0
     scorer = local_scorer(settings) if args.scorer == "local" else None
     rows, skipped = collect(args.root, item, settings, scorer)
     text = render(rows, item, skipped, settings, scorer.name if scorer else "none")

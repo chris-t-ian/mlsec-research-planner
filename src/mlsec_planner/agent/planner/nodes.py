@@ -21,7 +21,7 @@ from langchain_core.messages import (
 from langgraph.types import interrupt
 from pydantic import ValidationError
 
-from mlsec_planner.agent.planner import critic_checks, overclaim
+from mlsec_planner.agent.planner import critic_checks, external_rank, overclaim
 from mlsec_planner.agent.planner.deps import (
     BudgetGuardDeps,
     CriticDeps,
@@ -553,7 +553,7 @@ def build_judge_context(state: PlannerState, deps: JudgeContextDeps) -> StateUpd
                 "(%s); papers ranked by source score",
                 "scorer failed" if scorer_failed else "no scorer or no plan",
             )
-        ranked = by_score[: cfg.judge_max_papers]
+        ranked = _reserve_external(by_score, by_paper, cfg.judge_max_papers, current_plan(state))
         if not scorer_failed:  # a failed scorer is not called a second time
             relevance, rescored, scorer_failed = _passage_relevance(
                 state, deps, [by_paper[p.paper_id] for p in ranked]
@@ -584,6 +584,30 @@ def build_judge_context(state: PlannerState, deps: JudgeContextDeps) -> StateUpd
         },
     )
     return {"judge_context": context}
+
+
+def _reserve_external(
+    by_score: list[PaperRef],
+    by_paper: dict[str, list[Passage]],
+    limit: int,
+    plan: ResearchPlan | None,
+) -> list[PaperRef]:
+    """The first `limit` papers of the score order, except that up to
+    external_rank.EXTERNAL_RESERVED_SLOTS of the slots go to the best unscored (external)
+    papers by the BM25 proxy of external_rank. Fewer external papers: the slots stay with the
+    scored ones; no external paper: exactly by_score[:limit]. Result keeps the score order."""
+    external = [p for p in by_score if all(x.score is None for x in by_paper[p.paper_id])]
+    if not external or len(by_score) <= limit:
+        return by_score[:limit]
+    reserved = external_rank.rank_external(external, by_paper, plan)[
+        : min(external_rank.EXTERNAL_RESERVED_SLOTS, limit)
+    ]
+    keep = {p.paper_id for p in reserved}
+    for p in by_score:  # the rest of the slots: score order
+        if len(keep) >= limit:
+            break
+        keep.add(p.paper_id)
+    return [p for p in by_score if p.paper_id in keep]
 
 
 def _passage_relevance(
