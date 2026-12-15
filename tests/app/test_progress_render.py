@@ -214,7 +214,11 @@ def test_real_graph_up_to_gate_1_shows_planner_then_gate(
     )
     from mlsec_planner.config import Settings
 
-    settings = Settings(_env_file=None, openrouter_api_key=SecretStr("test-key"))  # type: ignore[call-arg]
+    base = Settings(_env_file=None, openrouter_api_key=SecretStr("test-key"))  # type: ignore[call-arg]
+    # Path up to Gate 1 only: pin the designer branch off, independent of settings.yaml.
+    settings = base.model_copy(
+        update={"planner": base.planner.model_copy(update={"design_enabled": False})}
+    )
     sink, layer = sink_and_layer()
     planner, _ = pf.llm_deps([pf.structured_reply(f.plan_out())])
     unused, _ = pf.llm_deps([])
