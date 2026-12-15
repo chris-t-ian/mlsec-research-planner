@@ -547,3 +547,10 @@
 - Spec 2026-12-15-stream-a-script-commit-catch.md (scripts catch every commit error; docstring; exit-code nit). Worktree A fast-forwarded; delegated.
 - stream-a 6f2d5ad (scripts catch every commit error, friendly line; docstring; exit codes asserted separately): checked inline (removed test lines = signatures for parametrize + tightened assert; 2103 passed; merge-tree clean). MERGED c8e9db4; main 2103 passed. Streams idle. Waiting for Chris: demo re-record + dev eval rerun on option A.
 - Chris go 2026-12-15: (1) demo re-record dev-01, dev-03 on option A code (record, 0.15 each, auto gates); (2) dev eval rerun dev.yaml 5x3, 0.15/run, --max-total 1.00. Guarded by judge probes (2 consecutive OK). Usage before: see next line.
+
+## 2026-12-15 ~18:10 Paid runs done (Chris go): demo re-record + dev eval rerun on option A code
+- Usage before 18.0022, after re-record 18.0316, after eval 18.2829 (limit 25). Billed: re-record $0.029, eval $0.251, total $0.281.
+- Judge probes 1-2 OK. Demo re-record: dev-01 completed (18 entries committed), dev-03 completed (17 entries committed). Record-on-success path worked.
+- Dev eval runs/eval/20261215-175631 (5x3, measured $0.302 of $1.00 cap): verdict 86.7% (was 80.0%), retrieval 91.7%, citation 75.0% (was 50.0%), design 100%, $0.020/run.
+- Per item verdict / citation, new vs 20261215-143923: dev-01 3/3, 3/3 (same); dev-02 3/3, 3/3 (citation was 1/3); dev-03 2/3, 1/3 (was 3/3, 2/3; r3 said already_done); dev-04 3/3 (same); dev-05 2/3, 2/3 (was 0/3, 0/3; r2 partially_done/target).
+- n=3 per item: dev-03 dip is within run-to-run noise; not acted on.
