@@ -479,3 +479,5 @@
 - Budget: key limit not raised yet; Chris will raise it or get a second key with $5. Usage 17.4232 of 20 on Dec 15 (+0.019 since 17.4044, below the B6 threshold). No paid run until then.
 - stream-a critic commits v1.1-v1.3: option (a), keep them on branch critic-overclaim-v1.x and point stream-a back at main. Branch ops denied to Claude Code (Chris runs them).
 - dev-01 retrieval: no change yet; Chris asked for design alternatives to parameter tuning (answered in chat).
+- Main red after c2c5c29 (design_enabled true): 13 failed, 1915 passed; tests build the graph from settings.yaml without designer_llm (builder.py:93). Production wiring fine. Spec docs/orchestrator/specs/2026-12-15-tests-design-enabled.md (stream-a 12 tests, stream-d 1).
+- Chris: go for steps 1-4: commit (aae5557), test run, specs judge replay add-passages + eval runner (with Gate 2 auto-answer, missing in e2e/bake-off scripts). Order stream-a: tests fix, add-passages, eval runner. Worktrees fast-forwarded to main.
