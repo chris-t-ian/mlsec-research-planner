@@ -27,16 +27,14 @@ from mlsec_planner.contracts import (
     NoveltyAssessment,
     Passage,
     PlannerState,
-    Source,
     Verdict,
     current_plan,
 )
-from mlsec_planner.generation.prompts import sanitize_source_text
 from mlsec_planner.ingest.index import ChunkMeta
-from mlsec_planner.models import ScoredChunk
 from mlsec_planner.retrieval.query_translation import QueryGroup
 from mlsec_planner.retrieval.retrievers import fuse, retrieve_lists
 from mlsec_planner.tools.sources.ids import arxiv_paper_id, local_paper_id
+from mlsec_planner.tools.sources.local_kb import chunk_to_passage
 
 logger = logging.getLogger(__name__)
 
@@ -44,7 +42,6 @@ MAX_PAPERS = 2  # closest_work entries (in the local KB) that are searched
 MAX_TERMS = 4
 PER_QUERY = 2  # chunks kept per (paper, term)
 FETCH_K = 10  # candidates per retriever before fusion
-MAX_PASSAGE_CHARS = 4000  # contracts.Passage.text max_length
 
 
 def targeted_terms(state: PlannerState) -> list[str]:
@@ -79,25 +76,6 @@ class SearchOutcome:
     skipped_no_chunks: list[str] = field(default_factory=list)
     terms: list[str] = field(default_factory=list)
     unavailable: bool = False
-
-
-def _passage(hit: ScoredChunk, paper_id: str) -> Passage | None:
-    c = hit.chunk
-    text = sanitize_source_text(c.text).strip()
-    if not text:
-        return None
-    if len(text) > MAX_PASSAGE_CHARS:
-        text = text[:MAX_PASSAGE_CHARS].rstrip()
-    suffix = c.id.removeprefix(f"{c.arxiv_id}:")
-    return Passage(
-        passage_id=f"{paper_id}#{suffix}",
-        paper_id=paper_id,
-        kind="chunk",
-        text=text,
-        section=c.section,
-        source=Source.LOCAL_KB,
-        score=hit.score,
-    )
 
 
 def _raw_ids(metadata: list[ChunkMeta]) -> dict[str, list[str]]:
@@ -156,7 +134,7 @@ def run_targeted_search(
                 )
                 hits = [h for h in fuse(lists, retrieval.rrf_k) if h.chunk.arxiv_id in idset]
                 for hit in hits[:PER_QUERY]:
-                    passage = _passage(hit, pid)
+                    passage = chunk_to_passage(hit, pid)
                     if passage is None:
                         continue
                     key = normalize(passage.text)
@@ -184,6 +162,8 @@ def _summary(a: NoveltyAssessment) -> dict[str, Any]:
         "confidence": a.confidence,
         "quote_passage_ids": [q.passage_id for cw in j.closest_work for q in cw.quotes],
         "failed_quotes": len(a.failed_quotes),
+        # same N as the judge label ("No prior work found among N papers judged")
+        "n_papers_judged": a.n_papers_judged,
     }
 
 
