@@ -435,3 +435,40 @@ def test_second_pass_unverified_flag_is_shown() -> None:
     ok = {**weak, "failed_quotes": 0}
     lines = finish_lines("judge_second_pass", ok, {**meta, "first_assessment": ok})
     assert "- verdict: Already done (unchanged)" in lines
+
+
+def _npwf(n: object) -> dict[str, object]:
+    return {**_summary("no_prior_work_found"), "quote_passage_ids": [], "n_papers_judged": n}
+
+
+def _label_head(n: int) -> str:
+    return f"No prior work found among {n} paper{'s' if n != 1 else ''} judged"
+
+
+@pytest.mark.parametrize("n", [0, 1, 3, 25])
+def test_second_pass_npwf_head_has_n_and_matches_label(n: int) -> None:
+    meta = {"first_assessment": _summary("partially_done"), "replaced": True}
+    lines = finish_lines("judge_second_pass", _npwf(n), meta)
+    assert f"- verdict: Partially done -> {_label_head(n)}" in lines
+    assert "unverified" not in "\n".join(lines)
+    assert "novel" not in "\n".join(lines).lower().replace("novelty", "")
+
+
+def test_second_pass_npwf_first_then_partially_done_and_unchanged() -> None:
+    back = {"first_assessment": _npwf(3), "replaced": True}
+    lines = finish_lines("judge_second_pass", _summary("partially_done"), back)
+    assert f"- verdict: {_label_head(3)} -> Partially done" in lines
+    same = finish_lines(
+        "judge_second_pass", _npwf(1), {"first_assessment": _npwf(1), "replaced": True}
+    )
+    assert f"- verdict: {_label_head(1)} (unchanged)" in same
+
+
+@pytest.mark.parametrize("bad", [None, "3", 3.0, -1, True, False, [3]])
+def test_second_pass_npwf_invalid_n_shows_no_head(bad: object) -> None:
+    meta = {"first_assessment": _summary("partially_done"), "replaced": True}
+    lines = finish_lines("judge_second_pass", _npwf(bad), meta)
+    assert not any("No prior work" in ln or "verdict" in ln for ln in lines)
+    missing = {k: v for k, v in _npwf(3).items() if k != "n_papers_judged"}
+    lines = finish_lines("judge_second_pass", missing, meta)
+    assert not any("No prior work" in ln or "verdict" in ln for ln in lines)
