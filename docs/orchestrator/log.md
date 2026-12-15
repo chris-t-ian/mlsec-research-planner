@@ -554,3 +554,8 @@
 - Dev eval runs/eval/20261215-175631 (5x3, measured $0.302 of $1.00 cap): verdict 86.7% (was 80.0%), retrieval 91.7%, citation 75.0% (was 50.0%), design 100%, $0.020/run.
 - Per item verdict / citation, new vs 20261215-143923: dev-01 3/3, 3/3 (same); dev-02 3/3, 3/3 (citation was 1/3); dev-03 2/3, 1/3 (was 3/3, 2/3; r3 said already_done); dev-04 3/3 (same); dev-05 2/3, 2/3 (was 0/3, 0/3; r2 partially_done/target).
 - n=3 per item: dev-03 dip is within run-to-run noise; not acted on.
+
+## 2026-12-15 ~19:55 Offline demo replay check FAILED; stream-a diagnosing
+- Free check: LLM__REPLAY_MODE=replay SOURCES__DEMO_MODE=true e2e for dev-01 and dev-03 (zero network).
+- Both fail: planner hits, source results match the recording, but every round-1 literature_worker misses on its call after tool results; judge misses later; no Gate 2.
+- Spec docs/orchestrator/specs/2026-12-15-stream-a-replay-miss-diagnosis.md delegated to stream-a (diagnose with evidence, fix in agent/ only, no paid runs, stop if llm.py/llm_replay.py/sources needed). Worktree A fast-forwarded to fc9eac3 first.
