@@ -517,3 +517,4 @@
 - Review stream-a 138afe9: MERGE (helper identical except INFO cut log; N = NoveltyAssessment.n_papers_judged as the label; importing tools.sources.local_kb follows existing agent imports). MERGED 92cc154; main: 2041 passed, 3 skipped, 6 deselected, 1 xfailed.
 - Spec 2026-12-15-stream-d-second-pass-npwf-n.md (render NPWF head with N from n_papers_judged). Worktree D fast-forwarded; delegated to stream-d.
 - stream-d c337cfd (NPWF second-pass head with N; 2053 passed; wording test compares to a hand-built string, not label): reviewer started incl. drift check.
+- Review stream-d c337cfd: FIX FIRST (test drift: hand-built wording in test and app; test must compare to real NoveltyAssessment.label and _VERDICT regex). Validation, wording, scope OK. Sent back.
