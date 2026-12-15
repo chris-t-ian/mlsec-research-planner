@@ -518,3 +518,5 @@
 - Spec 2026-12-15-stream-d-second-pass-npwf-n.md (render NPWF head with N from n_papers_judged). Worktree D fast-forwarded; delegated to stream-d.
 - stream-d c337cfd (NPWF second-pass head with N; 2053 passed; wording test compares to a hand-built string, not label): reviewer started incl. drift check.
 - Review stream-d c337cfd: FIX FIRST (test drift: hand-built wording in test and app; test must compare to real NoveltyAssessment.label and _VERDICT regex). Validation, wording, scope OK. Sent back.
+- stream-d fix 6fbf273 (test only: expected head from real NoveltyAssessment.label + _VERDICT): checked inline (only assertions from c337cfd replaced; 2058 passed; merge-tree clean). MERGED; main green (see next line).
+- main after stream-d merge b97d68d: 2058 passed, 3 skipped, 6 deselected, 1 xfailed. Stream queue empty; dev eval running; demo re-record after it.
