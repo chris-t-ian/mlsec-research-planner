@@ -35,10 +35,12 @@
     "deny": [
       "Read(./.env)",
       "Read(**/.env)",
+      "Read(./benchmarks/novelty/critic/planted_o3_heldout.yaml)",
       "Read(//Users/chris/Desktop/Weiterbildung/**/.env)",
       "Edit(./.env)",
       "Edit(**/.env)",
       "Edit(//Users/chris/Desktop/Weiterbildung/**/.env)",
+      "Edit(./benchmarks/novelty/critic/planted_o3_heldout.yaml)",
       "Bash(cat .env)",
       "Bash(cat ./.env)",
       "Bash(less .env)",

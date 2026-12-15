@@ -161,7 +161,7 @@ planner:
   judge_paper_ranking: score  # Chris 2026-12-10
   lit_top_k: 10  # PLACEHOLDER, Chris sets on Day 3+
   design_enabled: true 
-  use_fallback_model: true  # false for the bake-off: LLMCalls name the model that answered
+  use_fallback_model: false  # false for the bake-off: LLMCalls name the model that answered
 
 # Literature sources of the research planner (Stream B). Loaded into config.SourcesConfig.
 sources:
