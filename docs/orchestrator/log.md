@@ -500,3 +500,4 @@
 - State: main f07b270 clean, all streams idle. Specs: 2026-12-15-stream-d-targeted-search-steps.md (UI shows targeted_search / judge_second_pass as raw ids today), 2026-12-15-stream-a-test-followups.md (designer revision>0 None cases, replay-record log no-leak, targeted-search injection). Worktree D fast-forwarded to main. Delegated to stream-d and stream-a.
 - Not delegated (low value after critic option A): replay_critic_o3 follow-ups. Queued: stream-b public chunk->Passage helper, then stream-a switches targeted_search.py:83-99 to it.
 - Usage check 2026-12-15 afternoon: 17.7119 of 20 (remaining 2.288; +0.0094 since 17.7025, below the B6 threshold). Delegated stream-d (targeted-search UI steps) and stream-a (test follow-ups), both running.
+- stream-a 677f8c8 (tests only, 2022 passed): reviewer started. Spec 2026-12-15-stream-b-chunk-passage-helper.md; worktree B fast-forwarded to main; delegated to stream-b.
