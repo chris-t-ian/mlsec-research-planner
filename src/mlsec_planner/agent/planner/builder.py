@@ -8,7 +8,8 @@ budget_design -> designer -> critic (interim code stand-in, no findings) -> Gate
 budget_design (revise) | writer.
 With planner.targeted_search_enabled and GraphDeps.targeted_search: a PARTIALLY_DONE verdict
 with uncovered dimension "target" and grounded target terms goes judge -> targeted_search ->
-(new passages) budget_judge_2 -> judge_2 -> the normal routing after the judge.
+(new passages) budget_judge_2 -> judge_2 -> the normal routing after the judge. A failed or
+unaffordable second pass keeps the first assessment and routes on as if it had not run.
 """
 
 from __future__ import annotations
@@ -52,10 +53,6 @@ def _after_gate1_design(state: PlannerState) -> str:
 
 def _after_budget_judge(state: PlannerState) -> str:
     return "judge" if routing.after_budget_guard(state) == "continue" else "writer"
-
-
-def _after_budget_judge_2(state: PlannerState) -> str:
-    return "judge_2" if routing.after_budget_guard(state) == "continue" else "writer"
 
 
 def _after_judge_design(state: PlannerState) -> str:
@@ -198,14 +195,13 @@ def build_graph(deps: GraphDeps) -> CompiledStateGraph[PlannerState, Any, Any, A
             ),
             destinations=(targeted_search.SECOND_BUDGET_NODE, *after_judge_targets),
         )
+        # destinations: judge_2, or the normal routing when the pass does not fit
         g.add_node(
             targeted_search.SECOND_BUDGET_NODE,
-            partial(nodes.budget_guard, deps=guard, phase="judge"),
+            partial(targeted_search.budget_second_pass_node, deps=guard, route=after_judge),
+            destinations=("judge_2", *after_judge_targets),
         )
         g.add_node("judge_2", partial(targeted_search.judge_second_pass_node, deps=deps.judge))
-        g.add_conditional_edges(
-            targeted_search.SECOND_BUDGET_NODE, _after_budget_judge_2, ["judge_2", "writer"]
-        )
         g.add_conditional_edges("judge_2", after_judge, after_judge_targets)
         judge_router = partial(_after_judge_targeted, inner=after_judge)
         g.add_conditional_edges("judge", judge_router, ["targeted_search", *after_judge_targets])

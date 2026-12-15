@@ -402,10 +402,13 @@ def test_budget_exhausted_skips_second_pass(tmp_path: Path) -> None:
     )
     final = run_graph(g, seed(budget_usd=1e-9))
     assert jchat.requests == []
-    assert final["status"] == RunStatus.BUDGET_EXHAUSTED
+    # R1: the first assessment stands, the run goes on (the next phase's guard decides)
+    assert final["status"] == RunStatus.COMPLETED
     assert final["report"] is not None
     assert final["assessment"].judgement.verdict == Verdict.PARTIALLY_DONE
     assert events(sink, "targeted_search")
+    [second] = events(sink, "judge_second_pass")
+    assert "budget" in second["metadata"]["warning"] and second["metadata"]["replaced"] is False
     saver.conn.close()
 
 
@@ -458,7 +461,21 @@ def test_failed_second_pass_keeps_first_assessment(tmp_path: Path) -> None:
     g, _, saver = make_graph([RuntimeError("boom")] * 3, tmp_path, sink, index=kb_index())
     final = run_graph(g)
     assert final["assessment"].judgement.verdict == Verdict.PARTIALLY_DONE
-    assert final["status"] != RunStatus.RUNNING and final["report"] is not None
+    assert final["status"] == RunStatus.COMPLETED and final["report"] is not None  # R1
     [second] = events(sink, "judge_second_pass")
     assert second["metadata"]["replaced"] is False
+    assert "first assessment kept" in second["metadata"]["warning"]
+    assert "Traceback" not in str(second) and "boom" not in second["metadata"]["warning"]
+    saver.conn.close()
+
+
+def test_failed_second_pass_routes_on_to_designer(tmp_path: Path) -> None:
+    sink = RecordingSink()
+    g, _, saver = make_graph(
+        [RuntimeError("boom")] * 3, tmp_path, sink, index=kb_index(), design=True
+    )
+    run_graph(g)
+    assert events(sink, "budget_guard:design", "step_started")
+    assert events(sink, "designer", "step_started")  # (its own empty script then fails)
+    saver.conn.close()
     saver.conn.close()

@@ -18,7 +18,8 @@ from typing import Any
 from langgraph.types import Command
 
 from mlsec_planner.agent.planner import nodes
-from mlsec_planner.agent.planner.deps import JudgeDeps, TargetedSearchDeps
+from mlsec_planner.agent.planner.deps import BudgetGuardDeps, JudgeDeps, TargetedSearchDeps
+from mlsec_planner.agent.planner.llm_client import failure_meta
 from mlsec_planner.agent.planner.target_terms import filter_target_terms, normalize
 from mlsec_planner.agent.planner.views import current_assessment
 from mlsec_planner.contracts import (
@@ -227,10 +228,40 @@ def targeted_search_node(
     return Command(update={"judge_context": new_context}, goto=SECOND_BUDGET_NODE)
 
 
+def budget_second_pass_node(
+    state: PlannerState,
+    deps: BudgetGuardDeps,
+    *,
+    route: Callable[[PlannerState], str],
+) -> Command[str]:
+    """Budget guard for the second judge pass. Unlike budget_guard it never sets a status:
+    when the pass does not fit, the first assessment stands and the run goes on as if the
+    pass had not run (`route`); the next phase's own guard decides about the budget."""
+    deps.sink.step_started("budget_guard:judge", "Budget check", {"phase": "judge"})
+    fits, estimate, remaining = nodes.phase_fits(state, deps, "judge")
+    deps.sink.step_finished(
+        "budget_guard:judge",
+        {"fits": fits},
+        {"estimate_usd": estimate, "remaining_usd": remaining},
+    )
+    if fits:
+        return Command(goto="judge_2")
+    reason = "budget: the second judge pass does not fit; first assessment kept"
+    logger.warning("targeted search: %s", reason)
+    deps.sink.step_started("judge_second_pass", "Novelty judge, second pass", None)
+    deps.sink.step_finished(
+        "judge_second_pass", None, {"warning": reason, "replaced": False, "skipped": "budget"}
+    )
+    return Command(goto=route(state))
+
+
 def judge_second_pass_node(state: PlannerState, deps: JudgeDeps) -> nodes.StateUpdate:
     """The real judge node, once more, on the extended context. Its assessment replaces the
     first one in the state (PlannerState holds one assessment per run; no contract change);
-    the first is kept in this step's events (and in the checkpoint history)."""
+    the first is kept in this step's events (and in the checkpoint history).
+
+    A failed second pass (no assessment) keeps the first assessment and does not change the
+    run status; only its LLM calls (cost) are kept. A warning event names the reason."""
     first = current_assessment(state)
     first_summary = _summary(first) if first is not None else None
     context = state.get("judge_context")
@@ -241,13 +272,12 @@ def judge_second_pass_node(state: PlannerState, deps: JudgeDeps) -> nodes.StateU
     )
     update = nodes.judge_node(state, deps)
     second = update.get("assessment")
-    deps.sink.step_finished(
-        "judge_second_pass",
-        _summary(second) if second is not None else None,
-        {
-            "first_assessment": first_summary,
-            "replaced": second is not None,
-            "status": str(update["status"]) if "status" in update else None,
-        },
-    )
+    meta: dict[str, Any] = {"first_assessment": first_summary, "replaced": second is not None}
+    if second is None:
+        status = update.get("status")
+        reason = f"second judge pass failed ({status}); first assessment kept"
+        logger.warning("targeted search: %s", reason)
+        meta |= {"warning": reason, **failure_meta(update)}
+        update = {k: v for k, v in update.items() if k != "status"}
+    deps.sink.step_finished("judge_second_pass", _summary(second) if second else None, meta)
     return update
