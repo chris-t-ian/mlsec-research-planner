@@ -510,6 +510,39 @@ def test_failed_recording_is_logged_not_silent(
     assert any("FAILED" in r.getMessage() for r in caplog.records)
 
 
+def test_failed_recording_log_has_no_key_or_message_content(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    import logging
+
+    secret = "sk-or-SECRET-KEY-VALUE-123"
+    content = "PRIVATE-MODEL-ANSWER-TEXT"
+
+    class Broken(ReplayStore):
+        def put(self, *a: Any, **k: Any) -> None:
+            raise ReplayStoreError("locked")
+
+    llm = ReplayChatOpenAI(
+        model="m",
+        api_key=SecretStr(secret),
+        replay_mode="record",
+        replay_store=Broken(tmp_path / STORE_FILE),
+        replay_role="main",
+    )
+    result = ChatResult(generations=[ChatGeneration(message=AIMessage(content=content))])
+    with caplog.at_level("ERROR"):
+        returned = llm._record("key", result)
+    assert returned is None  # nothing raised, nothing swallowed into the return value
+    errors = [r for r in caplog.records if r.levelno == logging.ERROR]
+    assert errors
+    fmt = logging.Formatter()
+    for record in errors:
+        text = record.getMessage() + "\n" + fmt.format(record)
+        assert record.exc_info is not None and "ReplayStoreError" in text
+        assert secret not in text and content not in text
+    assert secret not in caplog.text and content not in caplog.text
+
+
 def test_replay_of_a_missing_or_empty_store_is_a_miss(tmp_path: Path) -> None:
     assert ReplayStore(tmp_path / "none.sqlite3").get("k") is None
     assert ReplayStore(tmp_path / "none.sqlite3").entries() == []
