@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import sqlite3
 from types import SimpleNamespace
 from typing import Any, ClassVar
 
@@ -29,7 +30,12 @@ class FakeSink:
     async def close_all(self) -> None: ...
 
 
-def setup(monkeypatch: pytest.MonkeyPatch, mode: str, run: Any, commit_error: bool = False) -> Any:
+def setup(
+    monkeypatch: pytest.MonkeyPatch,
+    mode: str,
+    run: Any,
+    commit_error: bool | Exception = False,
+) -> Any:
     import planner_chat as chat
 
     FakeMessage.sent = []
@@ -39,7 +45,11 @@ def setup(monkeypatch: pytest.MonkeyPatch, mode: str, run: Any, commit_error: bo
     def fake_commit(store: Any, *, completed: bool) -> int:
         calls.append((store, completed))
         if commit_error and completed:
-            raise ReplayStoreError("locked: secret-content")
+            raise (
+                commit_error
+                if isinstance(commit_error, Exception)
+                else ReplayStoreError("locked: secret-content")
+            )
         return 0
 
     settings = SimpleNamespace(
@@ -143,3 +153,19 @@ def test_wiring_gets_the_staged_store(monkeypatch: pytest.MonkeyPatch) -> None:
     )
     assert chat.wiring_factory("s", "p", "sink", "STAGED") == "w"  # type: ignore[arg-type]
     assert seen["kwargs"] == {"replay_store": "STAGED"}
+
+
+@pytest.mark.parametrize(
+    "exc", [sqlite3.OperationalError("disk I/O error"), OSError("/cache/secret-content")]
+)
+def test_other_commit_errors_are_friendly(monkeypatch: pytest.MonkeyPatch, exc: Exception) -> None:
+    chat = setup(monkeypatch, "record", run_with(RunStatus.COMPLETED), commit_error=exc)
+    go(chat)
+    assert FakeMessage.sent[-2:] == ["REPORT", chat.RECORD_COMMIT_ERROR]
+    assert str(exc) not in "".join(FakeMessage.sent)
+
+
+def test_status_as_plain_string_is_committed(monkeypatch: pytest.MonkeyPatch) -> None:
+    chat = setup(monkeypatch, "record", run_with("completed"))  # type: ignore[arg-type]
+    go(chat)
+    assert chat.calls == [(chat.staged, True)]

@@ -31,7 +31,7 @@ from mlsec_planner.contracts import (
 )
 from mlsec_planner.events import EventSink
 from mlsec_planner.llm import LLMConfigError, ReplayMissError, open_recording_store
-from mlsec_planner.llm_replay import ReplayStoreError, StagedReplayStore, commit_staged
+from mlsec_planner.llm_replay import StagedReplayStore, commit_staged
 from mlsec_planner.retrieval.strategies import RetrievalDeps
 
 logger = logging.getLogger("app.planner")
@@ -138,14 +138,14 @@ async def handle_idea(idea: str) -> None:
         await sink.close_all()
         if staged is not None:
             # Also reached on error, stop and cancellation (state is None then): discard.
-            completed = state is not None and state.get("status") is RunStatus.COMPLETED
+            completed = state is not None and state.get("status") == RunStatus.COMPLETED
             try:
                 if completed:
                     await offload(lambda: commit_staged(staged, completed=True))
                 else:
                     commit_staged(staged, completed=False)  # in-memory discard, no await
-            except ReplayStoreError:
-                logger.error("Recorded answers could not be committed")  # no content, no key
+            except Exception:  # ReplayStoreError, sqlite3 errors, OSError: never reach the UI
+                logger.error("Recorded answers could not be committed", exc_info=True)
                 commit_failed = True
     await cl.Message(content=run_end_markdown(state, timeout["hit"], sink.replay_miss_seen)).send()
     if commit_failed:
