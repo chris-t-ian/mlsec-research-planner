@@ -536,3 +536,4 @@
 - stream-a fix 74e8647 (outputs before commit, friendly ReplayStoreError; ReplayStore.put_many one transaction; e2e-script tests; filler removed; 2076 passed): re-review started.
 - Re-review 74e8647: MERGE (outputs before commit, friendly error, put_many atomic with lock/WAL/retry, tests non-vacuous, exit 130 pre-existing; nit: exit codes asserted as (1,130) for both cases). MERGED; main 2076 passed, 3 skipped, 6 deselected, 1 xfailed. Chris's llm.py/llm_replay.py exception ends with this merge.
 - Specs: 2026-12-15-stream-d-app-record-on-success.md (app hook), option A 2026-12-15-stream-a-external-abstract-slots.md. Worktrees A and D fast-forwarded; delegated both.
+- stream-d 37bbf0d app record-on-success (staged per run, commit only COMPLETED in finally, CancelledError discards, friendly RECORD_COMMIT_ERROR; 2087 passed; app has no on_stop/on_chat_end hook): reviewer started.
