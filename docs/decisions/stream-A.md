@@ -526,3 +526,10 @@ session prompts, not here.
 - Quote attribution: Row.quote_ids (all quotes of the verdict, verified or not) and Row.added_cited; the Markdown sections "Added passages", "Quotes per run" and "Added passages cited per config" appear only when something was added, so the existing report format is unchanged otherwise. JSON gets `Report.added` and the two Row fields.
 - Added passages are not capped by judge_max_passages_per_paper; per-paper counts after adding are in the dry run and the report. A passage listed twice, or already in the context, is "already present".
 - Dry-run sample (3 contexts = gpt-5.4-nano r1 bakeoff checkpoints of dev-01/03/04, copied to the scratchpad because mode=ro creates -shm files next to a WAL database): worst case $0.0575 / $0.0559 / $0.0546, total $0.1680 for judge.md with the configured judge model.
+
+## 2026-12-15: Gate 2 auto-answer (spec 2026-12-15-stream-a-eval-runner, part 1)
+
+- Shared helpers in `agent/planner/`: `auto_gates.py` (`drive_graph` loops over interrupts with an answer callback; `approve_decision`: Gate 1 continue, Gate 2 approve) and `run_summary.py` (`design_summary(state)`: design_status designed/not_designed, template, config_valid, per-check critic status ok/warning/blocker, O3 status and count of LLM findings, revisions, gate2_reached = a Gate 2 decision is in the state).
+- `run_planner_e2e.run_graph(..., auto_gate2=None)`: without the flag Gate 2 asks on the terminal (a/r/s). `--auto-gate2 approve`. The state JSON gets `design_summary`.
+- Bake-off: its graph runner is now `functools.partial(e2e.run_graph, auto_gate2="approve")` (otherwise every bake-off run would wait for terminal input at Gate 2 since design_enabled is true); run_bakeoff's functions and tests unchanged. No design fields added to the bake-off records (not asked).
+- config_valid: the config model re-validated from its own dump (designer already validates; this makes the field a real check). None for no design or prose-only design.
