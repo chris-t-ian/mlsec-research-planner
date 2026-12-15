@@ -507,3 +507,24 @@ def test_injection_like_term_reaches_judge_only_as_spotlighted_data(tmp_path: Pa
         pos = start + m.start()
         assert body.rfind("<<SRC-", 0, pos) > body.rfind("<<END-", 0, pos)
     saver.conn.close()
+
+
+@pytest.mark.parametrize("n_ids", [1, 3])
+def test_summary_n_equals_judge_label_n(n_ids: int) -> None:
+    ids = [f.PAPER_A, f.PAPER_B, "local:paper_c"][:n_ids]
+    a = f.assessment(
+        judgement=f.novelty_out(
+            verdict=Verdict.NO_PRIOR_WORK_FOUND,
+            uncovered_dimension="none",
+            closest_work=[],
+            open_gaps=[],
+        ),
+        confidence="medium",
+        judged_paper_ids=ids,
+        n_papers_retrieved=5,
+    )
+    n = ts._summary(a)["n_papers_judged"]
+    assert n == n_ids
+    assert f"among {n} paper" in a.label
+    partial = f.assessment()
+    assert ts._summary(partial)["n_papers_judged"] == len(partial.judged_paper_ids)
