@@ -160,7 +160,8 @@ planner:
   judge_max_passages_per_paper: 3  # PLACEHOLDER, Chris sets on Day 3+
   judge_paper_ranking: score  # Chris 2026-12-10
   lit_top_k: 10  # PLACEHOLDER, Chris sets on Day 3+
-  design_enabled: true 
+  design_enabled: true
+  targeted_search_enabled: true  # search inside the closest papers for the idea's target_terms, then judge once more (2026-12-15)
   use_fallback_model: false  # false for the bake-off: LLMCalls name the model that answered
 
 # Literature sources of the research planner (Stream B). Loaded into config.SourcesConfig.
