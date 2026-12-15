@@ -245,6 +245,30 @@ def test_revision_one_passes_previous_inside_one_block() -> None:
         assert section.index("ignore previous instructions") < section.index("<<END-")
 
 
+def test_revision_with_no_previous_design_is_like_revision_zero() -> None:
+    state = design_state(revisions=1, design=None, critic=f.critic_report())
+    out, chat = run(state, [prose_reply(), config_reply()])
+    assert len(chat.requests) == 2
+    for _, user in chat.requests:
+        text = str(user.content)
+        assert "previous_design" not in text
+        assert "Previous version (untrusted data):\nnone\n" in text
+    assert out["design"].revision == 1 and out["design"].config is not None
+
+
+def test_previous_design_without_config_shows_text_only() -> None:
+    prev = previous_design(rationale="Prose only rationale.").model_copy(update={"config": None})
+    state = design_state(revisions=1, design=prev, critic=f.critic_report())
+    out, chat = run(state, [prose_reply(), config_reply()])
+    for _, user in chat.requests:
+        text = str(user.content)
+        section = text[text.index("Previous version") : text.index("Design so far")]
+        assert text.count("previous_design") == 1
+        assert "Prose only rationale." in section
+        assert '"config"' not in section and "n_synthetic" not in section
+    assert out["design"].revision == 1 and out["design"].config is not None
+
+
 def test_previous_config_omits_fixed_fields() -> None:
     from mlsec_planner.contracts import TEMPLATES
 
