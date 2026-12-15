@@ -508,3 +508,7 @@
 - Review stream-b 5b007c3: MERGE (line-by-line equivalent; tests use a faithful copy of the old mapping; targeted_search._passage field-for-field equal, local MAX_PASSAGE_CHARS copy to drop on switch). MERGED 91953b7; main: 2028 passed, 3 skipped, 6 deselected, 1 xfailed.
 - stream-d fix 5cd16eb (NPWF head removed; '(unverified)' when failed_quotes >= quotes; shared test fixture failed_quotes 1 -> 0 with matching expectation, both from this task): re-review started.
 - Spec 2026-12-15-stream-a-targeted-search-helper-and-n.md (switch to chunk_to_passage; n_papers_judged in the second-pass summary). Worktree A fast-forwarded to main; delegated to stream-a.
+
+## 2026-12-15 Chris decisions: demo re-record go, dev eval go, limit +$5
+- Chris: (1) A: re-record demo cache, e2e dev-01 and dev-03 record mode, $0.15 each, after the stream-d merge. (2) Limit raised by $5 (now 25); dev eval go, "keep well below the limit". (3) "See 2": section 5 not marked ACTIVE in docs/autonomy.md, so runs stay per-go; paid_run.py not built.
+- Paid run: dev eval, benchmarks/novelty/dev.yaml (dev only), 5 ideas x 3 repeats, --budget-per-run 0.15, --max-total 1.00, sources local_kb,arxiv,openalex, gates auto. Question: verdict pass rate per dev idea with targeted search on. Stop: runner cap. Usage before 17.7119 of 25 (remaining 7.288). Dry run: worst case 2.25, stop check per run.
