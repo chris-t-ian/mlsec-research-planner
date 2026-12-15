@@ -15,7 +15,7 @@ import pytest
 from pydantic import SecretStr
 
 from mlsec_planner.config import LocalKBSourceConfig, Settings, SourcesConfig
-from mlsec_planner.contracts import SearchRequest, Source
+from mlsec_planner.contracts import Passage, SearchRequest, Source
 from mlsec_planner.generation.prompts import sanitize_source_text
 from mlsec_planner.ingest.index import ChunkIndexError, ChunkMeta
 from mlsec_planner.models import Chunk, ScoredChunk
@@ -26,6 +26,7 @@ from mlsec_planner.tools.sources.local_kb import (
     LocalKBClient,
     LocalKBConfigError,
     LocalKBDeps,
+    chunk_to_passage,
 )
 
 BASE = Settings(_env_file=None, openrouter_api_key=SecretStr("test-key"))  # type: ignore[call-arg]
@@ -403,3 +404,62 @@ def test_search_failure_logs_traceback_but_message_stays_generic(
     assert resp.error.message == "local knowledge base search failed"
     rec = next(r for r in caplog.records if "search failed" in r.getMessage())
     assert rec.exc_info is not None and "internal detail" in str(rec.exc_info[1])
+
+
+# -- chunk_to_passage: equivalent to the mapping that _to_response used before the helper
+
+
+def _previous_mapping(hit: ScoredChunk, pid: str) -> Passage | None:
+    c = hit.chunk
+    text = sanitize_source_text(c.text).strip()
+    if not text:
+        return None
+    if len(text) > local_kb.MAX_PASSAGE_CHARS:
+        text = text[: local_kb.MAX_PASSAGE_CHARS].rstrip()
+    suffix = c.id.removeprefix(f"{c.arxiv_id}:")
+    return Passage(
+        passage_id=f"{pid}#{suffix}",
+        paper_id=pid,
+        kind="chunk",
+        text=text,
+        section=c.section,
+        source=Source.LOCAL_KB,
+        score=hit.score,
+    )
+
+
+@pytest.mark.parametrize(
+    ("cid", "text", "pid"),
+    [
+        ("2201.00001:3", "  a normal chunk of text \n", "arxiv:2201.00001"),
+        ("2201.00001:3", "   \n\t ", "arxiv:2201.00001"),
+        ("2201.00001:7", "word " * 2000, "arxiv:2201.00001"),
+        ("2201.00001:7", "x" * 3990 + " " * 30 + "tail", "arxiv:2201.00001"),
+        ("2201.00001v2:5", "versioned id chunk", "arxiv:2201.00001"),
+    ],
+)
+def test_chunk_to_passage_matches_previous_mapping(cid: str, text: str, pid: str) -> None:
+    c, _ = chunk(cid, text=text)
+    hit = ScoredChunk(chunk=c, score=0.42, rank=1, source="dense")
+    got = chunk_to_passage(hit, pid)
+    assert got == _previous_mapping(hit, pid)
+    if got is not None:
+        assert len(got.text) <= local_kb.MAX_PASSAGE_CHARS
+
+
+def test_chunk_to_passage_fields_and_empty() -> None:
+    c, _ = chunk("2201.00001v2:5", text="versioned id chunk")
+    got = chunk_to_passage(
+        ScoredChunk(chunk=c, score=0.5, rank=1, source="dense"), "arxiv:2201.00001"
+    )
+    assert got is not None
+    assert got.passage_id == "arxiv:2201.00001#5"
+    assert got.source is Source.LOCAL_KB
+    assert got.section == "Introduction"
+    empty, _ = chunk("2201.00001:1", text=" ")
+    assert (
+        chunk_to_passage(
+            ScoredChunk(chunk=empty, score=1.0, rank=1, source="dense"), "arxiv:2201.00001"
+        )
+        is None
+    )

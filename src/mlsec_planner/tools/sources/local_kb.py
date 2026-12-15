@@ -133,6 +133,31 @@ def _error(req: SearchRequest, kind: Any, message: str) -> SearchResponse:
     return SearchResponse(source=Source.LOCAL_KB, request=req, error=err)
 
 
+def chunk_to_passage(hit: ScoredChunk, paper_id: str) -> Passage | None:
+    """Map one retrieved chunk to a Passage of `paper_id`, the single local-KB mapping.
+
+    Text is sanitised, stripped and cut to MAX_PASSAGE_CHARS; None when nothing is left.
+    The id is `<paper_id>#<chunk id without the raw arxiv_id prefix>`.
+    """
+    c = hit.chunk
+    text = sanitize_source_text(c.text).strip()
+    if not text:
+        return None
+    if len(text) > MAX_PASSAGE_CHARS:
+        logger.info("local_kb: chunk %s cut to %d chars", c.id, MAX_PASSAGE_CHARS)
+        text = text[:MAX_PASSAGE_CHARS].rstrip()
+    suffix = c.id.removeprefix(f"{c.arxiv_id}:")
+    return Passage(
+        passage_id=f"{paper_id}#{suffix}",
+        paper_id=paper_id,
+        kind="chunk",
+        text=text,
+        section=c.section,
+        source=Source.LOCAL_KB,
+        score=hit.score,
+    )
+
+
 class LocalKBClient:
     """Hybrid search over the local Chroma + BM25 index. Honours `req.topic` only if the
     topic filter is enabled, with fallback to unfiltered search when results < k.
@@ -225,12 +250,9 @@ class LocalKBClient:
             pid = self._paper_id(c.arxiv_id)
             if pid is None:
                 continue
-            text = sanitize_source_text(c.text).strip()
-            if not text:
+            passage = chunk_to_passage(hit, pid)
+            if passage is None:
                 continue
-            if len(text) > MAX_PASSAGE_CHARS:
-                logger.info("local_kb: chunk %s cut to %d chars", c.id, MAX_PASSAGE_CHARS)
-                text = text[:MAX_PASSAGE_CHARS].rstrip()
             if pid not in papers:
                 papers[pid] = PaperRef(
                     paper_id=pid,
@@ -243,18 +265,7 @@ class LocalKBClient:
                     found_via=[Source.LOCAL_KB],
                     in_local_kb=True,
                 )
-            suffix = c.id.removeprefix(f"{c.arxiv_id}:")
-            passages.append(
-                Passage(
-                    passage_id=f"{pid}#{suffix}",
-                    paper_id=pid,
-                    kind="chunk",
-                    text=text,
-                    section=c.section,
-                    source=Source.LOCAL_KB,
-                    score=hit.score,
-                )
-            )
+            passages.append(passage)
         return SearchResponse(
             source=Source.LOCAL_KB, request=req, papers=list(papers.values()), passages=passages
         )
@@ -286,4 +297,10 @@ class LocalKBClient:
             return _error(req, "http", "local knowledge base search failed")
 
 
-__all__ = ["LocalKBClient", "LocalKBConfigError", "LocalKBDeps", "check_llm_free"]
+__all__ = [
+    "LocalKBClient",
+    "LocalKBConfigError",
+    "LocalKBDeps",
+    "check_llm_free",
+    "chunk_to_passage",
+]
