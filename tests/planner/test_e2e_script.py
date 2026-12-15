@@ -121,6 +121,7 @@ def test_state_output_records_a_surviving_dimension_conflict() -> None:
 
 # ------------------------------------------------------------------ record on success
 
+import sqlite3  # noqa: E402
 import sys  # noqa: E402
 from pathlib import Path  # noqa: E402
 from types import SimpleNamespace  # noqa: E402
@@ -171,12 +172,12 @@ def _raise(exc: BaseException) -> Any:
     return go
 
 
-@pytest.mark.parametrize("exc", [RuntimeError("boom"), KeyboardInterrupt()])
+@pytest.mark.parametrize("exc, code", [(RuntimeError("boom"), 1), (KeyboardInterrupt(), 130)])
 def test_failed_or_interrupted_run_commits_nothing(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, exc: BaseException
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, exc: BaseException, code: int
 ) -> None:
     store, _ = _record_main(monkeypatch, tmp_path, _raise(exc))
-    assert script.main() in (1, 130)  # the run started and failed (not a setup error)
+    assert script.main() == code  # the run started and failed (not a setup error)
     assert not store.exists()
 
 
@@ -197,14 +198,22 @@ def test_completed_run_commits_after_outputs(
     assert ReplayStore(store).get("k1") is not None
 
 
+@pytest.mark.parametrize(
+    "exc",
+    [ReplayStoreError("locked"), sqlite3.OperationalError("disk I/O error"), OSError("no space")],
+)
 def test_commit_error_keeps_outputs_and_is_friendly(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    exc: Exception,
 ) -> None:
     store, out = _record_main(monkeypatch, tmp_path, _completed)
-    monkeypatch.setattr(script, "commit_staged", _raise(ReplayStoreError("locked")))
+    monkeypatch.setattr(script, "commit_staged", _raise(exc))
     assert script.main() == 0
     captured = capsys.readouterr()
     assert any(out.glob("*.json")) and any(out.glob("*.md"))
     assert "could not be saved" in captured.out
+    assert str(exc) not in captured.out + captured.err
     assert "Traceback" not in captured.out + captured.err
     assert not store.exists()
