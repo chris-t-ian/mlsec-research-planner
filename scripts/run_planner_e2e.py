@@ -50,7 +50,7 @@ from mlsec_planner.contracts import (
     Source,
 )
 from mlsec_planner.llm import LLMConfigError, open_recording_store
-from mlsec_planner.llm_replay import ReplayStoreError, StagedReplayStore, commit_staged
+from mlsec_planner.llm_replay import StagedReplayStore, commit_staged
 from mlsec_planner.retrieval.strategies import RetrievalDeps
 from mlsec_planner.tools.sources.local_kb import LocalKBConfigError
 
@@ -294,9 +294,9 @@ def _finish_recording(staged: StagedReplayStore | None, completed: bool) -> None
         return
     try:
         written = commit_staged(staged, completed=completed)
-    except ReplayStoreError:
-        logger.error("committing the recorded LLM entries FAILED")
-        print("Recording could not be saved (replay store busy); the demo cache is unchanged.")
+    except Exception:  # any commit error (busy, disk I/O, mkdir): outputs are already written
+        logger.error("committing the recorded LLM entries FAILED", exc_info=True)
+        print("Recording could not be saved; the demo cache is unchanged.")
         return
     if completed:
         print(f"replay store: {written} recorded LLM entries committed")

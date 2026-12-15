@@ -57,7 +57,7 @@ from mlsec_planner.config import (
 from mlsec_planner.contracts import PlannerState, RunStatus, Source
 from mlsec_planner.events import NullSink
 from mlsec_planner.llm import LLMConfigError, open_recording_store
-from mlsec_planner.llm_replay import ReplayStoreError, StagedReplayStore, commit_staged
+from mlsec_planner.llm_replay import StagedReplayStore, commit_staged
 from mlsec_planner.retrieval.strategies import RetrievalDeps
 from mlsec_planner.tools.sources.ids import normalize_paper_id
 from mlsec_planner.tools.sources.local_kb import LocalKBConfigError
@@ -259,8 +259,11 @@ def run_one(
         if staged is not None:
             try:
                 commit_staged(staged, completed=completed)
-            except ReplayStoreError:
-                logger.error("run %s: committing the recorded LLM entries FAILED", run_id)
+            except Exception:  # any commit error: the record is kept, the cache unchanged
+                logger.error(
+                    "run %s: committing the recorded LLM entries FAILED", run_id, exc_info=True
+                )
+                print("Recording could not be saved; the demo cache is unchanged.")
 
 
 def record_path(out: Path, rec: EvalRecord) -> Path:

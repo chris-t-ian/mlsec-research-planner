@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import sqlite3
 import sys
 from pathlib import Path
 from types import ModuleType
@@ -368,3 +369,45 @@ def test_record_mode_commits_only_completed_runs(tmp_path: Path) -> None:
     go(RunStatus.COMPLETED, "k-ok")
     assert ReplayStore(store_path).get("k-ok") is not None
     assert ReplayStore(store_path).get("k-failed") is None
+
+
+@pytest.mark.parametrize("exc", [sqlite3.OperationalError("disk I/O error"), OSError("no space")])
+def test_commit_error_keeps_record_and_is_friendly(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    exc: Exception,
+) -> None:
+    settings = Settings(  # type: ignore[call-arg]
+        _env_file=None,
+        openrouter_api_key=SecretStr("test-key"),
+        llm={"replay_mode": "record"},
+        paths={"cache_dir": tmp_path / "cache"},
+    )
+
+    def boom(*a: Any, **k: Any) -> Any:
+        raise exc
+
+    monkeypatch.setattr(script, "commit_staged", boom)
+
+    def graph(w: Any, st: Any, run_id: str, g1: Any, g2: Any = None) -> Any:
+        return f.planner_state(
+            llm_calls=[f.llm_call(node="judge", usd=0)],
+            report=f.research_report(status=RunStatus.COMPLETED),
+        )
+
+    rec = script.run_one(
+        settings,
+        item(),
+        0.1,
+        tmp_path / "o",
+        lambda s, p, replay_store=None: object(),
+        graph,
+        "t",
+        1,
+    )
+    assert rec.status == RunStatus.COMPLETED.value
+    cap = capsys.readouterr()
+    assert "could not be saved" in cap.out
+    assert str(exc) not in cap.out + cap.err
+    assert "Traceback" not in cap.out + cap.err

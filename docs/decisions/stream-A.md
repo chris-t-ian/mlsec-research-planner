@@ -597,3 +597,7 @@ session prompts, not here.
 - K tried: 3, 5, 8 over 68 stored dev runs: no run worse by "expected or neighbour in context"; dev-05 1/11 -> 11/11, dev-02 1/11 -> 8/11 (K=5). K=5 beats 3 on dev-02 and loses fewer scored papers than 8. Table in docs/proposals/2026-12-15-dev05-context-drop.md section 5.
 - Applies to the score path only (also the rerank fallback); rerank mode with a scorer is untouched (it scores everything). Unused reserved slots fall back to scored papers; chosen papers keep score-order position. BM25 caveat: with very few unscored papers (2) the IDF is 0 and the order is retrieval order; irrelevant at real pool sizes (40 to 90).
 - `check_context_drop.py` gets `--compare K1,K2,...` (old vs new on all dev ideas, with CPU time).
+
+## 2026-12-15: scripts catch every commit error (spec 2026-12-15-stream-a-script-commit-catch)
+
+- Question: which errors around the record commit in `run_planner_e2e.py` and `run_eval.py`. Choice: `except Exception` (as the app, stream-d a2baae3): ERROR log with `exc_info` server-side, one friendly line ("Recording could not be saved; the demo cache is unchanged."), outputs still written, exit code unchanged. Reason: `commit_staged` can raise `sqlite3.OperationalError` (non-lock) or `OSError` (mkdir) besides `ReplayStoreError`. `run_eval.py` now also prints the friendly line (it only logged before). Also: `build_judge_context` docstring mentions the reserved external slots; the e2e failure test asserts 1 and 130 separately.

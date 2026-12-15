@@ -506,6 +506,10 @@ def build_judge_context(state: PlannerState, deps: JudgeContextDeps) -> StateUpd
     at most planner.judge_max_papers papers with at most planner.judge_max_passages_per_paper
     passages each, best first: by reranker relevance when a scorer is injected and the paper
     has more passages than the cap, else by source score (D25).
+    On the score path (also the rerank fallback) external_rank.EXTERNAL_RESERVED_SLOTS of the
+    judge_max_papers slots are reserved for unscored external abstracts, chosen by BM25 against
+    the plan; unused reserved slots fall back to scored papers, and chosen papers keep their
+    score-order position. Rerank mode with a scorer is unchanged (it scores everything).
     Returns {"judge_context": JudgeContext}.
     """
     literature = state.get("literature")
