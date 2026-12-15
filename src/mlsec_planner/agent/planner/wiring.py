@@ -36,6 +36,7 @@ from mlsec_planner.agent.planner.worker_tools import worker_tools
 from mlsec_planner.config import ConfigError, Settings
 from mlsec_planner.contracts import Source
 from mlsec_planner.events import EventSink
+from mlsec_planner.llm_replay import StagedReplayStore
 from mlsec_planner.retrieval.rerank import CrossEncoderReranker
 from mlsec_planner.retrieval.strategies import RetrievalDeps
 from mlsec_planner.tools.sources.base import SourceClient
@@ -127,6 +128,7 @@ def build_graph_deps(
     *,
     sources: Sequence[Source] | None = None,
     worker_model: str | None = None,
+    replay_store: StagedReplayStore | None = None,
     infra_factory: Callable[[Settings], SourceInfra] = build_infra,
     clients_factory: Callable[
         [SourceInfra, RetrievalDeps | None, Sequence[Source] | None], dict[Source, SourceClient]
@@ -135,17 +137,20 @@ def build_graph_deps(
     """GraphDeps for one run. Calls `infra_factory` and `clients_factory` once each.
 
     `worker_model` replaces the model of the literature workers only (bake-off); planner,
-    judge, designer and critic keep the configured models."""
+    judge, designer and critic keep the configured models. `replay_store` (record mode, one per
+    run, see llm.open_recording_store) receives every recorded LLM answer."""
     validate_prompts()  # fail fast, before any client is built (D39)
     check_critic_provider(settings, worker_model)
     infra = infra_factory(settings)
     try:
         selected = select_sources(clients_factory(infra, retrieval, sources), sources)
-        planner_llm = structured_client(settings, "main")
-        judge_llm = structured_client(settings, "judge")
-        critic_llm = structured_client(settings, "critic")
+        planner_llm = structured_client(settings, "main", replay_store)
+        judge_llm = structured_client(settings, "judge", replay_store)
+        critic_llm = structured_client(settings, "critic", replay_store)
         scorer = passage_scorer(settings, retrieval)
-        worker_llm = tool_client(settings, "main", worker_tools(selected), worker_model)
+        worker_llm = tool_client(
+            settings, "main", worker_tools(selected), worker_model, replay_store
+        )
         deps = GraphDeps(
             planner=PlannerDeps(settings, planner_llm, sink),
             gate1=Gate1Deps(sink),

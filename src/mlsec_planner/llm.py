@@ -25,7 +25,14 @@ from tenacity import (
 
 from mlsec_planner.config import Settings, get_settings
 from mlsec_planner.contracts import CONTRACTS_VERSION
-from mlsec_planner.llm_replay import STORE_FILE, ReplayMode, ReplayStore, free_copy, request_key
+from mlsec_planner.llm_replay import (
+    STORE_FILE,
+    ReplayMode,
+    ReplayStore,
+    StagedReplayStore,
+    free_copy,
+    request_key,
+)
 from mlsec_planner.models import TokenUsage
 
 logger = logging.getLogger(__name__)
@@ -110,7 +117,7 @@ class ReplayChatOpenAI(ChatOpenAI):
     """
 
     replay_mode: ReplayMode = "off"
-    replay_store: ReplayStore | None = Field(default=None, exclude=True)
+    replay_store: ReplayStore | StagedReplayStore | None = Field(default=None, exclude=True)
     replay_role: str | None = None
     replay_contracts_version: str = CONTRACTS_VERSION
 
@@ -127,7 +134,7 @@ class ReplayChatOpenAI(ChatOpenAI):
         return request_key(self.model_name, messages, params, self.replay_contracts_version)
 
     def _lookup(self, key: str) -> ChatResult:
-        hit = self.replay_store.get(key) if self.replay_store else None
+        hit = self.replay_store.get(key) if self.replay_store is not None else None
         if hit is None:
             raise ReplayMissError()
         return ChatResult(generations=[ChatGeneration(message=free_copy(hit))])
@@ -183,8 +190,22 @@ class ReplayChatOpenAI(ChatOpenAI):
         return super()._stream(*args, **kwargs)
 
 
+def open_recording_store(settings: Settings) -> StagedReplayStore | None:
+    """A fresh per-run staging buffer in front of the shared store, or None unless
+    llm.replay_mode is "record". Pass it as `store` to the model factories of ONE run, then
+    call llm_replay.commit_staged at the run's end."""
+    if settings.llm.replay_mode != "record":
+        return None
+    return StagedReplayStore(ReplayStore(settings.paths.resolve().cache_dir / STORE_FILE))
+
+
 def _build(
-    model: str, settings: Settings, *, cache: bool = False, role: str | None = None
+    model: str,
+    settings: Settings,
+    *,
+    cache: bool = False,
+    role: str | None = None,
+    store: ReplayStore | StagedReplayStore | None = None,
 ) -> ChatOpenAI:
     mode = settings.llm.replay_mode
     key = settings.openrouter_api_key
@@ -209,7 +230,8 @@ def _build(
     }
     if mode == "off":
         return ChatOpenAI(**kwargs)
-    store = ReplayStore(settings.paths.resolve().cache_dir / STORE_FILE)
+    if store is None:
+        store = ReplayStore(settings.paths.resolve().cache_dir / STORE_FILE)
     # disable_streaming: stream()/astream()/streaming callbacks fall back to one _generate /
     # _agenerate call, so every path goes through the store and none reaches the provider.
     return ReplayChatOpenAI(
@@ -218,17 +240,20 @@ def _build(
 
 
 def get_chat_model(
-    role: Role, settings: Settings | None = None, model: str | None = None
+    role: Role,
+    settings: Settings | None = None,
+    model: str | None = None,
+    store: ReplayStore | StagedReplayStore | None = None,
 ) -> Runnable[LanguageModelInput, BaseMessage]:
     """Return the chat model for `role` (or `model`), falling back to the fallback model."""
     settings = settings or get_settings()
     model_name = model or getattr(settings.models, role)
-    primary = _build(model_name, settings, role=role)
+    primary = _build(model_name, settings, role=role, store=store)
     fallback_name = settings.models.fallback
     if fallback_name == model_name:
         return primary
     logger.debug("LLM role=%s model=%s fallback=%s", role, model_name, fallback_name)
-    return primary.with_fallbacks([_build(fallback_name, settings, role=role)])
+    return primary.with_fallbacks([_build(fallback_name, settings, role=role, store=store)])
 
 
 # --------------------------------------------------------------------------- structured output
@@ -415,9 +440,15 @@ class ChatStructuredLLM:
         return result, usage
 
 
-def get_structured_llm(role: Role, settings: Settings | None = None) -> ChatStructuredLLM:
+def get_structured_llm(
+    role: Role,
+    settings: Settings | None = None,
+    store: ReplayStore | StagedReplayStore | None = None,
+) -> ChatStructuredLLM:
     settings = settings or get_settings()
-    return ChatStructuredLLM(get_chat_model(role, settings), max_attempts=settings.llm.max_retries)
+    return ChatStructuredLLM(
+        get_chat_model(role, settings, store=store), max_attempts=settings.llm.max_retries
+    )
 
 
 # --------------------------------------------------------------------------- tool calling
@@ -495,18 +526,26 @@ class ChatToolCallingLLM:
 
 
 def get_tool_calling_llm(
-    role: Role, tools: Sequence[Any], settings: Settings | None = None, model: str | None = None
+    role: Role,
+    tools: Sequence[Any],
+    settings: Settings | None = None,
+    model: str | None = None,
+    store: ReplayStore | StagedReplayStore | None = None,
 ) -> ChatToolCallingLLM:
     """The ``role`` model, or ``model`` if given (with fallback model), bound to ``tools``."""
     settings = settings or get_settings()
     model_name = model or getattr(settings.models, role)
     primary: Runnable[LanguageModelInput, BaseMessage] = _build(
-        model_name, settings, cache=True, role=role
+        model_name, settings, cache=True, role=role, store=store
     ).bind_tools(list(tools))
     fallback_name = settings.models.fallback
     if fallback_name != model_name:
         primary = primary.with_fallbacks(
-            [_build(fallback_name, settings, cache=True, role=role).bind_tools(list(tools))]
+            [
+                _build(fallback_name, settings, cache=True, role=role, store=store).bind_tools(
+                    list(tools)
+                )
+            ]
         )
     return ChatToolCallingLLM(primary, max_attempts=settings.llm.max_retries, model_name=model_name)
 
@@ -624,11 +663,14 @@ class ChatStreamingLLM:
 
 
 def get_streaming_llm(
-    role: Role, settings: Settings | None = None, model: str | None = None
+    role: Role,
+    settings: Settings | None = None,
+    model: str | None = None,
+    store: ReplayStore | StagedReplayStore | None = None,
 ) -> ChatStreamingLLM:
     settings = settings or get_settings()
     return ChatStreamingLLM(
-        get_chat_model(role, settings, model),
+        get_chat_model(role, settings, model, store=store),
         max_attempts=settings.llm.max_retries,
         model_name=model or getattr(settings.models, role),
     )

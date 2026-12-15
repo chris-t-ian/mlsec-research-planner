@@ -330,3 +330,41 @@ def test_out_inside_benchmarks_is_refused(
         "--dry-run", "--out", str(PROJECT_ROOT / "benchmarks" / "x"),
     )  # fmt: skip
     assert rc == 2 and "benchmarks" in capsys.readouterr().err
+
+
+def test_record_mode_commits_only_completed_runs(tmp_path: Path) -> None:
+    """Record mode: a COMPLETED run reaches the (tmp) shared store, a FAILED one does not."""
+    from langchain_core.messages import AIMessage
+
+    from mlsec_planner.llm_replay import STORE_FILE, ReplayStore
+
+    cache = tmp_path / "cache"
+    settings = Settings(  # type: ignore[call-arg]
+        _env_file=None,
+        openrouter_api_key=SecretStr("test-key"),
+        llm={"replay_mode": "record"},
+        paths={"cache_dir": cache},
+    )
+    store_path = cache / STORE_FILE
+
+    def go(status: RunStatus, key: str) -> None:
+        staged_seen: list[Any] = []
+
+        def wiring(s: Settings, path: Path, replay_store: Any = None) -> Any:
+            staged_seen.append(replay_store)
+            return object()
+
+        def graph(w: Any, st: Any, run_id: str, g1: Any, g2: Any = None) -> Any:
+            staged_seen[0].put(key, "m", "main", AIMessage(content="x"))
+            return f.planner_state(
+                llm_calls=[f.llm_call(node="judge", usd=0)],
+                report=f.research_report(status=status),
+            )
+
+        script.run_one(settings, item(), 0.1, tmp_path / "o", wiring, graph, "t", 1)
+
+    go(RunStatus.FAILED, "k-failed")
+    assert not store_path.exists()
+    go(RunStatus.COMPLETED, "k-ok")
+    assert ReplayStore(store_path).get("k-ok") is not None
+    assert ReplayStore(store_path).get("k-failed") is None

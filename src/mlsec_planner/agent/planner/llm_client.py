@@ -44,6 +44,7 @@ from mlsec_planner.llm import (
     get_structured_llm,
     get_tool_calling_llm,
 )
+from mlsec_planner.llm_replay import ReplayStore, StagedReplayStore
 from mlsec_planner.models import TokenUsage
 
 logger = logging.getLogger(__name__)
@@ -201,20 +202,26 @@ def _fallback_settings(settings: Settings, model: str) -> Settings:
     return settings.model_copy(update={"models": models})
 
 
-def structured_client(settings: Settings, role: Role) -> LLMClientDeps:
+def structured_client(
+    settings: Settings, role: Role, store: ReplayStore | StagedReplayStore | None = None
+) -> LLMClientDeps:
     """Guarded structured-output client for the `role` model (planner: main, judge: judge)."""
     model: str = getattr(settings.models, role)
-    llm = get_structured_llm(role, _fallback_settings(settings, model))
+    llm = get_structured_llm(role, _fallback_settings(settings, model), store)
     return LLMClientDeps.from_settings(settings, llm, model)
 
 
 def tool_client(
-    settings: Settings, role: Role, tools: Sequence[Any], model: str | None = None
+    settings: Settings,
+    role: Role,
+    tools: Sequence[Any],
+    model: str | None = None,
+    store: ReplayStore | StagedReplayStore | None = None,
 ) -> ToolLLMClientDeps:
     """Guarded tool-calling client for the `role` model (or `model` if given, e.g. a bake-off
     candidate; it needs a price in models.prices), bound to `tools`."""
     model = model or getattr(settings.models, role)
-    llm = get_tool_calling_llm(role, tools, _fallback_settings(settings, model))
+    llm = get_tool_calling_llm(role, tools, _fallback_settings(settings, model), store=store)
     return ToolLLMClientDeps.from_settings(settings, llm, model, tools)
 
 

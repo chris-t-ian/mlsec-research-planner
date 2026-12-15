@@ -117,3 +117,94 @@ def test_state_output_records_a_surviving_dimension_conflict() -> None:
     )
     assert script.state_output({"assessment": ok}, [])["dimension_conflict"] is None  # type: ignore[arg-type]
     assert script.state_output({}, [])["dimension_conflict"] is None  # type: ignore[arg-type]
+
+
+# ------------------------------------------------------------------ record on success
+
+import sys  # noqa: E402
+from pathlib import Path  # noqa: E402
+from types import SimpleNamespace  # noqa: E402
+
+from langchain_core.messages import AIMessage  # noqa: E402
+from pydantic import SecretStr  # noqa: E402
+
+from mlsec_planner.config import Settings  # noqa: E402
+from mlsec_planner.contracts import RunStatus  # noqa: E402
+from mlsec_planner.llm_replay import STORE_FILE, ReplayStore, ReplayStoreError  # noqa: E402
+
+
+def _record_main(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, graph: Any) -> tuple[Path, Path]:
+    cache, out = tmp_path / "cache", tmp_path / "out"
+    settings = Settings(  # type: ignore[call-arg]
+        _env_file=None,
+        openrouter_api_key=SecretStr("k"),
+        llm={"replay_mode": "record"},
+        paths={"cache_dir": cache},
+    )
+    monkeypatch.setattr(script, "get_settings", lambda: settings)
+    monkeypatch.setattr(script, "configure_logging", lambda level: None)
+    monkeypatch.setattr(script, "OUT_DIR", out)
+    monkeypatch.setattr(script, "PROJECT_ROOT", tmp_path)
+    monkeypatch.setattr(script, "load_benchmark", lambda p: [SimpleNamespace(id="dev-x")])
+    monkeypatch.setattr(script, "agent_input", lambda item: "an idea")
+
+    def wiring(s: Any, path: Path, sources: Any = None, replay_store: Any = None) -> Any:
+        replay_store.put("k1", "m", "main", AIMessage(content="answer"))
+        return FakeWiring()
+
+    monkeypatch.setattr(script, "build_wiring", wiring)
+    monkeypatch.setattr(script, "run_graph", graph)
+    monkeypatch.setattr(
+        sys, "argv", ["run_planner_e2e.py", "--idea-id", "dev-x", "--budget", "0.1"]
+    )
+    return cache / STORE_FILE, out
+
+
+def _completed(*a: Any, **k: Any) -> Any:
+    return f.planner_state(report=f.research_report(status=RunStatus.COMPLETED))
+
+
+def _raise(exc: BaseException) -> Any:
+    def go(*a: Any, **k: Any) -> Any:
+        raise exc
+
+    return go
+
+
+@pytest.mark.parametrize("exc", [RuntimeError("boom"), KeyboardInterrupt()])
+def test_failed_or_interrupted_run_commits_nothing(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, exc: BaseException
+) -> None:
+    store, _ = _record_main(monkeypatch, tmp_path, _raise(exc))
+    assert script.main() in (1, 130)  # the run started and failed (not a setup error)
+    assert not store.exists()
+
+
+def test_completed_run_commits_after_outputs(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    store, out = _record_main(monkeypatch, tmp_path, _completed)
+    seen: list[bool] = []
+    real = script.commit_staged
+
+    def spy(staged: Any, *, completed: bool) -> int:
+        seen.append(any(out.glob("*.json")) and any(out.glob("*.md")))
+        return real(staged, completed=completed)
+
+    monkeypatch.setattr(script, "commit_staged", spy)
+    assert script.main() == 0
+    assert seen == [True]
+    assert ReplayStore(store).get("k1") is not None
+
+
+def test_commit_error_keeps_outputs_and_is_friendly(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    store, out = _record_main(monkeypatch, tmp_path, _completed)
+    monkeypatch.setattr(script, "commit_staged", _raise(ReplayStoreError("locked")))
+    assert script.main() == 0
+    captured = capsys.readouterr()
+    assert any(out.glob("*.json")) and any(out.glob("*.md"))
+    assert "could not be saved" in captured.out
+    assert "Traceback" not in captured.out + captured.err
+    assert not store.exists()

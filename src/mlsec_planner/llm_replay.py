@@ -246,9 +246,10 @@ class ReplayStore:
                 return None
         return load_message(row[0]) if row else None
 
-    def put(self, key: str, model: str, role: str | None, message: AIMessage) -> None:
+    @staticmethod
+    def _row(key: str, model: str, role: str | None, message: AIMessage) -> tuple[Any, ...]:
         usage = message.usage_metadata or {}
-        row = (
+        return (
             key,
             model,
             role,
@@ -259,15 +260,28 @@ class ReplayStore:
             datetime.now(UTC).isoformat(timespec="seconds"),
         )
 
+    def put(self, key: str, model: str, role: str | None, message: AIMessage) -> None:
+        self.put_many([(key, model, role, message)])
+
+    def put_many(self, items: Sequence[tuple[str, str, str | None, AIMessage]]) -> None:
+        """All rows in ONE transaction (same write lock, retry and ReplayStoreError as `put`):
+        on failure nothing is written. Same key twice: the last one wins."""
+        rows = [self._row(*item) for item in items]
+        if not rows:
+            return
+
         def write() -> None:
             with closing(self._connect()) as conn, conn:
-                conn.execute(
-                    "INSERT OR REPLACE INTO llm_replay VALUES (?, ?, ?, ?, ?, ?, ?, ?)", row
+                conn.executemany(
+                    "INSERT OR REPLACE INTO llm_replay VALUES (?, ?, ?, ?, ?, ?, ?, ?)", rows
                 )
 
-        with self._write_lock():
-            self._init()
-            self._retrying(write)
+        try:
+            with self._write_lock():
+                self._init()
+                self._retrying(write)
+        except ReplayStoreError as exc:
+            raise ReplayStoreError(f"{exc} (while writing {len(rows)} entries)") from exc
 
     def entries(self) -> list[ReplayEntry]:
         """Metadata of every row (no message text)."""
@@ -282,3 +296,65 @@ class ReplayStore:
             except sqlite3.OperationalError:
                 return []
         return [ReplayEntry(*r) for r in rows]
+
+
+@dataclass(frozen=True)
+class _Staged:
+    key: str
+    model: str
+    role: str | None
+    message: AIMessage
+
+
+class StagedReplayStore:
+    """In-memory buffer owned by ONE recording run, in front of a shared :class:`ReplayStore`.
+
+    `put` only buffers (same key twice: the last answer wins, as with INSERT OR REPLACE).
+    Nothing reaches the shared store until :func:`commit_staged` is called for a run that
+    ended in a state the demo can replay end to end, so a failed run cannot overwrite a
+    working recording. `get` reads the buffer first, then the shared store.
+    """
+
+    def __init__(self, target: ReplayStore) -> None:
+        self.target = target
+        self._lock = threading.Lock()
+        self._entries: dict[str, _Staged] = {}
+
+    def put(self, key: str, model: str, role: str | None, message: AIMessage) -> None:
+        with self._lock:
+            self._entries[key] = _Staged(key, model, role, message)
+
+    def get(self, key: str) -> AIMessage | None:
+        with self._lock:
+            staged = self._entries.get(key)
+        return staged.message if staged is not None else self.target.get(key)
+
+    def __len__(self) -> int:
+        with self._lock:
+            return len(self._entries)
+
+    def _drain(self) -> list[_Staged]:
+        with self._lock:
+            entries = list(self._entries.values())
+            self._entries.clear()
+        return entries
+
+
+def commit_staged(store: StagedReplayStore, *, completed: bool) -> int:
+    """Write the run's buffered entries to the shared store if `completed`, else discard them.
+
+    Returns the number of entries written (0 when discarded). A discard logs one WARNING with
+    the count only (no keys, no message content). Writes use ReplayStore.put, so the WAL,
+    write lock, retry and ReplayStoreError behaviour is unchanged; an error propagates.
+    """
+    entries = store._drain()
+    if not completed:
+        if entries:
+            logger.warning(
+                "Recording run did not complete: discarded %d staged LLM entries; "
+                "the shared replay store is unchanged.",
+                len(entries),
+            )
+        return 0
+    store.target.put_many([(e.key, e.model, e.role, e.message) for e in entries])
+    return len(entries)
