@@ -24,12 +24,15 @@ class IdeaRejected(ValueError):
 
 
 def prepare_idea(idea: str, settings: Settings) -> str:
-    """Normalized idea, or raise IdeaRejected."""
+    """Normalized idea (whitespace runs collapsed to one space, ends stripped), or raise
+    IdeaRejected."""
     max_chars = settings.limits.max_question_chars
     max_token = settings.security.max_token_chars
     res = validate_input(idea, max_chars, max_token)
     if res.ok:
-        return res.text
+        # one canonical single-line form (pasted line breaks and indentation must not change
+        # the planner request, hence the replay key); validate_input itself is untouched
+        return " ".join(res.text.split())
     if not isinstance(idea, str):
         raise IdeaRejected("Please enter your idea as text.")
     if not res.text:

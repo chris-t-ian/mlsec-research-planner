@@ -146,3 +146,47 @@ def test_no_later_llm_call_or_report_sees_the_raw_idea() -> None:
         assert CLEAN_IDEA in text
         assert not any(ch in text for ch in "\u200b\u202e\u2060")
     assert writer["report"].idea == CLEAN_IDEA
+
+
+FOLDED = "Does a local likelihood-ratio MIA beat DCR attacks on synthetic tabular data from TVAE?"
+
+
+def test_whitespace_runs_collapse_to_one_space() -> None:
+    pasted = (
+        "  Does a local likelihood-ratio MIA beat\n    DCR attacks on synthetic\ttabular  data"
+        "\r\n\n  from TVAE?" + chr(0xA0) + chr(0x2003) + " "
+    )
+    assert prepare_idea(pasted, SETTINGS) == FOLDED
+    assert prepare_idea("a\tb\n\n  c", SETTINGS) == "a b c"
+
+
+def test_collapse_leaves_single_line_ideas_unchanged() -> None:
+    """Existing recordings keep their keys: an idea without internal whitespace runs gets
+    exactly what validate_input alone returned before the collapse step."""
+    from mlsec_planner.security.input_validation import validate_input
+
+    old = validate_input(FOLDED, MAX, SETTINGS.security.max_token_chars)
+    assert old.ok and prepare_idea(FOLDED, SETTINGS) == old.text == FOLDED
+
+
+def test_dev_yaml_idea_keeps_its_key_and_pasted_form_matches() -> None:
+    from pathlib import Path
+
+    from mlsec_planner.benchmark.novelty import agent_input, load_benchmark
+    from mlsec_planner.security.input_validation import validate_input
+
+    root = Path(__file__).resolve().parents[2]
+    items = load_benchmark(root / "benchmarks/novelty/dev.yaml")
+    folded = agent_input(next(i for i in items if i.id == "dev-01"))
+    old = validate_input(folded, MAX, SETTINGS.security.max_token_chars).text
+    assert prepare_idea(folded, SETTINGS) == old
+    pasted = "\n    ".join(old.split(" "))  # every space became a line break plus indentation
+    assert prepare_idea(pasted, SETTINGS) == old
+
+
+def test_node_stores_and_sends_the_collapsed_idea() -> None:
+    state = make_state("Does  Gen-LRA\n   work?")
+    update, chat, _ = run_node(state, [pf.structured_reply(f.plan_out())])
+    assert update["idea"] == update["plans"][0].idea == "Does Gen-LRA work?"
+    user = next(m for m in chat.requests[0] if isinstance(m, HumanMessage))
+    assert "Does Gen-LRA work?" in str(user.content)
