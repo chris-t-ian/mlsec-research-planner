@@ -36,7 +36,7 @@ from mlsec_planner.agent.planner.worker_tools import worker_tools
 from mlsec_planner.config import ConfigError, Settings
 from mlsec_planner.contracts import Source
 from mlsec_planner.events import EventSink
-from mlsec_planner.llm_replay import StagedReplayStore
+from mlsec_planner.llm_replay import RunReplayStore, StagedReplayStore
 from mlsec_planner.retrieval.rerank import CrossEncoderReranker
 from mlsec_planner.retrieval.strategies import RetrievalDeps
 from mlsec_planner.tools.sources.base import SourceClient
@@ -128,7 +128,7 @@ def build_graph_deps(
     *,
     sources: Sequence[Source] | None = None,
     worker_model: str | None = None,
-    replay_store: StagedReplayStore | None = None,
+    replay_store: StagedReplayStore | RunReplayStore | None = None,
     infra_factory: Callable[[Settings], SourceInfra] = build_infra,
     clients_factory: Callable[
         [SourceInfra, RetrievalDeps | None, Sequence[Source] | None], dict[Source, SourceClient]

@@ -49,8 +49,8 @@ from mlsec_planner.contracts import (
     RunStatus,
     Source,
 )
-from mlsec_planner.llm import LLMConfigError, open_recording_store
-from mlsec_planner.llm_replay import StagedReplayStore, commit_staged
+from mlsec_planner.llm import LLMConfigError, open_run_store
+from mlsec_planner.llm_replay import RunReplayStore, StagedReplayStore, commit_staged
 from mlsec_planner.retrieval.strategies import RetrievalDeps
 from mlsec_planner.tools.sources.local_kb import LocalKBConfigError
 
@@ -130,7 +130,7 @@ def build_wiring(
     settings: Any,
     checkpoint_path: Path,
     sources: list[Source] | None = None,
-    replay_store: StagedReplayStore | None = None,
+    replay_store: StagedReplayStore | RunReplayStore | None = None,
 ) -> Wiring:
     """`sources` (None: all enabled sources), built once and shared by the workers.
     `replay_store`: the run's staging buffer in record mode (None otherwise)."""
@@ -289,7 +289,7 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _finish_recording(staged: StagedReplayStore | None, completed: bool) -> None:
+def _finish_recording(staged: RunReplayStore | None, completed: bool) -> None:
     if staged is None:
         return
     try:
@@ -298,7 +298,7 @@ def _finish_recording(staged: StagedReplayStore | None, completed: bool) -> None
         logger.error("committing the recorded LLM entries FAILED", exc_info=True)
         print("Recording could not be saved; the demo cache is unchanged.")
         return
-    if completed:
+    if completed and written:
         print(f"replay store: {written} recorded LLM entries committed")
 
 
@@ -318,7 +318,7 @@ def main() -> int:
         run_id = f"e2e-{args.idea_id}-{stamp}"
         chosen = parse_sources(args.sources)
         state = initial_state(settings, run_id=run_id, idea=idea, budget_usd=args.budget)
-        staged = open_recording_store(settings)  # None unless llm.replay_mode is record
+        staged = open_run_store(settings)  # None when off; run-scoped store otherwise
         wiring = build_wiring(
             settings, OUT_DIR / f"{stamp}.checkpoints.sqlite", chosen, replay_store=staged
         )
