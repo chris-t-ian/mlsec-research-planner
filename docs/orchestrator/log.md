@@ -554,3 +554,26 @@
 - Dev eval runs/eval/20261215-175631 (5x3, measured $0.302 of $1.00 cap): verdict 86.7% (was 80.0%), retrieval 91.7%, citation 75.0% (was 50.0%), design 100%, $0.020/run.
 - Per item verdict / citation, new vs 20261215-143923: dev-01 3/3, 3/3 (same); dev-02 3/3, 3/3 (citation was 1/3); dev-03 2/3, 1/3 (was 3/3, 2/3; r3 said already_done); dev-04 3/3 (same); dev-05 2/3, 2/3 (was 0/3, 0/3; r2 partially_done/target).
 - n=3 per item: dev-03 dip is within run-to-run noise; not acted on.
+
+## 2026-12-15 ~19:55 Offline demo replay check FAILED; stream-a diagnosing
+- Free check: LLM__REPLAY_MODE=replay SOURCES__DEMO_MODE=true e2e for dev-01 and dev-03 (zero network).
+- Both fail: planner hits, source results match the recording, but every round-1 literature_worker misses on its call after tool results; judge misses later; no Gate 2.
+- Spec docs/orchestrator/specs/2026-12-15-stream-a-replay-miss-diagnosis.md delegated to stream-a (diagnose with evidence, fix in agent/ only, no paid runs, stop if llm.py/llm_replay.py/sources needed). Worktree A fast-forwarded to fc9eac3 first.
+
+## 2026-12-15 ~20:40 Section 5 active (Chris, cf35f06); README approved (23dee02)
+- B4/B5 prerequisites missing: created docs/orchestrator/paid-ledger.md with a Dec 15 backfill row (17.4232 -> 18.2829, billed $0.8597, above the $0.50 day cap, all on Chris's go). Wrapper scripts/paid_run.py specced for stream-b (docs/orchestrator/specs/2026-12-15-stream-b-paid-run-wrapper.md). Until it exists, paid runs still need Chris's go.
+- stream-a replay fix 7c7110f (cause: worker first request identical across literature rounds -> one key, last-write-wins) under review.
+
+## 2026-12-15 ~21:00 Reviewer: stream-a 7c7110f ESCALATE (not merged)
+- Cause confirmed (routing.py:119-157 same sub_question each round; exclusions filter tool results only; INSERT OR REPLACE last-write-wins). No other node has the bug (rare edge: refine with unchanged idea).
+- Escalation: the fix appends "Plan revision: P. Search round: R." to the worker user message = de facto worker-prompt change outside the section 4 process (P1/P3/P6; placeholder would be I3). Reviewer recommends instead a replay-key fix: per-run occurrence count of a key, appended from the 2nd use on (first use = today's key), in llm.py/llm_replay.py (plumbing, but outside stream-a's files). Tests green 2105. Asked Chris.
+
+## 2026-12-15 ~21:30 Reviewer: stream-b 9bf2963 (paid_run wrapper) FIX FIRST
+- HIGH: argparse abbreviations bypass the budget check (e.g. `--budget 0.15 --budg 5`; `--max-t 9`; `--allow`); store_true flags confuse the hand parser. LOW: traceback from Refusal in finally; no ledger lock; name-only test-set check; NaN budget traceback.
+- Holds: command paths, no shell, ledger append-before/complete-after atomic, backfill parses (day 0.8597 -> today refused), key never printed, usage reused.
+- All items sent back to stream-b.
+
+## 2026-12-15 ~22:00 Merged stream-b paid-run wrapper
+- Reviewer re-review 9bf2963..9adbf50: MERGE (abbreviation bypass closed via the target script's own parser; import side-effect-free under blocked sockets; lock/symlink/NaN fixed; no test weakened). Residual LOW: run_eval without --max-total writes a ~$0 ledger row (run_eval itself refuses).
+- git merge --no-ff stream-b; main green: 2163 passed, 3 skipped, 6 deselected, 1 xfailed.
+- Dry run on main: "Refused: Day cap: day sum 0.8597 + worst case 0.1500 > 0.50." as expected. Paid runs via the wrapper from Dec 16 (Berlin). Section 7.3 allow rule for the wrapper is Chris's file (.claude/settings.json).
