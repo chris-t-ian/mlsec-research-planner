@@ -191,14 +191,14 @@ class ToolLLMClientDeps:
 # The only place in the planner that builds chat models. Nodes receive the result via deps.
 
 
-def _fallback_settings(settings: Settings, model: str) -> Settings:
+def _fallback_settings(settings: Settings) -> Settings:
     """`settings`, or a copy without a fallback model if planner.use_fallback_model is off.
 
-    llm.py adds no fallback when the fallback model equals the primary one.
+    llm.py adds no fallback when ``models.fallback`` is None.
     """
     if settings.planner.use_fallback_model:
         return settings
-    models = settings.models.model_copy(update={"fallback": model})
+    models = settings.models.model_copy(update={"fallback": None})
     return settings.model_copy(update={"models": models})
 
 
@@ -209,7 +209,7 @@ def structured_client(
 ) -> LLMClientDeps:
     """Guarded structured-output client for the `role` model (planner: main, judge: judge)."""
     model: str = getattr(settings.models, role)
-    llm = get_structured_llm(role, _fallback_settings(settings, model), store)
+    llm = get_structured_llm(role, _fallback_settings(settings), store)
     return LLMClientDeps.from_settings(settings, llm, model)
 
 
@@ -223,7 +223,7 @@ def tool_client(
     """Guarded tool-calling client for the `role` model (or `model` if given, e.g. a bake-off
     candidate; it needs a price in models.prices), bound to `tools`."""
     model = model or getattr(settings.models, role)
-    llm = get_tool_calling_llm(role, tools, _fallback_settings(settings, model), store=store)
+    llm = get_tool_calling_llm(role, tools, _fallback_settings(settings), store=store)
     return ToolLLMClientDeps.from_settings(settings, llm, model, tools)
 
 

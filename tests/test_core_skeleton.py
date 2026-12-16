@@ -2,17 +2,23 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
+import yaml
 from langchain_core.messages import AIMessage
 from langchain_core.runnables import RunnableWithFallbacks
 from langchain_openai import ChatOpenAI
 from pydantic import SecretStr, ValidationError
+from pydantic_settings import SettingsConfigDict
 
 from mlsec_planner.config import SETTINGS_YAML, Settings
 from mlsec_planner.events import EventSink, NullSink, RecordingSink
 from mlsec_planner.llm import (
     LLMConfigError,
     get_chat_model,
+    get_streaming_llm,
+    get_structured_llm,
     get_tool_calling_llm,
     usage_from_message,
 )
@@ -27,7 +33,7 @@ def settings(monkeypatch: pytest.MonkeyPatch) -> Settings:
 
 def test_settings_load_yaml(settings: Settings) -> None:
     assert SETTINGS_YAML.exists()
-    assert settings.models.main and settings.models.judge and settings.models.fallback
+    assert settings.models.main and settings.models.judge
     assert settings.limits.max_question_chars == 2000
     assert settings.llm.base_url == "https://openrouter.ai/api/v1"
 
@@ -36,8 +42,21 @@ def test_api_key_not_in_repr(settings: Settings) -> None:
     assert "test-key" not in repr(settings)
 
 
+TEST_FALLBACK = "test/fallback-model"
+
+
+def with_fallback(settings: Settings, fallback: str | None = TEST_FALLBACK) -> Settings:
+    """Own settings copy with an explicit fallback model (and a price for it)."""
+    prices = dict(settings.models.prices)
+    if fallback is not None:
+        prices[fallback] = next(iter(prices.values()))
+    models = settings.models.model_copy(update={"fallback": fallback, "prices": prices})
+    return settings.model_copy(update={"models": models})
+
+
 @pytest.mark.parametrize("role", ["main", "judge"])
 def test_get_chat_model_uses_openrouter_with_fallback(settings: Settings, role: str) -> None:
+    settings = with_fallback(settings)
     model = get_chat_model(role, settings)  # type: ignore[arg-type]
     assert isinstance(model, RunnableWithFallbacks)
     primary, fallback = model.runnable, model.fallbacks[0]
@@ -127,3 +146,36 @@ def test_chunk_validates_span() -> None:
     Chunk(**base, char_start=0, char_end=3)
     with pytest.raises(ValidationError):
         Chunk(**base, char_start=5, char_end=3)
+
+
+def test_no_fallback_model_means_no_with_fallbacks(settings: Settings) -> None:
+    s = with_fallback(settings, None)
+    assert s.models.fallback is None
+    chat = get_chat_model("main", s)
+    assert isinstance(chat, ChatOpenAI) and not isinstance(chat, RunnableWithFallbacks)
+    tools = get_tool_calling_llm("main", [], s)._model
+    assert not isinstance(tools, RunnableWithFallbacks)
+    assert get_structured_llm("judge", s) is not None
+    assert not isinstance(get_streaming_llm("main", s)._model, RunnableWithFallbacks)
+
+
+def test_choices_without_fallback_are_main_then_selectable(settings: Settings) -> None:
+    models = settings.models.model_copy(update={"fallback": None, "selectable": ["x/a", "x/b"]})
+    assert models.choices() == [models.main, "x/a", "x/b"]
+    assert None not in models.configured_ids()
+
+
+def test_settings_load_without_fallback_key(
+    settings: Settings, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    data = yaml.safe_load(SETTINGS_YAML.read_text(encoding="utf-8"))
+    data["models"].pop("fallback", None)
+    copy = tmp_path / "settings.yaml"
+    copy.write_text(yaml.safe_dump(data), encoding="utf-8")
+
+    class _NoFallback(Settings):
+        model_config = SettingsConfigDict(**{**Settings.model_config, "yaml_file": copy})  # type: ignore[typeddict-item]
+
+    loaded = _NoFallback(_env_file=None, openrouter_api_key=SecretStr("k"))  # type: ignore[call-arg]
+    assert loaded.models.fallback is None
+    assert loaded.models.choices()[0] == loaded.models.main

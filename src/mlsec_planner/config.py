@@ -36,7 +36,9 @@ class ModelsConfig(BaseModel):
     judge: str
     # O3 overclaim check of the critic node; its provider must differ from main/worker (D41).
     critic: str
-    fallback: str
+    # Optional. Absent: no fallback model is built (llm.py adds no with_fallbacks) and the UI
+    # offers main and ``selectable`` only.
+    fallback: str | None = None
     # Extra models a user may pick for answering (UI model setting), besides main and fallback.
     selectable: list[str] = Field(default_factory=list)
     # Query rewriter for query translation / self-query strategies; judge if unset.
@@ -58,7 +60,8 @@ class ModelsConfig(BaseModel):
     def configured_ids(self) -> list[str]:
         """Every model ID this section names, each once."""
         ids = [self.main, self.judge, self.critic, self.fallback, *self.selectable]
-        ids += [m for m in (self.retrieval_tuning, self.eval_judge) if m is not None]
+        ids += [self.retrieval_tuning, self.eval_judge]
+        ids = [m for m in ids if m is not None]
         return list(dict.fromkeys(ids))
 
     def price_for(self, model: str) -> ModelPrice:
@@ -69,8 +72,9 @@ class ModelsConfig(BaseModel):
             raise KeyError(f"models.prices has no entry for {model}") from None
 
     def choices(self) -> list[str]:
-        """Models a session may answer with: main first, then fallback and ``selectable``."""
-        return list(dict.fromkeys([self.main, self.fallback, *self.selectable]))
+        """Models a session may answer with: main first, then fallback (if set), ``selectable``."""
+        ids = [self.main, self.fallback, *self.selectable]
+        return list(dict.fromkeys(m for m in ids if m is not None))
 
 
 class LLMConfig(BaseModel):
