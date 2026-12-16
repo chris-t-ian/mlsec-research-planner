@@ -285,3 +285,65 @@ def test_tool_call_from_a_thread_without_worker_context_is_not_top_level() -> No
     t.join()  # a fresh thread: no worker context
     tool = layer.open_of("Search arxiv")
     assert tool[3] == layer.open_of("Literature worker q1")[1]  # the only open worker
+
+
+class _StatusLog:
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, str, bool]] = []
+
+    async def show(self, text: str, state: str, move: bool) -> None:
+        self.calls.append((text, state, move))
+
+
+def test_close_all_without_a_started_run_sends_no_status() -> None:
+    from progress_render import ProgressSink
+    from test_progress_render import FakeLayer, run_inline
+
+    status = _StatusLog()
+    sink = ProgressSink(FakeLayer(), run_inline, status)
+    run_inline(sink.close_all())
+    assert status.calls == []
+
+
+def test_status_never_runs_again_after_close_all() -> None:
+    from progress_render import ProgressSink
+    from test_progress_render import FakeLayer, run_inline
+
+    status = _StatusLog()
+    sink = ProgressSink(FakeLayer(), run_inline, status)
+    sink.step_started("judge", "x", None)
+    run_inline(sink.close_all())
+    final = list(status.calls)
+    assert final[-1][1] == "stopped"
+    sink.step_started("critic", "x", None)  # a late event from a worker thread
+    sink.tool_result("search_arxiv", {"query": "q"}, {"papers": 1})
+    assert status.calls == final
+
+
+async def _handle_without_run(monkeypatch: pytest.MonkeyPatch, wire: Wire, *, reject: bool) -> None:
+    import planner_chat as chat
+
+    _run_scripted(monkeypatch, wire)
+    if reject:
+        monkeypatch.setattr(
+            chat,
+            "check_idea",
+            lambda idea, settings: SimpleNamespace(ok=False, message="REJECTED", text=""),
+        )
+    else:
+        from mlsec_planner.config import ConfigError
+
+        def boom(*_a: Any) -> Any:
+            raise ConfigError("bad")
+
+        monkeypatch.setattr(chat, "run_planner", boom)
+    await chat.handle_idea("x")
+
+
+@pytest.mark.parametrize("reject", [True, False])
+async def test_rejected_idea_and_setup_error_show_no_status_row(
+    monkeypatch: pytest.MonkeyPatch, wire: Wire, reject: bool
+) -> None:
+    await _handle_without_run(monkeypatch, wire, reject=reject)
+    assert not [d for _, d in wire.events if d["name"] == "Status"]
+    assert [d["output"] for k, d in wire.events if k == "send"]  # the friendly message

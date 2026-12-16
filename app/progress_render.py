@@ -149,6 +149,8 @@ class ProgressSink:
         self._rounds_done = 0
         self._max_rounds: int | None = None
         self._papers: int | None = None
+        self._shown = False  # a status row was sent (nothing to finalise otherwise)
+        self._closed = False  # close_all ran: the status is final and never runs again
         self._wrote = False  # the writer step finished: the run reached its end
         self._lock = threading.Lock()  # bookkeeping only, never held while waiting for the UI
         self._send_lock = threading.Lock()  # keeps parent-before-child order across threads
@@ -249,6 +251,9 @@ class ProgressSink:
     async def close_all(self) -> None:
         """End of the run: whatever is still open did not finish."""
         await self._close_all(STOPPED)
+        self._closed = True
+        if not self._shown:  # the run never started (rejected idea, setup error)
+            return
         done = self._wrote and not self._replay_miss
         await self._show(FINISHED if done else STOPPED, DONE_STATE if done else STOPPED_STATE, True)
 
@@ -290,6 +295,9 @@ class ProgressSink:
 
     def _status_after(self, parent: str | None) -> None:
         """Send the status after a row was added; a new top-level row moves it to the bottom."""
+        if self._closed:
+            return
+        self._shown = True
         if self._status_state != RUNNING_STATE:  # work resumed after a gate
             self._status_state = RUNNING_STATE
             self._status_text = ""
@@ -299,6 +307,7 @@ class ProgressSink:
             self._send(self._status.show(self._status_text, self._status_state, parent is None))
 
     async def _show(self, text: str, state: str, move: bool) -> None:
+        self._shown = True
         self._status_text, self._status_state = text, state
         if self._status is None:
             return
