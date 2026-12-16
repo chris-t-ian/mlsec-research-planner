@@ -13,7 +13,7 @@ from typing import Any
 
 import chainlit as cl
 from card_render import ask_gate2
-from demo_mode import REPLAY_MISS_LINE, badge, welcome_lines
+from demo_mode import REPLAY_MISS_LINE, badge, recording_problem, welcome_lines
 from gate1_render import ask_gate1
 from idea_check import check_idea
 from planner_run import run_planner
@@ -83,6 +83,10 @@ async def welcome() -> None:
         return  # the run reports the setup error
     if lines:
         await cl.Message(content="\n\n".join(lines)).send()
+    settings = get_settings()
+    problem = recording_problem(settings.llm.replay_mode, settings.paths.resolve().cache_dir)
+    if problem:
+        await cl.Message(content=problem).send()
 
 
 async def handle_idea(idea: str) -> None:
@@ -149,6 +153,12 @@ async def handle_idea(idea: str) -> None:
             except Exception:  # ReplayStoreError, sqlite3 errors, OSError: never reach the UI
                 logger.error("Recorded answers could not be committed", exc_info=True)
                 commit_failed = True
-    await cl.Message(content=run_end_markdown(state, timeout["hit"], sink.replay_miss_seen)).send()
+    end = run_end_markdown(
+        state,
+        timeout["hit"],
+        sink.replay_miss_seen,
+        getattr(sink, "replay_miss_step", None),
+    )
+    await cl.Message(content=end).send()
     if commit_failed:
         await cl.Message(content=RECORD_COMMIT_ERROR).send()
