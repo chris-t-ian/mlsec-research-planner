@@ -8,6 +8,8 @@ An entry is written before the run starts and completed after.
 | date | command | question | stop criterion | usage before | usage after | billed | day sum | total |
 |---|---|---|---|---|---|---|---|---|
 | 2026-12-15 | backfill: all paid runs on Dec 15 before this ledger existed, each on Chris's explicit go (judge replay --add-passages, demo record x3 attempts, dev eval x2); details in log.md | see log.md | per-run caps | 17.4232 | 18.2829 | 0.8597 | 0.8597 | 0.8597 |
+| 2026-12-16 | scripts/run_planner_e2e.py --idea-id dev-01 --budget 0.15 --auto-gate1 approve --auto-gate2 approve | Re-record demo dev-01 with per-run occurrence keys | one run, cap 0.15 | 18.2891 | 18.3016 | 0.0125 | 0.0125 | 0.8722 |
+| 2026-12-16 | scripts/run_planner_e2e.py --idea-id dev-03 --budget 0.15 --auto-gate1 approve --auto-gate2 approve | Re-record demo dev-03 with per-run occurrence keys | one run, cap 0.15 | 18.3016 | 18.3156 | 0.0140 | 0.0265 | 0.8862 |
 
 Note: Dec 15's day sum is already above the $0.50 day cap (all on Chris's go, before the
 wrapper existed). Whether these count toward the $3.00 total is Chris's call; counted here.
