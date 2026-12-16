@@ -605,3 +605,7 @@
 - Chris: bake-off option a (fix + test, no rerun, main stays frozen). Spec 2026-12-16-stream-a-bakeoff-worker-model.md delegated. CORRECTION appended to docs/proposals/2026-12-10-bakeoff-results.md; handoff draft docs/proposals/2026-12-16-handoff-bakeoff-correction.md.
 - stream-a 57c3b6e (tool_client passes model=model; runnable-level tests, fail without fix 2/65; no other label-only override found): checked inline, MERGED; main 2176 passed, 3 skipped, 6 deselected, 1 xfailed.
 - Chris rotated the OpenAlex key. Chris allowed edits to docs/handoff.md and asked for a full update: bake-off corrections (section 10 rows, eval_judge/fallback rows, walkthrough pointer), new section 12 (Dec 13-16 state, freeze, results, evals, cost, walkthrough material, plan, open list). Usage 18.3426 (+0.027 since 18.3156 after the re-record, below B6; likely Chris's app use).
+
+## 2026-12-16 Click-through (Chris)
+- Run 1 (demo, dev-01): demo badge OK. FAILED at the planner call (replay miss): pasted idea kept line breaks; prepare_idea keeps "\n", the recording used the YAML-folded single line -> different key. Workaround: single-line text. Fix delegated to stream-a (collapse whitespace in prepare_idea after validate_input; recordings stay valid).
+- Finding for stream-d (queued): run-end warning "Part of the literature search was not recorded" shown although the run failed at the planner, before literature.
