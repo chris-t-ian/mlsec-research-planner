@@ -319,7 +319,7 @@ def literature_worker_node(task: WorkerTask, deps: LiteratureWorkerDeps) -> Stat
     sources = {tool_name(s): s for s in deps.sources}
     exclude = {normalize_paper_id(i) for i in task.exclude_paper_ids}
     cap = deps.settings.planner.lit_top_k
-    system, user = worker_prompt(deps.prompts, q, pivot=task.pivot, round=task.round)
+    system, user = worker_prompt(deps.prompts, q)
     messages: list[BaseMessage] = [SystemMessage(content=system), HumanMessage(content=user)]
     calls: list[LLMCall] = []
     papers: list[PaperRef] = []

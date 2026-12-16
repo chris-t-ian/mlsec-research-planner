@@ -62,20 +62,11 @@ def judge_retry_message(prompts: PromptFiles, problems: Sequence[str]) -> str:
     return prompts.render("judge_retry", problems=block)
 
 
-def worker_prompt(
-    prompts: PromptFiles, sub_question: SubQuestion, *, pivot: int = 0, round: int = 0
-) -> tuple[str, str]:
+def worker_prompt(prompts: PromptFiles, sub_question: SubQuestion) -> tuple[str, str]:
     """(system, first user message) of a literature worker. The sub-question is the plan the
-    user approved at Gate 1, not retrieved text, so it is not spotlighted.
-
-    Later rounds and pivots append one line naming them. Without it the first request of a
-    worker is byte-identical in every round, so a demo recording (key = request) keeps only
-    the last round's answer for it and the follow-up requests of the earlier rounds (which
-    contain that answer) can never hit again. Pivot 0, round 0 is unchanged."""
+    user approved at Gate 1, not retrieved text, so it is not spotlighted."""
     queries = "\n".join(f"- {q}" for q in sub_question.search_queries)
     user = prompts.render("worker_user", question=sub_question.question, search_queries=queries)
-    if pivot or round:
-        user += f"\n\nPlan revision: {pivot}. Search round: {round + 1}."
     return prompts.load("worker"), user
 
 
