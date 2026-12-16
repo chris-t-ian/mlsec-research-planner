@@ -29,6 +29,7 @@ from mlsec_planner.llm_replay import (
     STORE_FILE,
     ReplayMode,
     ReplayStore,
+    RunReplayStore,
     StagedReplayStore,
     free_copy,
     request_key,
@@ -117,7 +118,9 @@ class ReplayChatOpenAI(ChatOpenAI):
     """
 
     replay_mode: ReplayMode = "off"
-    replay_store: ReplayStore | StagedReplayStore | None = Field(default=None, exclude=True)
+    replay_store: ReplayStore | StagedReplayStore | RunReplayStore | None = Field(
+        default=None, exclude=True
+    )
     replay_role: str | None = None
     replay_contracts_version: str = CONTRACTS_VERSION
 
@@ -199,13 +202,27 @@ def open_recording_store(settings: Settings) -> StagedReplayStore | None:
     return StagedReplayStore(ReplayStore(settings.paths.resolve().cache_dir / STORE_FILE))
 
 
+def open_run_store(settings: Settings) -> RunReplayStore | None:
+    """The store of ONE run in either mode (None when replay_mode is "off"): in record mode
+    the staging buffer, in replay mode the shared store, each wrapped in a RunReplayStore that
+    counts identical requests per run (llm_replay.occurrence_key). Pass it as `store` to the
+    factories of ONE run; call llm_replay.commit_staged at the end of a recording run (a
+    no-op in replay mode)."""
+    staged = open_recording_store(settings)
+    if staged is not None:
+        return RunReplayStore(staged)
+    if settings.llm.replay_mode == "replay":
+        return RunReplayStore(ReplayStore(settings.paths.resolve().cache_dir / STORE_FILE))
+    return None
+
+
 def _build(
     model: str,
     settings: Settings,
     *,
     cache: bool = False,
     role: str | None = None,
-    store: ReplayStore | StagedReplayStore | None = None,
+    store: ReplayStore | StagedReplayStore | RunReplayStore | None = None,
 ) -> ChatOpenAI:
     mode = settings.llm.replay_mode
     key = settings.openrouter_api_key
@@ -243,7 +260,7 @@ def get_chat_model(
     role: Role,
     settings: Settings | None = None,
     model: str | None = None,
-    store: ReplayStore | StagedReplayStore | None = None,
+    store: ReplayStore | StagedReplayStore | RunReplayStore | None = None,
 ) -> Runnable[LanguageModelInput, BaseMessage]:
     """Return the chat model for `role` (or `model`), falling back to the fallback model."""
     settings = settings or get_settings()
@@ -443,7 +460,7 @@ class ChatStructuredLLM:
 def get_structured_llm(
     role: Role,
     settings: Settings | None = None,
-    store: ReplayStore | StagedReplayStore | None = None,
+    store: ReplayStore | StagedReplayStore | RunReplayStore | None = None,
 ) -> ChatStructuredLLM:
     settings = settings or get_settings()
     return ChatStructuredLLM(
@@ -530,7 +547,7 @@ def get_tool_calling_llm(
     tools: Sequence[Any],
     settings: Settings | None = None,
     model: str | None = None,
-    store: ReplayStore | StagedReplayStore | None = None,
+    store: ReplayStore | StagedReplayStore | RunReplayStore | None = None,
 ) -> ChatToolCallingLLM:
     """The ``role`` model, or ``model`` if given (with fallback model), bound to ``tools``."""
     settings = settings or get_settings()
@@ -666,7 +683,7 @@ def get_streaming_llm(
     role: Role,
     settings: Settings | None = None,
     model: str | None = None,
-    store: ReplayStore | StagedReplayStore | None = None,
+    store: ReplayStore | StagedReplayStore | RunReplayStore | None = None,
 ) -> ChatStreamingLLM:
     settings = settings or get_settings()
     return ChatStreamingLLM(

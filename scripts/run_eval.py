@@ -56,8 +56,8 @@ from mlsec_planner.config import (
 )
 from mlsec_planner.contracts import PlannerState, RunStatus, Source
 from mlsec_planner.events import NullSink
-from mlsec_planner.llm import LLMConfigError, open_recording_store
-from mlsec_planner.llm_replay import StagedReplayStore, commit_staged
+from mlsec_planner.llm import LLMConfigError, open_run_store
+from mlsec_planner.llm_replay import RunReplayStore, StagedReplayStore, commit_staged
 from mlsec_planner.retrieval.strategies import RetrievalDeps
 from mlsec_planner.tools.sources.ids import normalize_paper_id
 from mlsec_planner.tools.sources.local_kb import LocalKBConfigError
@@ -208,7 +208,7 @@ def default_wiring_factory(sources: list[Source] | None) -> WiringFactory:
     def make(
         settings: Settings,
         checkpoint_path: Path,
-        replay_store: StagedReplayStore | None = None,
+        replay_store: StagedReplayStore | RunReplayStore | None = None,
     ) -> Wiring:
         retrieval = RetrievalDeps.from_settings(settings)
         return build_graph_deps(
@@ -237,7 +237,7 @@ def run_one(
     only)."""
     run_id = f"eval-{item.id}-r{repeat}-{stamp}"
     started = time.monotonic()
-    staged = open_recording_store(settings)  # record mode only: commit on COMPLETED only
+    staged = open_run_store(settings)  # record: commit on COMPLETED; replay: counter
     completed = False
     try:
         state = initial_state(settings, run_id=run_id, idea=agent_input(item), budget_usd=budget)

@@ -298,6 +298,58 @@ class ReplayStore:
         return [ReplayEntry(*r) for r in rows]
 
 
+def occurrence_key(base_key: str, n: int) -> str:
+    """Key of the n-th identical request within one run: n = 1 is the base key itself (so
+    first-use recordings stay valid), n >= 2 is sha256(base + "#" + n)."""
+    if n <= 1:
+        return base_key
+    return hashlib.sha256(f"{base_key}#{n}".encode()).hexdigest()
+
+
+class _Occurrences:
+    """Per-run count of answered requests per base key. Updates are under a lock. Two parallel
+    identical requests of one run may both see the same occurrence number (accepted edge case:
+    not engineered for)."""
+
+    def __init__(self) -> None:
+        self._counts_lock = threading.Lock()
+        self._counts: dict[str, int] = {}
+
+    def next_key(self, base_key: str) -> str:
+        with self._counts_lock:
+            return occurrence_key(base_key, self._counts.get(base_key, 0) + 1)
+
+    def answered(self, base_key: str) -> None:
+        with self._counts_lock:
+            self._counts[base_key] = self._counts.get(base_key, 0) + 1
+
+
+class RunReplayStore:
+    """The store of ONE run, in record or replay mode: wraps a :class:`ReplayStore` (replay)
+    or a :class:`StagedReplayStore` (record) and addresses it by occurrence key, so the n-th
+    identical request of this run maps to the n-th recorded answer. The counter advances
+    only when an answer was obtained (record: after a successful `put`, replay: after a hit),
+    so a failed provider attempt does not shift later keys. Never share one between runs; the
+    store=None path of the model factories is unchanged (plain request keys)."""
+
+    def __init__(self, inner: ReplayStore | StagedReplayStore) -> None:
+        self.inner = inner
+        self._occ = _Occurrences()
+
+    def get(self, key: str) -> AIMessage | None:
+        hit = self.inner.get(self._occ.next_key(key))
+        if hit is not None:
+            self._occ.answered(key)
+        return hit
+
+    def put(self, key: str, model: str, role: str | None, message: AIMessage) -> None:
+        self.inner.put(self._occ.next_key(key), model, role, message)
+        self._occ.answered(key)
+
+    def __len__(self) -> int:
+        return len(self.inner) if isinstance(self.inner, StagedReplayStore) else 0
+
+
 @dataclass(frozen=True)
 class _Staged:
     key: str
@@ -340,13 +392,20 @@ class StagedReplayStore:
         return entries
 
 
-def commit_staged(store: StagedReplayStore, *, completed: bool) -> int:
+def commit_staged(store: StagedReplayStore | RunReplayStore, *, completed: bool) -> int:
     """Write the run's buffered entries to the shared store if `completed`, else discard them.
+
+    A RunReplayStore is unwrapped; one around a plain ReplayStore (replay mode) has nothing to
+    commit and returns 0.
 
     Returns the number of entries written (0 when discarded). A discard logs one WARNING with
     the count only (no keys, no message content). Writes use ReplayStore.put, so the WAL,
     write lock, retry and ReplayStoreError behaviour is unchanged; an error propagates.
     """
+    if isinstance(store, RunReplayStore):
+        if not isinstance(store.inner, StagedReplayStore):
+            return 0
+        store = store.inner
     entries = store._drain()
     if not completed:
         if entries:
