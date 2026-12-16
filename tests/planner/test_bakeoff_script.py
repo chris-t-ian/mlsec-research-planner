@@ -166,6 +166,10 @@ def test_model_override_affects_only_workers(tmp_path: Path) -> None:
     assert d.planner.llm.model == SETTINGS.models.main
     assert d.judge.llm.model == SETTINGS.models.judge
     assert d.critic.llm.model == SETTINGS.models.critic
+    # the runnable itself is built on the candidate, not only the label
+    assert d.literature_worker.llm.llm._model.bound.model_name == CANDIDATE  # type: ignore[attr-defined]
+    assert d.budget_guard.worker_llm.llm._model.bound.model_name == CANDIDATE  # type: ignore[attr-defined]
+    assert d.planner.llm.llm._model.model_name == SETTINGS.models.main  # type: ignore[attr-defined]
     # price of the candidate, not of main
     assert d.literature_worker.llm.price == _PRICE
     w.close()
