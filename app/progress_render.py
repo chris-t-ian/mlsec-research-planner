@@ -12,6 +12,7 @@ still open at a gate (``suspend``) or at the end of the run (``close_all``) are 
 
 from __future__ import annotations
 
+import contextvars
 import logging
 import threading
 from collections.abc import Callable, Coroutine
@@ -19,11 +20,16 @@ from dataclasses import dataclass
 from typing import Any, Protocol
 
 import chainlit as cl
+from chainlit.utils import utc_now
 from demo_mode import STEP_MISS_LINE
 from progress_model import (
+    GATE_DECIDED,
     GROUP_LITERATURE,
     GROUP_NAMES,
+    activity_text,
+    avatar_safe,
     finish_lines,
+    literature_summary,
     start_lines,
     step_info,
     tool_view,
@@ -35,6 +41,13 @@ logger = logging.getLogger("app.planner")
 
 WAITING = "Waiting for your decision."
 STOPPED = "Stopped before it finished."
+FINISHED = "Finished."
+WORKING = "Working on the run."
+
+RUNNING_STATE = "running"
+WAITING_STATE = "waiting"
+DONE_STATE = "done"
+STOPPED_STATE = "stopped"
 
 Run = Callable[[Coroutine[Any, Any, None]], Any]
 
@@ -44,7 +57,48 @@ class StepLayer(Protocol):
 
     async def open(self, key: str, name: str, parent: str | None, lines: list[str]) -> None: ...
 
-    async def close(self, key: str, lines: list[str], error: bool = False) -> None: ...
+    async def close(
+        self, key: str, lines: list[str], error: bool = False, title: str | None = None
+    ) -> None: ...
+
+
+class StatusLayer(Protocol):
+    """The one live status element at the bottom of the chat."""
+
+    async def show(self, text: str, state: str, move: bool) -> None: ...
+
+
+class ChainlitStatus:
+    """A single ``Status`` step. While running it has a start and no end (Chainlit shows it
+    as running); at a gate or at the end it gets an end. ``move`` (or a change from a
+    non-running to the running state) removes it and sends it again, so it is the last row."""
+
+    def __init__(self) -> None:
+        self._step: cl.Step | None = None
+        self._state: str | None = None
+
+    async def show(self, text: str, state: str, move: bool) -> None:
+        running = state == RUNNING_STATE
+        move = move or (running and self._state != RUNNING_STATE)
+        step = self._step
+        if step is not None and move:
+            try:
+                await step.remove()
+            except Exception:
+                logger.exception("Removing the status step failed")
+            step = self._step = None
+        fresh = step is None
+        if step is None:
+            step = self._step = cl.Step(name="Status", type="tool", show_input=False)
+            step.start = utc_now()
+        step.output = text
+        step.end = None if running else utc_now()
+        step.is_error = state == STOPPED_STATE
+        self._state = state
+        if fresh:
+            await step.send()
+        else:
+            await step.update()
 
 
 class ChainlitLayer:
@@ -63,10 +117,14 @@ class ChainlitLayer:
         self._steps[key] = step
         await step.send()
 
-    async def close(self, key: str, lines: list[str], error: bool = False) -> None:
+    async def close(
+        self, key: str, lines: list[str], error: bool = False, title: str | None = None
+    ) -> None:
         step = self._steps.pop(key, None)
         if step is None:
             return
+        if title:
+            step.name = title
         step.output = "\n".join(lines)
         step.is_error = error
         await step.update()
@@ -82,14 +140,27 @@ class _Open:
 class ProgressSink:
     """EventSink for one run; no state is shared with other runs or sessions."""
 
-    def __init__(self, layer: StepLayer, run: Run) -> None:
+    def __init__(self, layer: StepLayer, run: Run, status: StatusLayer | None = None) -> None:
         self._layer = layer
         self._run = run
+        self._status = status
+        self._status_text = ""
+        self._status_state = RUNNING_STATE
+        self._rounds_done = 0
+        self._max_rounds: int | None = None
+        self._papers: int | None = None
+        self._shown = False  # a status row was sent (nothing to finalise otherwise)
+        self._closed = False  # close_all ran: the status is final and never runs again
+        self._wrote = False  # the writer step finished: the run reached its end
         self._lock = threading.Lock()  # bookkeeping only, never held while waiting for the UI
         self._send_lock = threading.Lock()  # keeps parent-before-child order across threads
         self._open: list[_Open] = []
         self._counter = 0
-        self._local = threading.local()  # step key of the worker running in this thread
+        # step key of the worker running in this thread (and in the threads it starts: a
+        # ContextVar is copied into executor threads, a threading.local is not)
+        self._worker: contextvars.ContextVar[str | None] = contextvars.ContextVar(
+            "progress_worker", default=None
+        )
         self._miss_step: str | None = None  # kind of the first non-worker step that missed
         self._replay_miss = False  # per run: a step finished with failure == replay_miss
 
@@ -109,9 +180,15 @@ class ProgressSink:
             parent = self._ensure_group(info.parent)
             lines = start_lines(step_id, input)
             key = self._start(step_id, lines)
-            self._send(self._layer.open(key, info.name, parent, lines))
+            text = activity_text(
+                step_id, round_no=self._rounds_done + 1, max_rounds=self._max_rounds
+            )
+            if text is not None:
+                self._status_text, self._status_state = text, RUNNING_STATE
+            self._send(self._layer.open(key, avatar_safe(info.name), parent, lines))
+            self._status_after(parent)
         if info.key == "literature_worker":
-            self._local.worker = key
+            self._worker.set(key)
 
     def step_finished(
         self, step_id: str, output: Any, metadata: dict[str, Any] | None = None
@@ -124,6 +201,7 @@ class ProgressSink:
             if info.key and info.key != "literature_worker" and self._miss_step is None:
                 self._miss_step = info.key
             lines.append(STEP_MISS_LINE)
+        self._track(info.key, output, metadata)
         with self._send_lock:
             with self._lock:
                 entry = next((e for e in reversed(self._open) if e.step_id == step_id), None)
@@ -134,20 +212,28 @@ class ProgressSink:
             else:  # finished without a start event: show it as one closed step
                 parent = self._ensure_group(info.parent)
                 key = self._next_key(step_id)
-                self._send(self._layer.open(key, info.name, parent, lines))
+                text = activity_text(step_id)
+                if text is not None:
+                    self._status_text, self._status_state = text, RUNNING_STATE
+                self._send(self._layer.open(key, avatar_safe(info.name), parent, lines))
                 self._send(self._layer.close(key, lines, error=miss))
+                self._status_after(parent)
+            if info.key in ("gate1", "gate2"):
+                self._status_text, self._status_state = GATE_DECIDED, RUNNING_STATE
+                self._status_after(None)
             if info.key == "literature_worker":
-                self._local.worker = None
+                self._worker.set(None)
             if info.key == "literature_round" and not _another_round(output):
                 self._close_group()
 
     def tool_result(self, name: str, args: dict[str, Any], result: Any) -> None:
         view = tool_view(name, args, result)
-        parent = getattr(self._local, "worker", None)
         key = self._next_key("tool")
         with self._send_lock:
-            self._send(self._layer.open(key, view.name, parent, view.lines))
+            parent = self._tool_parent()
+            self._send(self._layer.open(key, avatar_safe(view.name), parent, view.lines))
             self._send(self._layer.close(key, view.lines, error=view.failed))
+            self._status_after(parent)
 
     def token(self, text: str) -> None:
         pass
@@ -160,10 +246,16 @@ class ProgressSink:
     async def suspend(self) -> None:
         """Close every open step before a gate UI is shown (the gate step is complete)."""
         await self._close_all(WAITING)
+        await self._show(WAITING, WAITING_STATE, move=True)
 
     async def close_all(self) -> None:
         """End of the run: whatever is still open did not finish."""
         await self._close_all(STOPPED)
+        self._closed = True
+        if not self._shown:  # the run never started (rejected idea, setup error)
+            return
+        done = self._wrote and not self._replay_miss
+        await self._show(FINISHED if done else STOPPED, DONE_STATE if done else STOPPED_STATE, True)
 
     async def _close_all(self, note: str) -> None:
         with self._lock:
@@ -175,6 +267,54 @@ class ProgressSink:
                 logger.exception("Closing a progress step failed")
 
     # -- helpers
+
+    def _track(self, kind: str, output: Any, metadata: dict[str, Any] | None) -> None:
+        """Counters for the group title and the status line (typed values only)."""
+        if kind == "literature_round":
+            self._rounds_done += 1
+            top = metadata.get("max_rounds") if isinstance(metadata, dict) else None
+            if isinstance(top, int) and not isinstance(top, bool) and 1 <= top <= 99:
+                self._max_rounds = top
+        elif kind == "merge" and isinstance(output, dict):
+            n = output.get("papers")
+            if isinstance(n, int) and not isinstance(n, bool) and n >= 0:
+                self._papers = n
+        elif kind == "writer":
+            self._wrote = True
+
+    def _tool_parent(self) -> str | None:
+        """The worker of this thread; else the only open worker; else the literature group."""
+        key = self._worker.get()
+        if key is not None:
+            return key
+        with self._lock:
+            workers = [e.key for e in self._open if e.step_id.startswith("literature_worker")]
+            if len(workers) == 1:
+                return workers[0]
+        return self._group_key()
+
+    def _status_after(self, parent: str | None) -> None:
+        """Send the status after a row was added; a new top-level row moves it to the bottom."""
+        if self._closed:
+            return
+        self._shown = True
+        if self._status_state != RUNNING_STATE:  # work resumed after a gate
+            self._status_state = RUNNING_STATE
+            self._status_text = ""
+        if not self._status_text:
+            self._status_text = WORKING
+        if self._status is not None:
+            self._send(self._status.show(self._status_text, self._status_state, parent is None))
+
+    async def _show(self, text: str, state: str, move: bool) -> None:
+        self._shown = True
+        self._status_text, self._status_state = text, state
+        if self._status is None:
+            return
+        try:
+            await self._status.show(text, state, move)
+        except Exception:
+            logger.exception("Updating the status failed")
 
     def _next_key(self, step_id: str) -> str:
         with self._lock:
@@ -197,7 +337,7 @@ class ProgressSink:
         key = self._group_key()
         if key is None:
             key = self._start(group, [])
-            self._send(self._layer.open(key, GROUP_NAMES[group], None, []))
+            self._send(self._layer.open(key, avatar_safe(GROUP_NAMES[group]), None, []))
         return key
 
     def _close_group(self) -> None:
@@ -206,7 +346,8 @@ class ProgressSink:
             if entry is not None:
                 self._open.remove(entry)
         if entry is not None:
-            self._send(self._layer.close(entry.key, entry.lines))
+            title = literature_summary(self._rounds_done, self._papers)
+            self._send(self._layer.close(entry.key, entry.lines, title=title))
 
     def _send(self, coro: Coroutine[Any, Any, None]) -> None:
         try:

@@ -26,7 +26,9 @@ class FakeLayer:
     async def open(self, key: str, name: str, parent: str | None, lines: list[str]) -> None:
         self.log.append(("open", key, name, parent, list(lines)))
 
-    async def close(self, key: str, lines: list[str], error: bool = False) -> None:
+    async def close(
+        self, key: str, lines: list[str], error: bool = False, title: str | None = None
+    ) -> None:
         self.log.append(("close", key, list(lines), error))
 
     def names(self) -> list[str]:

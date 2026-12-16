@@ -229,6 +229,59 @@ def step_info(step_id: str) -> StepInfo:
     return StepInfo(kind, name, parent, fields)
 
 
+_AVATAR_BAD = re.compile(r"[^A-Za-z0-9_ .-]")
+
+
+def avatar_safe(name: str) -> str:
+    """A step name that matches Chainlit's avatar route regex ``^[a-zA-Z0-9_ .-]+$``:
+    a trailing ``(x)`` becomes `` - x``, a comma becomes `` -``, any other character goes."""
+    shown = re.sub(r"\s*\(([^()]*)\)\s*$", r" - \1", str(name)).replace(",", " -")
+    shown = re.sub(r" {2,}", " ", _AVATAR_BAD.sub("", shown)).strip()
+    return shown or "Step"
+
+
+def literature_summary(rounds: int, papers: int | None) -> str:
+    """Title of the closed literature group: counts only, no free text, avatar-safe."""
+    parts = [f"{rounds} round{'s' if rounds != 1 else ''}"]
+    if papers is not None:
+        parts.append(f"{papers} paper{'s' if papers != 1 else ''}")
+    return avatar_safe("Literature search - " + " - ".join(parts))
+
+
+_ACTIVITY = {
+    "planner": "Planning the research",
+    "merge": "Merging the literature results",
+    "build_judge_context": "Preparing the evidence for the judge",
+    "judge": "Judging novelty",
+    "targeted_search": "Running a targeted search",
+    "judge_second_pass": "Judging novelty, second pass",
+    "designer": "Designing the experiment",
+    "critic": "Checking the design",
+    "writer": "Writing the report",
+}
+GATE_DECIDED = "Applying your decision"
+
+
+def activity_text(
+    step_id: str, *, round_no: int | None = None, max_rounds: int | None = None
+) -> str | None:
+    """Plain-words status for a step, from the step kind (fixed strings), the round counter
+    and the worker suffix (sanitised). None for steps that do not change the status."""
+    kind, _, suffix = str(step_id).partition(":")
+    if kind == "literature_worker":
+        text = "Searching literature"
+        if round_no is not None:
+            text += f": round {round_no}"
+            if max_rounds is not None:
+                text += f" of {max_rounds}"
+        if suffix and _ID.match(suffix):
+            text += f", worker {sanitize_text(suffix, 20)}"
+        return text
+    if kind in ("gate1", "gate2"):
+        return None
+    return _ACTIVITY.get(kind)
+
+
 def _clip(text: str, limit: int = MAX_TEXT) -> str:
     return text if len(text) <= limit else text[: limit - 1] + "…"
 
