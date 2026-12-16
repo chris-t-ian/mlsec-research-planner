@@ -148,3 +148,22 @@ In all 8 dev-01 runs the judge's stated difference for 2508.21146 is "does not r
 Check of the stored passages: in no run does any retrieved passage of 2508.21146 (1-8 per run,
 1-3 in the judge context) contain "Adult" at all. The label (Adult in the paper's benchmark, checked by
 Chris) needs evidence the pipeline never retrieved, so partially_done is what the passages support.
+
+## CORRECTION 2026-12-16: this bake-off did not compare worker models
+
+A bug in `agent/planner/llm_client.py` `tool_client` (from ef555ad, Dec 9) used the candidate
+model only as a label and for the price; the worker runnable was always built on `models.main`
+(then `deepseek/deepseek-v4.1-flash-20260910`), with the candidate as fallback only. Found by
+the reviewer on Dec 16; fixed in spec 2026-12-16-stream-a-bakeoff-worker-model.md.
+
+Consequences:
+- All four "candidates" in both rounds ran the same worker model. Differences between rows are
+  run-to-run noise. Costs and "budget_exhausted" for gpt-5.4-nano and glm-5.2 are
+  deepseek token counts priced at the candidates' list prices.
+- The Dec 11 choice of main = deepseek-v4-flash-20260423 is not supported by this table. Chris
+  kept it (2026-12-16, option a); its evidence is the dev eval on the real model
+  (runs/eval/20261215-175631: verdict 86.7 %, citation 75 %, design 100 %, $0.02/run).
+- Still valid: the judge-failure analysis, the ranking/rerank and dev-01 retrieval analyses (they
+  do not depend on which model wrote the queries; all samples come from v4.1-flash workers),
+  and the judge replays (judge model swapped via a settings copy, unaffected). The judge replay
+  contexts labelled "v4-flash r1" were produced by v4.1-flash workers.
