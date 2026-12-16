@@ -2,17 +2,20 @@
 # Model IDs are OpenRouter model slugs (https://openrouter.ai/models).
 
 models:
+  # FROZEN 2026-12-16 (Chris): main, judge, critic, eval_judge.
   main: deepseek/deepseek-v4-flash-20260423
   # Judge v1.3 replay 2026-12-11: 3.5-flash-lite beat 3.1 on dev-01 (4/7 vs 1/7, n=1 each).
   judge: google/gemini-3.5-flash-lite-20260721
   critic: google/gemini-3.1-flash-lite-20260507
+  # Blocked by the org allowlist; unused while planner.use_fallback_model is false. Removal
+  # approved by Chris 2026-12-16, pending: two fallback tests read this value.
   fallback: openai/gpt-oss-120b
   # Additional models offered in the UI model setting (main and fallback are always offered).
   selectable: []
-  # Query rewriter for query translation / self-query strategies; judge if unset.
-  retrieval_tuning: deepseek/deepseek-v4.1-flash-20260910
-  # Scores outputs of main (writer, novelty judge); must be a different model family than main.
-  eval_judge: openai/gpt-5.4-nano-20260317
+  # retrieval_tuning pruned 2026-12-16 (Chris): its only user was the removed Q&A path.
+  # DeepEval grader (faithfulness, contextual precision). Grades main's output only (G-Eval
+  # verdict rubric dropped, Chris 2026-12-16), so it must differ from main's family, not judge's.
+  eval_judge: google/gemini-3.1-flash-lite-20260507
   # USD per 1M input / output tokens, for the planner's budget guard. Startup check: every
   # model ID configured above has an entry here.
   prices:
@@ -155,11 +158,11 @@ planner:
   run_budget_usd: 0.15 
   max_lit_rounds: 3  # Chris 2026-12-09
   saturation_min_new_papers: 3  # Chris 2026-12-09: another round only if >= 3 new unique papers
-  worker_max_tool_calls: 6  # PLACEHOLDER, Chris sets on Day 3+
+  worker_max_tool_calls: 6  # FROZEN, Chris 2026-12-16
   judge_max_papers: 30 # Chris 2026-12-10
-  judge_max_passages_per_paper: 3  # PLACEHOLDER, Chris sets on Day 3+
+  judge_max_passages_per_paper: 3  # FROZEN, Chris 2026-12-16
   judge_paper_ranking: score  # Chris 2026-12-10
-  lit_top_k: 10  # PLACEHOLDER, Chris sets on Day 3+
+  lit_top_k: 10  # FROZEN, Chris 2026-12-16
   design_enabled: true
   targeted_search_enabled: true  # search inside the closest papers for the idea's target_terms, then judge once more (2026-12-15)
   use_fallback_model: false  # false for the bake-off: LLMCalls name the model that answered
