@@ -223,7 +223,7 @@ def tool_client(
     """Guarded tool-calling client for the `role` model (or `model` if given, e.g. a bake-off
     candidate; it needs a price in models.prices), bound to `tools`."""
     model = model or getattr(settings.models, role)
-    llm = get_tool_calling_llm(role, tools, _fallback_settings(settings), store=store)
+    llm = get_tool_calling_llm(role, tools, _fallback_settings(settings), model=model, store=store)
     return ToolLLMClientDeps.from_settings(settings, llm, model, tools)
 
 

@@ -123,3 +123,22 @@ def test_no_fallback_model_configured_adds_none_even_when_enabled() -> None:
     s = _settings(True).model_copy(update={"models": models})
     assert not isinstance(structured_client(s, "main").llm._model, RunnableWithFallbacks)  # type: ignore[attr-defined]
     assert not isinstance(tool_client(s, "main", []).llm._model, RunnableWithFallbacks)  # type: ignore[attr-defined]
+
+
+def _runnable_model_name(client: object) -> str:
+    """model_name of the ChatOpenAI inside a tool client's runnable (not the deps label)."""
+    bound = client.llm._model.bound  # type: ignore[attr-defined]
+    return bound.model_name  # type: ignore[no-any-return]
+
+
+def test_tool_client_runnable_uses_the_candidate_model() -> None:
+    candidate = "cand/worker-20260101"
+    prices = {**SETTINGS.models.prices, candidate: SETTINGS.models.price_for(SETTINGS.models.main)}
+    models = SETTINGS.models.model_copy(update={"prices": prices})
+    s = SETTINGS.model_copy(update={"models": models})
+    with_candidate = tool_client(s, "main", [SearchRequest], candidate)
+    assert with_candidate.model == candidate
+    assert _runnable_model_name(with_candidate) == candidate
+    assert with_candidate.llm.model_name == candidate  # type: ignore[attr-defined]
+    without = tool_client(s, "main", [SearchRequest])
+    assert _runnable_model_name(without) == s.models.main
