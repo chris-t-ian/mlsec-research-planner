@@ -61,8 +61,10 @@ def setup(
     monkeypatch.setattr(chat.cl, "Message", FakeMessage)
     monkeypatch.setattr(chat.cl, "run_sync", None, raising=False)
     monkeypatch.setattr(chat, "get_settings", lambda: settings)
-    store = staged if mode == "record" else None
-    monkeypatch.setattr(chat, "open_recording_store", lambda s: store)
+    store = {"record": staged, "replay": object(), "off": None}[mode]
+    opened: list[object | None] = []
+    monkeypatch.setattr(chat, "open_run_store", lambda s: opened.append(store) or store)
+    chat.opened = opened  # type: ignore[attr-defined]
     monkeypatch.setattr(chat, "commit_staged", fake_commit)
     monkeypatch.setattr(chat, "run_planner", run)
     monkeypatch.setattr(chat, "ProgressSink", lambda *_a, **_k: FakeSink())
@@ -169,3 +171,34 @@ def test_status_as_plain_string_is_committed(monkeypatch: pytest.MonkeyPatch) ->
     chat = setup(monkeypatch, "record", run_with("completed"))  # type: ignore[arg-type]
     go(chat)
     assert chat.calls == [(chat.staged, True)]
+
+
+def test_each_run_opens_its_own_store(monkeypatch: pytest.MonkeyPatch) -> None:
+    chat = setup(monkeypatch, "replay", run_with(RunStatus.COMPLETED))
+    fresh: list[object] = []
+
+    def open_fresh(_s: Any) -> object:
+        fresh.append(object())  # stands for a new RunReplayStore (occurrence counts at 0)
+        return fresh[-1]
+
+    monkeypatch.setattr(chat, "open_run_store", open_fresh)
+    go(chat)
+    go(chat)
+    assert len(fresh) == 2 and fresh[0] is not fresh[1]
+    assert chat.calls == []  # replay never commits
+
+
+def test_off_mode_passes_none(monkeypatch: pytest.MonkeyPatch) -> None:
+    chat = setup(monkeypatch, "off", run_with(RunStatus.COMPLETED))
+    seen: list[Any] = []
+
+    async def run(*_a: Any, wiring_factory: Any, **_k: Any) -> Any:
+        monkeypatch.setattr(chat, "build_graph_deps", lambda *a, **k: seen.append(k) or "w")
+        monkeypatch.setattr(chat.RetrievalDeps, "from_settings", lambda s: "r")
+        wiring_factory("s", "p")
+        return {"status": RunStatus.COMPLETED}
+
+    monkeypatch.setattr(chat, "run_planner", run)
+    go(chat)
+    assert seen == [{"replay_store": None}]
+    assert chat.opened == [None]
