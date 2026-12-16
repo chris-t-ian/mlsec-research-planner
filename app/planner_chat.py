@@ -16,8 +16,9 @@ from card_render import ask_gate2
 from demo_mode import REPLAY_MISS_LINE, badge, recording_problem, welcome_lines
 from gate1_render import ask_gate1
 from idea_check import check_idea
+from placement import detach_from_run_step
 from planner_run import run_planner
-from progress_render import ChainlitLayer, ProgressSink
+from progress_render import ChainlitLayer, ChainlitStatus, ProgressSink
 from run_end import RUN_FAILED, run_end_markdown
 
 from mlsec_planner.agent.planner.wiring import Wiring, build_graph_deps
@@ -90,7 +91,8 @@ async def welcome() -> None:
 
 
 async def handle_idea(idea: str) -> None:
-    sink = ProgressSink(ChainlitLayer(), cl.run_sync)  # one sink per run
+    detach_from_run_step()  # messages and progress rows are siblings: time order
+    sink = ProgressSink(ChainlitLayer(), cl.run_sync, ChainlitStatus())  # one sink per run
 
     timeout = {"hit": False}
 
