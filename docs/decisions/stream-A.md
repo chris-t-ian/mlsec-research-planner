@@ -625,3 +625,10 @@ session prompts, not here.
 - Tests: new `test_tool_client_runnable_uses_the_candidate_model` inspects the ChatOpenAI inside the runnable; three new assertion lines in `test_model_override_affects_only_workers` (existing lines unchanged). Both fail without the fix (checked).
 - Affected past runs: the Dec 10 bake-off and its rerun. Their worker calls ran on models.main (billed at the candidate's price, so recorded cost and model labels are wrong); candidate results are not valid worker-model comparisons. Chris chose option a: no rerun, main stays frozen.
 - Grep: `structured_client` has no override; `replay_judge.py` and `replay_critic_o3.py` swap the model via a settings copy (`models.judge` / `models.critic`) before building the client, so the runnable does use it (no bug). No other label-only override found in agent/.
+
+## 2026-12-16: whitespace in the idea collapsed (spec 2026-12-16-stream-a-idea-whitespace)
+
+- Problem: `prepare_idea` kept internal newlines and indentation, so an idea pasted from dev.yaml with its line breaks produced a different planner request (and replay key) than the recording made from the YAML-folded single line (demo replay missed at the planner call).
+- Choice: after `validate_input` accepts, `prepare_idea` returns `" ".join(text.split())` (all Unicode whitespace runs to one space, ends stripped). `validate_input`, its limits and all rejections are unchanged; the length check still runs on the pre-collapse text (collapse only shortens).
+- Consumers: `planner_node` calls `prepare_idea` for the base idea, the Gate 1 refined idea and the stored `state["idea"]`, so plan, planner prompt, critic O3 and writer get the collapsed form; `app/idea_check.py` calls it too (no app edit).
+- Existing recordings: an idea without internal whitespace runs is returned exactly as before (tested against `validate_input` on the dev-01 folded text), so keys are unchanged. Offline replay of dev-01 before and after the change is identical (11 calls, same miss at the judge, a known state until the re-record); `run_planner_e2e.py` has no custom-idea option, so the multi-line variant is covered by unit tests only.
