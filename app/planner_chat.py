@@ -30,8 +30,8 @@ from mlsec_planner.contracts import (
     RunStatus,
 )
 from mlsec_planner.events import EventSink
-from mlsec_planner.llm import LLMConfigError, ReplayMissError, open_recording_store
-from mlsec_planner.llm_replay import StagedReplayStore, commit_staged
+from mlsec_planner.llm import LLMConfigError, ReplayMissError, open_run_store
+from mlsec_planner.llm_replay import RunReplayStore, commit_staged
 from mlsec_planner.retrieval.strategies import RetrievalDeps
 
 logger = logging.getLogger("app.planner")
@@ -59,7 +59,7 @@ def wiring_factory(
     settings: Settings,
     path: Path,
     sink: EventSink,
-    staged: StagedReplayStore | None = None,
+    staged: RunReplayStore | None = None,
 ) -> Wiring:
     retrieval = RetrievalDeps.from_settings(settings)
     return build_graph_deps(settings, sink, path, retrieval, replay_store=staged)
@@ -101,7 +101,8 @@ async def handle_idea(idea: str) -> None:
         await sink.suspend()
         return await ask_gate2(request, on_timeout)
 
-    staged: StagedReplayStore | None = None  # record mode only, one buffer per run
+    staged: RunReplayStore | None = None  # one per run (record and replay), None when off
+    recording = False
     state: Any = None
     commit_failed = False
     try:
@@ -113,7 +114,8 @@ async def handle_idea(idea: str) -> None:
         header = badge(settings.llm.replay_mode)
         if header:
             await cl.Message(content=header).send()
-        staged = open_recording_store(settings)  # None outside record mode
+        staged = open_run_store(settings)  # per-run occurrence keys; None when off
+        recording = settings.llm.replay_mode == "record"
         state = await run_planner(
             settings,
             checked.text,
@@ -136,7 +138,7 @@ async def handle_idea(idea: str) -> None:
         return
     finally:
         await sink.close_all()
-        if staged is not None:
+        if staged is not None and recording:  # replay mode never commits
             # Also reached on error, stop and cancellation (state is None then): discard.
             completed = state is not None and state.get("status") == RunStatus.COMPLETED
             try:

@@ -90,6 +90,7 @@ def test_replay_miss_reaching_app(monkeypatch: pytest.MonkeyPatch, exc: Exceptio
         async def suspend(self) -> None: ...
         async def close_all(self) -> None: ...
 
+    monkeypatch.setattr(chat, "open_run_store", lambda s: object())  # no store file offline
     monkeypatch.setattr(chat, "run_planner", boom)
     monkeypatch.setattr(chat, "ProgressSink", lambda *_a, **_k: Sink())
     monkeypatch.setattr(chat, "ChainlitLayer", lambda: None)
