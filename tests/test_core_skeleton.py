@@ -77,6 +77,7 @@ def _agent_llm(settings: Settings, model: str) -> ChatOpenAI:
 
 
 def test_only_the_anthropic_agent_loop_uses_prompt_caching(settings: Settings) -> None:
+    settings = with_fallback(settings)
     assert _agent_llm(settings, "anthropic/some-model").extra_body == {
         "cache_control": {"type": "ephemeral"}
     }
@@ -88,6 +89,7 @@ def test_only_the_anthropic_agent_loop_uses_prompt_caching(settings: Settings) -
 
 
 def test_prompt_cache_can_be_switched_off(settings: Settings) -> None:
+    settings = with_fallback(settings)
     off = settings.model_copy(
         update={"llm": settings.llm.model_copy(update={"prompt_cache": False})}
     )
@@ -95,6 +97,7 @@ def test_prompt_cache_can_be_switched_off(settings: Settings) -> None:
 
 
 def test_every_model_gets_the_output_token_cap(settings: Settings) -> None:
+    settings = with_fallback(settings)
     single = get_chat_model("main", settings, model="openai/some-model")
     assert isinstance(single, RunnableWithFallbacks)
     for llm in (single.runnable, _agent_llm(settings, "anthropic/some-model")):
@@ -155,7 +158,7 @@ def test_no_fallback_model_means_no_with_fallbacks(settings: Settings) -> None:
     assert isinstance(chat, ChatOpenAI) and not isinstance(chat, RunnableWithFallbacks)
     tools = get_tool_calling_llm("main", [], s)._model
     assert not isinstance(tools, RunnableWithFallbacks)
-    assert get_structured_llm("judge", s) is not None
+    assert not isinstance(get_structured_llm("judge", s)._model, RunnableWithFallbacks)
     assert not isinstance(get_streaming_llm("main", s)._model, RunnableWithFallbacks)
 
 

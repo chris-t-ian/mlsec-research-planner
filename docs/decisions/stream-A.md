@@ -611,7 +611,7 @@ session prompts, not here.
 - Accepted edge case (documented, not engineered): two PARALLEL identical requests in one run may both read the same occurrence number; record and replay can then pair their answers differently. Fallback models have other model names, hence other keys.
 - Offline replay against the current cache (before re-record): dev-01 and dev-03 hit the planner and all 9 literature-worker calls (3 rounds x 3 workers; recorded entries of round 1 only reachable under the plain key), then miss at the judge call (judge context built from the replayed rounds differs from the recorded one, since round-2 and later entries were lost); status failed, partial report, zero network. Cache file unchanged (md5 checked). The re-record after the merge fixes it.
 
-## 2026-12-16: models.fallback optional (spec 2026-12-16-stream-a-fallback-optional)
+## 2026-12-16: models.fallback optional (spec 2026-12-16-stream-a-optional-fallback)
 
 - Exception: `config.py`, `llm.py` and two tests edited under Chris's one-task exception (option 1a); it ends with the merge.
 - Choice: `ModelsConfig.fallback: str | None = None`; `configured_ids()` and `choices()` skip None; price check unchanged for configured IDs. `get_chat_model` and `get_tool_calling_llm` add no `with_fallbacks` when None (structured and streaming factories go through `get_chat_model`). `llm_client._fallback_settings` now sets `fallback=None` (signature lost the unused `model` arg).
