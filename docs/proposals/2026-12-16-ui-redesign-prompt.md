@@ -30,7 +30,7 @@ mode replays recorded runs offline.
   the page feel finished at the top while work continues below; no clear "what is it doing
   now"; the old project name "ML Privacy & Security Research Assistant" is still in the header;
   reopened chats are read-only. A short-term fix (time order, collapsed phases, live status
-  line) is in progress and is not the redesign.
+  line) is in progress and is not the redesign. One can see too much info about the pipeline process. For debugging and while developing that is good but things like showing "Gate 1 · pivot 0 · pivots left 2" or the title "mia-tvae-adult-cpu-k10" do not really help the user. Also the parameters selected are not really transparent to the user.
 - Idea from me: a sidebar on the right (e.g. live progress or the current plan / verdict /
   card next to the conversation).
 
@@ -38,8 +38,7 @@ mode replays recorded runs offline.
 - Deadline: graded live walkthrough on Dec 23, 2026; target done Dec 20; Dec 21-22 rehearsal
   only. Today is Dec 16. Implementation by Claude Code subagents, about 1.5 days available for
   UI work, tested offline. Propose what fits, and a cut line.
-- Stay on Chainlit 2.12 unless there is a very strong reason (switching frameworks is out of
-  scope). Available: messages with actions, steps (collapsible), `cl.TaskList`,
+- Stay on Chainlit 2.12 if the new ida can be built with it. Available: messages with actions, steps (collapsible), `cl.TaskList`,
   `cl.ElementSidebar` (right panel), `cl.CustomElement` (JSX components), Plotly elements,
   custom CSS/JS, chat settings, chat history sidebar on the left.
 - Architecture: the core never imports Chainlit; it reports progress only through typed events
