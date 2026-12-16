@@ -92,7 +92,15 @@ def _settings(use_fallback: bool) -> Settings:
 
 
 def test_factories_add_fallback_when_enabled() -> None:
-    deps = structured_client(_settings(True), "main")
+    prices = {
+        **SETTINGS.models.prices,
+        "test/fallback-model": SETTINGS.models.prices[SETTINGS.models.main],
+    }
+    models = SETTINGS.models.model_copy(
+        update={"fallback": "test/fallback-model", "prices": prices}
+    )
+    enabled = _settings(True).model_copy(update={"models": models})
+    deps = structured_client(enabled, "main")
     assert isinstance(deps.llm._model, RunnableWithFallbacks)  # type: ignore[attr-defined]
     assert deps.model == SETTINGS.models.main
     assert deps.price == SETTINGS.models.prices[SETTINGS.models.main]
@@ -108,3 +116,10 @@ def test_factories_drop_fallback_when_disabled() -> None:
     assert "SearchRequest" in tools.tool_schemas_json
     # The caller's settings are not changed.
     assert s.models.fallback == SETTINGS.models.fallback
+
+
+def test_no_fallback_model_configured_adds_none_even_when_enabled() -> None:
+    models = SETTINGS.models.model_copy(update={"fallback": None})
+    s = _settings(True).model_copy(update={"models": models})
+    assert not isinstance(structured_client(s, "main").llm._model, RunnableWithFallbacks)  # type: ignore[attr-defined]
+    assert not isinstance(tool_client(s, "main", []).llm._model, RunnableWithFallbacks)  # type: ignore[attr-defined]

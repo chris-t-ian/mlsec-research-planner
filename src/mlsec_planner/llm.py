@@ -267,7 +267,7 @@ def get_chat_model(
     model_name = model or getattr(settings.models, role)
     primary = _build(model_name, settings, role=role, store=store)
     fallback_name = settings.models.fallback
-    if fallback_name == model_name:
+    if fallback_name is None or fallback_name == model_name:
         return primary
     logger.debug("LLM role=%s model=%s fallback=%s", role, model_name, fallback_name)
     return primary.with_fallbacks([_build(fallback_name, settings, role=role, store=store)])
@@ -556,7 +556,7 @@ def get_tool_calling_llm(
         model_name, settings, cache=True, role=role, store=store
     ).bind_tools(list(tools))
     fallback_name = settings.models.fallback
-    if fallback_name != model_name:
+    if fallback_name is not None and fallback_name != model_name:
         primary = primary.with_fallbacks(
             [
                 _build(fallback_name, settings, cache=True, role=role, store=store).bind_tools(
