@@ -45,6 +45,9 @@ dev = [
     "ruff>=0.17.5",
     "rust-just>=1.59.0",
 ]
+eval = [
+    "deepeval>=4.3.7",
+]
 
 [tool.uv]
 # Development happens on an Intel Mac: make `uv lock` fail early (or pick older versions)
@@ -71,7 +74,9 @@ pythonpath = ["app"]  # app modules import each other by name, as under Chainlit
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 markers = ["integration: needs network or API keys (deselected by default)"]
-addopts = "-m 'not integration'"
+# -p no:deepeval: DeepEval's pytest plugin loads the real .env into os.environ in every test
+# session (found 2026-12-16; it leaked a key into a test failure). Never re-enable.
+addopts = "-m 'not integration' -p no:deepeval"
 
 [tool.ruff]
 line-length = 100
