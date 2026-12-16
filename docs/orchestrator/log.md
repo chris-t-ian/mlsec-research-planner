@@ -577,3 +577,12 @@
 - Reviewer re-review 9bf2963..9adbf50: MERGE (abbreviation bypass closed via the target script's own parser; import side-effect-free under blocked sockets; lock/symlink/NaN fixed; no test weakened). Residual LOW: run_eval without --max-total writes a ~$0 ledger row (run_eval itself refuses).
 - git merge --no-ff stream-b; main green: 2163 passed, 3 skipped, 6 deselected, 1 xfailed.
 - Dry run on main: "Refused: Day cap: day sum 0.8597 + worst case 0.1500 > 0.50." as expected. Paid runs via the wrapper from Dec 16 (Berlin). Section 7.3 allow rule for the wrapper is Chris's file (.claude/settings.json).
+
+## 2026-12-16 Orchestrator session
+- Chris: do items 1-3 today (offline demo fix, click-through, freeze); keep DeepEval, consider dropping another eval.
+- Item 1 = Chris's yes to the reviewer's replay-key fix; one-task exception for stream-a: llm.py, llm_replay.py, run_planner_e2e.py, run_eval.py (ends with the merge).
+- Worktree A: 7c7110f reverted (a923da9, no history rewrite), main merged (d0f6ca6). B, C, D fast-forwarded to main d6c2eb8. No agents were running.
+- Spec specs/2026-12-16-stream-a-replay-key-occurrence.md (per-run occurrence count; first use = today's key; count only on answers). Delegated to stream-a.
+- Proposal docs/proposals/2026-12-16-freeze-click-through-evals.md: freeze sheet (models, prompt commits, tuning incl. 3 PLACEHOLDER values), click-through checklist, eval plan A-E with recommendation (drop G-Eval verdict rubric inside DeepEval). Asked Chris.
+- DeepEval dependency check in a scratch copy (uv add --no-sync) denied by permissions; pending.
+- Found: models.fallback openai/gpt-oss-120b is guardrail-blocked (unused, use_fallback_model false) -> in the freeze sheet.
