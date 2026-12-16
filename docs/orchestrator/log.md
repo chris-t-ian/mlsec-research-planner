@@ -609,3 +609,4 @@
 ## 2026-12-16 Click-through (Chris)
 - Run 1 (demo, dev-01): demo badge OK. FAILED at the planner call (replay miss): pasted idea kept line breaks; prepare_idea keeps "\n", the recording used the YAML-folded single line -> different key. Workaround: single-line text. Fix delegated to stream-a (collapse whitespace in prepare_idea after validate_input; recordings stay valid).
 - Finding for stream-d (queued): run-end warning "Part of the literature search was not recorded" shown although the run failed at the planner, before literature.
+- stream-a a764302 (prepare_idea collapses whitespace after validate_input; 4 tests): checked inline, MERGED; main 2180 passed, 3 skipped, 6 deselected, 1 xfailed. Agent's worktree replay missed at the judge because data/cache is per worktree (old cache in A), not a regression. Main replay after merge: dev-01 Gate 2 reached $0 / 24 calls, dev-03 Gate 2 reached $0 / 18 calls (recording keys unchanged).
