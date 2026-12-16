@@ -82,7 +82,6 @@
       "Edit(//Users/chris/Desktop/Weiterbildung/**/benchmarks/**)",
       "Read(//Users/chris/Desktop/Weiterbildung/**/benchmarks/novelty/test*.yaml)",
       "Edit(//Users/chris/Desktop/Weiterbildung/**/CLAUDE.md)",
-      "Edit(//Users/chris/Desktop/Weiterbildung/**/docs/handoff.md)",
       "Edit(//Users/chris/Desktop/Weiterbildung/**/docs/autonomy.md)",
       "Edit(//Users/chris/Desktop/Weiterbildung/**/docs/critic-checks.md)",
       "Edit(//Users/chris/Desktop/Weiterbildung/**/.claude/**)"
