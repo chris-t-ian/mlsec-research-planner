@@ -90,7 +90,12 @@ class ProgressSink:
         self._open: list[_Open] = []
         self._counter = 0
         self._local = threading.local()  # step key of the worker running in this thread
+        self._miss_step: str | None = None  # kind of the first non-worker step that missed
         self._replay_miss = False  # per run: a step finished with failure == replay_miss
+
+    @property
+    def replay_miss_step(self) -> str | None:
+        return self._miss_step
 
     @property
     def replay_miss_seen(self) -> bool:
@@ -116,6 +121,8 @@ class ProgressSink:
         miss = isinstance(metadata, dict) and metadata.get(FAILURE_KEY) == FAILURE_REPLAY_MISS
         if miss:
             self._replay_miss = True
+            if info.key and info.key != "literature_worker" and self._miss_step is None:
+                self._miss_step = info.key
             lines.append(STEP_MISS_LINE)
         with self._send_lock:
             with self._lock:

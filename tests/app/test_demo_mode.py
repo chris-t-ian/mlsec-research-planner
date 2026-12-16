@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, ClassVar
 
@@ -59,8 +60,11 @@ def chat_module(monkeypatch: pytest.MonkeyPatch, mode: str, sources: bool) -> An
         sources=SimpleNamespace(demo_mode=sources),
         limits=SimpleNamespace(max_question_chars=2000),
         security=SimpleNamespace(max_token_chars=200),
+        paths=SimpleNamespace(resolve=lambda: SimpleNamespace(cache_dir=Path("cache-x"))),
     )
     monkeypatch.setattr(planner_chat, "get_settings", lambda: settings)
+    # these tests have no store dir: the recording check has its own tests below
+    monkeypatch.setattr(planner_chat, "recording_problem", lambda mode, cache_dir: None)
     return planner_chat
 
 
@@ -202,3 +206,114 @@ def test_handle_idea_header_record(monkeypatch: pytest.MonkeyPatch) -> None:
     chat = header_chat(monkeypatch, "record")
     asyncio.new_event_loop().run_until_complete(chat.handle_idea("idea"))
     assert FakeMessage.sent[0] == demo_mode.BADGE_RECORD
+
+
+# ---------------------------------------------------------------- recording check at start
+
+
+def _store_with_entry(path: Path) -> None:
+    from langchain_core.messages import AIMessage
+
+    from mlsec_planner.llm_replay import ReplayStore
+
+    ReplayStore(path).put("k", "m", None, AIMessage(content="x"))
+
+
+def test_recording_missing_file_message_and_no_file_created(tmp_path: Path) -> None:
+    msg = demo_mode.recording_problem("replay", tmp_path)
+    assert msg == demo_mode.no_recording_message(tmp_path)
+    assert str(tmp_path) in str(msg) and "demo mode off" in str(msg)
+    assert list(tmp_path.iterdir()) == []  # read-only: nothing created
+
+
+def test_recording_empty_store(tmp_path: Path) -> None:
+    import sqlite3
+
+    _store_with_entry(tmp_path / "llm_replay.sqlite3")
+    with sqlite3.connect(tmp_path / "llm_replay.sqlite3") as conn:
+        conn.execute("DELETE FROM llm_replay")
+    assert demo_mode.recording_problem("replay", tmp_path) is not None
+
+
+def test_recording_file_without_table(tmp_path: Path) -> None:
+    import sqlite3
+
+    sqlite3.connect(tmp_path / "llm_replay.sqlite3").close()
+    assert demo_mode.recording_problem("replay", tmp_path) is not None
+
+
+def test_recording_non_empty_store(tmp_path: Path) -> None:
+    _store_with_entry(tmp_path / "llm_replay.sqlite3")
+    assert demo_mode.recording_problem("replay", tmp_path) is None
+
+
+@pytest.mark.parametrize("mode", ["off", "record"])
+def test_recording_check_ignores_other_modes(mode: str, tmp_path: Path) -> None:
+    assert demo_mode.recording_problem(mode, tmp_path) is None
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_welcome_shows_recording_problem(monkeypatch: pytest.MonkeyPatch) -> None:
+    chat = chat_module(monkeypatch, "replay", True)
+    monkeypatch.setattr(chat, "recording_problem", lambda mode, d: f"missing in {d}")
+    asyncio.new_event_loop().run_until_complete(chat.welcome())
+    assert FakeMessage.sent[-1] == "missing in cache-x"
+
+
+def test_welcome_off_does_not_check_store(monkeypatch: pytest.MonkeyPatch) -> None:
+    chat = chat_module(monkeypatch, "off", False)
+    monkeypatch.setattr(chat, "recording_problem", demo_mode.recording_problem)
+    asyncio.new_event_loop().run_until_complete(chat.welcome())
+    assert FakeMessage.sent == [chat.WELCOME]
+
+
+# ---------------------------------------------------------------- miss wording per step
+
+
+def _sink() -> Any:
+    from progress_render import ProgressSink
+
+    from mlsec_planner.events import FAILURE_KEY, FAILURE_REPLAY_MISS
+
+    class Layer:
+        async def open(self, *a: Any, **k: Any) -> None: ...
+        async def close(self, *a: Any, **k: Any) -> None: ...
+
+    sink = ProgressSink(Layer(), lambda coro: asyncio.new_event_loop().run_until_complete(coro))
+    return sink, {FAILURE_KEY: FAILURE_REPLAY_MISS}
+
+
+def test_sink_records_first_non_worker_miss_step() -> None:
+    sink, miss = _sink()
+    sink.step_finished("literature_worker:q1", None, miss)
+    assert sink.replay_miss_seen and sink.replay_miss_step is None
+    sink.step_finished("planner", None, miss)
+    sink.step_finished("judge", None, miss)
+    assert sink.replay_miss_step == "planner"
+
+
+def test_planner_stage_miss_wording() -> None:
+    from run_end import run_end_markdown
+
+    from mlsec_planner.contracts import RunStatus
+
+    out = run_end_markdown(state_of(RunStatus.FAILED), False, True, "planner")  # type: ignore[arg-type]
+    assert "The planner step was not recorded for demo mode, so the run stopped there." in out
+    assert demo_mode.REPLAY_MISS_LINE not in out
+    assert "The build judge context step" in run_end_markdown(
+        state_of(RunStatus.FAILED),  # type: ignore[arg-type]
+        False,
+        True,
+        "build_judge_context",
+    )
+
+
+def test_worker_stage_miss_wording_unchanged() -> None:
+    from run_end import run_end_markdown
+
+    from mlsec_planner.contracts import RunStatus
+
+    out = run_end_markdown(state_of(RunStatus.COMPLETED), False, True, None)  # type: ignore[arg-type]
+    assert demo_mode.WORKER_MISS_LINE in out
+    out = run_end_markdown(state_of(RunStatus.FAILED), False, True, None)  # type: ignore[arg-type]
+    assert demo_mode.REPLAY_MISS_LINE in out

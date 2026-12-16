@@ -6,6 +6,10 @@ here is free LLM text.
 
 from __future__ import annotations
 
+from pathlib import Path
+
+from mlsec_planner.llm_replay import STORE_FILE, ReplayStore
+
 BADGE_REPLAY = (
     "Recorded demo run: answers are replayed from a recording, there are no live model calls."
 )
@@ -45,3 +49,31 @@ def welcome_lines(replay_mode: str, sources_demo_mode: bool) -> list[str]:
     """Badge and mismatch warning for the chat start (empty when replay_mode is off)."""
     lines = [badge(replay_mode), mismatch_warning(replay_mode, sources_demo_mode)]
     return [x for x in lines if x]
+
+
+def no_recording_message(cache_dir: Path) -> str:
+    return (
+        f"No demo recording found in {cache_dir}. "
+        "Start the app from the checkout that holds the recording, or switch demo mode off."
+    )
+
+
+def recording_problem(replay_mode: str, cache_dir: Path) -> str | None:
+    """Friendly message when replay mode has no usable recording, else None. Read-only: never
+    creates or writes the store file (ReplayStore.entries only reads an existing file)."""
+    if replay_mode != "replay":
+        return None
+    path = cache_dir / STORE_FILE
+    try:
+        if path.is_file() and ReplayStore(path).entries():
+            return None
+    except Exception:  # unreadable or corrupt file counts as no usable recording
+        pass
+    return no_recording_message(cache_dir)
+
+
+def step_miss_line(kind: str) -> str:
+    """Run-end line for a miss at a step that is not a literature worker (``kind`` is the
+    typed step kind from the progress events, e.g. "planner")."""
+    name = kind.replace("_", " ")
+    return f"The {name} step was not recorded for demo mode, so the run stopped there."

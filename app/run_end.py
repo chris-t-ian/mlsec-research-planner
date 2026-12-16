@@ -6,7 +6,7 @@ report the run ends with a friendly line from the final status; never a stack tr
 
 from __future__ import annotations
 
-from demo_mode import REPLAY_MISS_LINE, WORKER_MISS_LINE
+from demo_mode import REPLAY_MISS_LINE, WORKER_MISS_LINE, step_miss_line
 
 from mlsec_planner.agent.planner.report_markdown import render_report_markdown
 from mlsec_planner.contracts import PlannerState, RunStatus
@@ -31,9 +31,13 @@ def cost_line(state: PlannerState) -> str | None:
 
 
 def run_end_markdown(
-    state: PlannerState, timed_out: bool = False, replay_miss: bool = False
+    state: PlannerState,
+    timed_out: bool = False,
+    replay_miss: bool = False,
+    miss_step: str | None = None,
 ) -> str:
-    """``replay_miss``: the run's ProgressSink saw a step_finished marked replay_miss."""
+    """``replay_miss``: the run's ProgressSink saw a step_finished marked replay_miss.
+    ``miss_step``: kind of the first missed step that is not a literature worker (or None)."""
     report = state.get("report")
     parts: list[str] = []
     if report is not None:
@@ -41,7 +45,7 @@ def run_end_markdown(
     else:
         status = state.get("status", RunStatus.RUNNING)
         if status == RunStatus.FAILED and replay_miss:
-            parts.append(REPLAY_MISS_LINE)
+            parts.append(step_miss_line(miss_step) if miss_step else REPLAY_MISS_LINE)
         elif timed_out and status == RunStatus.STOPPED_BY_USER:
             parts.append(TIMEOUT_STOP_LINE)
         else:
