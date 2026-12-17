@@ -9,7 +9,15 @@ import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-JSX = ROOT / "public" / "elements" / "ResearchPanel.jsx"
+ELEMENTS = ROOT / "public" / "elements"
+JSX = ELEMENTS / "ResearchPanel.jsx"
+
+
+def all_jsx() -> list[Path]:
+    files = sorted(ELEMENTS.glob("*.jsx"))
+    assert JSX in files  # a non-empty glob: the scans below cannot pass vacuously
+    return files
+
 
 FORBIDDEN = (
     "dangerouslySetInnerHTML",
@@ -61,8 +69,9 @@ def test_the_file_exists_with_the_element_name_used_by_panel_render() -> None:
     assert re.search(rf"export default function {panel_render.ELEMENT_NAME}\(", JSX.read_text())
 
 
-def test_no_forbidden_token() -> None:
-    assert hits(JSX.read_text()) == []
+def test_no_forbidden_token_in_any_element_file() -> None:
+    for path in all_jsx():
+        assert hits(path.read_text()) == [], path.name
 
 
 def test_the_scan_catches_each_forbidden_token() -> None:
@@ -70,12 +79,13 @@ def test_the_scan_catches_each_forbidden_token() -> None:
         assert token in hits(f"x {token} y")
 
 
-def test_only_allowed_imports() -> None:
-    text = JSX.read_text()
-    modules = IMPORT.findall(text)
-    assert modules  # the regex sees the imports
-    assert set(modules) <= ALLOWED_IMPORTS, set(modules) - ALLOWED_IMPORTS
-    assert len(re.findall(r"^\s*import\b", text, re.MULTILINE)) == len(modules)
+def test_only_allowed_imports_in_any_element_file() -> None:
+    for path in all_jsx():
+        text = path.read_text()
+        modules = IMPORT.findall(text)
+        assert modules, path.name  # the regex sees the imports
+        assert set(modules) <= ALLOWED_IMPORTS, (path.name, set(modules) - ALLOWED_IMPORTS)
+        assert len(re.findall(r"^\s*import\b", text, re.MULTILINE)) == len(modules), path.name
 
 
 def test_only_rp_classes_no_tailwind_utilities_no_inline_style() -> None:
