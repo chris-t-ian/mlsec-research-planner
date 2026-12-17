@@ -21,18 +21,19 @@ import re
 import unicodedata
 from collections.abc import Iterable, Mapping
 
+from display_text import latex_plain
+
 from mlsec_planner.contracts import PaperRef
 
 MAX_TITLE = 60
 MAX_FAMILY = 40
 MAX_PAPERS = 500
 
-_COMMAND = re.compile(r"\\[A-Za-z]*|[\\{}$]")
 _KEEP = re.compile(r"[^\w'.\-]", re.UNICODE)
 
 
 def _clean(text: str) -> str:
-    plain = _COMMAND.sub("", text[:400]).replace("~", " ")
+    plain = latex_plain(text[:400], 400)
     kept = "".join(
         ch for ch in plain if unicodedata.category(ch) not in ("Cc", "Cf", "Cs", "Co", "Cn")
     )

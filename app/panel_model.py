@@ -35,6 +35,7 @@ from card_model import (
 )
 from citations import Citations
 from demo_mode import REPLAY_MISS_LINE
+from display_text import cap_segments, latex_segments
 from gate1_model import Gate1View, question_label, strip_sources
 from phase_model import PhaseItem
 from pydantic import BaseModel, ConfigDict
@@ -132,12 +133,8 @@ def stop_reason_for(
 # --------------------------------------------------------------------------- panel_text
 
 
-def panel_text(text: Any, limit: int = CAP_TEXT) -> str:
-    """Free text made safe for a React text child: control characters (Cc), format characters
-    (Cf: bidi overrides, zero-width, BOM) and lone surrogates are removed; tabs and line breaks
-    become spaces; the length is capped. No escaping is added."""
-    if not isinstance(text, str) or limit <= 0:
-        return ""
+def _scrub(text: str) -> str:
+    """The character part of ``panel_text`` (no strip, no cap)."""
     out: list[str] = []
     for ch in text:
         cat = unicodedata.category(ch)
@@ -147,10 +144,53 @@ def panel_text(text: Any, limit: int = CAP_TEXT) -> str:
             continue
         else:
             out.append(ch)
-    cleaned = "".join(out).strip()
+    return "".join(out)
+
+
+def panel_text(text: Any, limit: int = CAP_TEXT) -> str:
+    """Free text made safe for a React text child: control characters (Cc), format characters
+    (Cf: bidi overrides, zero-width, BOM) and lone surrogates are removed; tabs and line breaks
+    become spaces; the length is capped. No escaping is added."""
+    if not isinstance(text, str) or limit <= 0:
+        return ""
+    cleaned = _scrub(text).strip()
     if len(cleaned) > limit:
         return cleaned[: max(limit - 1, 0)].rstrip() + "…"
     return cleaned
+
+
+class Span(BaseModel):
+    """One styled piece of a rich text: ``s`` is "" (plain), "i" (italic) or "b" (bold). Rendered
+    by the JSX as a React text child inside em / strong, never as HTML."""
+
+    model_config = ConfigDict(frozen=True)
+    t: str
+    s: str = ""
+
+
+def rich(
+    text: Any, limit: int = CAP_TEXT, cite: Citations | None = None
+) -> tuple[str, tuple[Span, ...]]:
+    """Free prose as (plain text, spans): ids replaced by "(Label)", LaTeX cleaned, then every
+    piece made safe like ``panel_text`` (same characters removed, same cap). ``spans`` is empty
+    when nothing is emphasised; otherwise their texts joined equal the plain text."""
+    if not isinstance(text, str) or limit <= 0:
+        return "", ()
+    parts = [(style, _scrub(t)) for style, t in latex_segments(prose(text, cite))]
+    parts = [(style, t) for style, t in parts if t]
+    if parts:
+        parts[0] = (parts[0][0], parts[0][1].lstrip())
+        parts[-1] = (parts[-1][0], parts[-1][1].rstrip())
+    parts = [(style, t) for style, t in parts if t]
+    merged: list[tuple[str, str]] = []
+    for style, t in cap_segments(parts, limit):
+        if merged and merged[-1][0] == style:
+            merged[-1] = (style, merged[-1][1] + t)
+        elif t:
+            merged.append((style, t))
+    plain = "".join(t for _, t in merged)
+    spans = tuple(Span(t=t, s=style) for style, t in merged) if any(s for s, _ in merged) else ()
+    return plain, spans
 
 
 def _t(text: Any, limit: int = CAP_TEXT) -> str:
@@ -179,6 +219,7 @@ class QuestionItem(_Frozen):
 class PlanSection(_Frozen):
     idea: str
     restated: str | None = None
+    restated_spans: tuple[Span, ...] = ()
     topic: str | None = None
     key_terms: tuple[str, ...] = ()
     questions: tuple[QuestionItem, ...] = ()
@@ -191,6 +232,7 @@ class QuoteItem(_Frozen):
     passage_id: str
     text: str
     verified: bool
+    spans: tuple[Span, ...] = ()
 
 
 class EvidenceItem(_Frozen):
@@ -199,6 +241,8 @@ class EvidenceItem(_Frozen):
     overlap: str
     difference: str
     quotes: tuple[QuoteItem, ...]
+    overlap_spans: tuple[Span, ...] = ()
+    difference_spans: tuple[Span, ...] = ()
 
 
 class VerdictSection(_Frozen):
@@ -232,6 +276,7 @@ class ParamItem(_Frozen):
 class DesignItem(_Frozen):
     title: str
     body: tuple[str, ...]
+    body_spans: tuple[tuple[Span, ...], ...] = ()  # parallel to body; () entries: no emphasis
     findings: tuple[FindingItem, ...] = ()
 
 
@@ -247,6 +292,7 @@ class ExperimentSection(_Frozen):
     breadcrumb: str
     title: str
     lead: str | None
+    lead_spans: tuple[Span, ...] = ()
     banner: str
     verdict_line: str
     design_note: str | None
@@ -378,24 +424,29 @@ def verdict_kind(label: str) -> str | None:
     return None
 
 
+def _quote(q: Any) -> QuoteItem:
+    text, spans = rich(q.text, CAP_QUOTE)  # a quote is cleaned of LaTeX, never relabelled
+    return QuoteItem(
+        passage_id=_t(q.passage_id, CAP_ID), text=text, verified=q.verified, spans=spans
+    )
+
+
 def _evidence(
     evidence: Any, cite: Citations | None = None
 ) -> tuple[tuple[EvidenceItem, ...], str | None]:
     items = []
     for e in list(evidence)[:MAX_EVIDENCE]:
-        quotes = tuple(
-            QuoteItem(
-                passage_id=_t(q.passage_id, CAP_ID), text=_t(q.text, CAP_QUOTE), verified=q.verified
-            )
-            for q in e.quotes[:MAX_QUOTES]
-        )
+        overlap, overlap_spans = rich(e.overlap, CAP_QUOTE, cite)
+        difference, difference_spans = rich(e.difference, CAP_QUOTE, cite)
         items.append(
             EvidenceItem(
                 paper_id=_t(e.paper_id, CAP_ID),
                 label=_t(cite.label(e.paper_id) if cite else e.paper_id, CAP_SHORT),
-                overlap=_t(prose(e.overlap, cite), CAP_QUOTE),
-                difference=_t(prose(e.difference, cite), CAP_QUOTE),
-                quotes=quotes,
+                overlap=overlap,
+                difference=difference,
+                quotes=tuple(_quote(q) for q in e.quotes[:MAX_QUOTES]),
+                overlap_spans=overlap_spans,
+                difference_spans=difference_spans,
             )
         )
     cut = len(evidence) > MAX_EVIDENCE or any(len(e.quotes) > MAX_QUOTES for e in evidence)
@@ -440,9 +491,11 @@ def plan_section(view: Gate1View, cite: Citations | None = None) -> PlanSection:
     if view.verdict_label is None and view.pivots_left > 0:
         n = view.pivots_left
         note = REFINE_NOTE.format(times=times(n))
+    restated, restated_spans = rich(view.restated_idea, CAP_TEXT, cite)
     return PlanSection(
         idea=_t(view.idea, CAP_IDEA),
-        restated=_opt(prose(view.restated_idea, cite), CAP_TEXT),
+        restated=restated or None,
+        restated_spans=restated_spans,
         topic=_t(topic_label(view.topic), CAP_SHORT) if view.topic else None,
         key_terms=tuple(_t(k, CAP_SHORT) for k in view.key_terms[:12]),
         questions=tuple(
@@ -500,18 +553,21 @@ def _design_items(
         elif f.check == "overclaiming" and f.origin == "llm":
             llm.append(_finding(f, developer))
 
-    def item(title: str, field: str, body: tuple[str, ...]) -> DesignItem:
-        return DesignItem(title=title, body=body, findings=tuple(by_field.get(field, [])))
+    def item(title: str, field: str, texts: tuple[str, ...]) -> DesignItem:
+        shown = [rich(t, CAP_TEXT, cite) for t in texts]
+        spans = tuple(sp for _, sp in shown) if any(sp for _, sp in shown) else ()
+        return DesignItem(
+            title=title,
+            body=tuple(t for t, _ in shown),
+            body_spans=spans,
+            findings=tuple(by_field.get(field, [])),
+        )
 
     items = [
-        item("Rationale", "rationale", (_t(prose(card.rationale, cite)),)),
-        item("Expected outcome", "expected_outcome", (_t(prose(card.expected_outcome, cite)),)),
-        item("Falsified if", "falsified_if", (_t(prose(card.falsified_if, cite)),)),
-        item(
-            "Threats to validity",
-            "threats_to_validity",
-            tuple(_t(prose(t, cite)) for t in card.threats_to_validity[:10]),
-        ),
+        item("Rationale", "rationale", (card.rationale,)),
+        item("Expected outcome", "expected_outcome", (card.expected_outcome,)),
+        item("Falsified if", "falsified_if", (card.falsified_if,)),
+        item("Threats to validity", "threats_to_validity", tuple(card.threats_to_validity[:10])),
     ]
     if llm:
         items.append(DesignItem(title="Overclaiming (model check)", body=(), findings=tuple(llm)))
@@ -557,10 +613,12 @@ def experiment_section(
         if p.group == "fixed"
     )[:40]
     c = card.counts
+    lead, lead_spans = rich(card.lead or "", CAP_TEXT, cite)
     return ExperimentSection(
         breadcrumb=_t(card.technical_breadcrumb if developer else card.breadcrumb, CAP_SHORT),
         title=_t(card.title, CAP_TEXT),
-        lead=_opt(prose(card.lead or "", cite), CAP_TEXT),
+        lead=lead or None,
+        lead_spans=lead_spans,
         banner=_t(card.banner, CAP_SHORT),
         verdict_line=_t(strip_sources(card.verdict_line), CAP_TEXT),
         design_note=DESIGN_ANYWAY_NOTE if card.design_anyway else None,

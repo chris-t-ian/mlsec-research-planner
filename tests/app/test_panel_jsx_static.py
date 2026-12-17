@@ -168,3 +168,22 @@ def test_the_stepper_is_plain_text_from_props_with_rp_classes() -> None:
     for part in ("ph.label", "ph.note", "ph.status"):
         assert part in text  # label, typed note and status come from props
     assert "key={p.select_rev}" in text  # a stepper-only update keeps the user's tab
+
+
+def test_emphasis_is_rendered_only_as_react_elements_of_text_children() -> None:
+    """Italic and bold come from structured spans (props {t, s}): em / strong React elements
+    whose only child is the text ``sp.t``; no HTML string, no raw-markup property."""
+    text = JSX.read_text()
+    assert "function Rich(" in text
+    assert "<em key={i}>{sp.t}</em>" in text and "<strong key={i}>{sp.t}</strong>" in text
+    assert text.count("<em") == 1 and text.count("<strong") == 1
+    assert "__html" not in text and "createElement" not in text
+    for field in (
+        "overlap_spans",
+        "difference_spans",
+        "restated_spans",
+        "lead_spans",
+        "body_spans",
+    ):
+        assert field in text
+    assert "q.spans" in text

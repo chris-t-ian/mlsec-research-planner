@@ -231,7 +231,7 @@ def evidence_entry_lines(
             f"Difference: {md_text(e.difference, cite)}",
         ]
         for q in e.quotes:
-            text = escape_md(q.text)
+            text = md_text(q.text)
             if q.verified:
                 lines.append(f'- verified: "{text}" ({escape_md(q.passage_id)})')
             else:
