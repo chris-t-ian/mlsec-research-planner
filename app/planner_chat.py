@@ -35,6 +35,7 @@ from placement import detach_from_run_step
 from planner_run import new_run_id, run_planner
 from progress_render import ChainlitLayer, ChainlitStatus, ProgressSink, QuietLayer
 from run_end import RUN_FAILED, SETUP_ERROR, run_end_markdown
+from shown import card_texts, gate1_texts
 
 from mlsec_planner.agent.planner.wiring import Wiring, build_graph_deps
 from mlsec_planner.config import ConfigError, Settings, get_settings
@@ -218,13 +219,14 @@ async def handle_idea(idea: str) -> None:
     async def gate1(request: Gate1Request) -> Gate1Decision:
         view = build_gate1_view(request)
         tracker.gate1_open(view.verdict_label is not None)
+        cite = citations.for_display((e.paper_id for e in view.evidence), gate1_texts(view))
         if panel is not None:
-            await panel.gate1(view, citations.current)
+            await panel.gate1(view, cite)
 
         async def show() -> None:
             if view.verdict_label is not None:
                 await sink.say_verdict(verdict_head(view.verdict_label))
-            await send_plan_copy(view, developer, citations.current)
+            await send_plan_copy(view, developer, cite)
 
         await sink.suspend(show)  # close the open steps, then copy, status, gate message
         decision = await ask_gate1(request, on_timeout)
@@ -244,9 +246,10 @@ async def handle_idea(idea: str) -> None:
     async def gate2(request: Gate2Request) -> Gate2Decision:
         card = build_card(request)
         tracker.gate2_open()
+        cite = citations.for_display((e.paper_id for e in card.evidence), card_texts(card))
         if panel is not None:
-            await panel.gate2(card, request.assessment, citations.current)
-        await sink.suspend(lambda: show_card(card, developer, citations.current))
+            await panel.gate2(card, request.assessment, cite)
+        await sink.suspend(lambda: show_card(card, developer, cite))
         decision = await ask_gate2(request, on_timeout, card)
         tracker.gate2_decided(
             str(decision.action), card.revision + 1, card.revision + card.revisions_left

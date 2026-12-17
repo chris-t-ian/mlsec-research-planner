@@ -397,3 +397,130 @@ async def test_the_gate_closures_use_the_citations_of_the_state(
     assert seen["copy_cite"].label(PAPER_A) == "Ward 2025"
     gate2_views = [v for v in layer.views if v.verdict is not None]
     assert gate2_views[0].verdict.evidence[0].label == "Ward 2025"
+
+
+# --------------------------------------------------------------------------- anchors, scope
+
+
+@pytest.mark.parametrize(
+    ("passage", "expected"),
+    [
+        ("arxiv:2501.00001#abstract", "Ward 2025, abstract"),
+        ("arxiv:2501.00001#3", "Ward 2025, 3"),
+        ("arxiv:2501.00001", "Ward 2025"),  # no '#': just the label
+        ("arxiv:2501.00001#", "Ward 2025"),
+        ("arxiv:2501.00001#\\emph{sec}‮<b>\x00", "Ward 2025, sec<b>"),
+        ("arxiv:2501.00001#" + "x" * 500, "Ward 2025, " + "x" * 40),
+        ("arxiv:2599.99999#abstract", "arxiv:2599.99999#abstract"),  # unknown: plain
+    ],
+)
+def test_anchor(passage: str, expected: str) -> None:
+    cites = Citations.from_papers([paper("arxiv:2501.00001", authors=["A Ward"], year=2025)])
+    assert cites.anchor(passage) == expected
+
+
+def test_hostile_location_is_safe_in_panel_and_chat() -> None:
+    from panel_model import _quote
+
+    hostile = "arxiv:2501.00001#[x](https://evil.example/a)‮"
+    cites = Citations.from_papers([paper("arxiv:2501.00001", authors=["A Ward"], year=2025)])
+    q = SimpleNamespace(passage_id=hostile, text="t", verified=True)
+    item = _quote(q, cites)
+    assert panel_text(item.source, 200) == item.source and "‮" not in item.source
+    assert item.passage_id.startswith("arxiv:2501.00001#")
+    assert "](" not in escape_md(cites.anchor(hostile)).replace("\\](", "")
+
+
+def _assessment_for(pid: str) -> Any:
+    out = novelty_out(
+        closest_work=[
+            closest_work_data(
+                paper_id=pid, quotes=[{"passage_id": f"{pid}#abstract", "quote": "q"}]
+            )
+        ]
+    )
+    return assessment(judgement=out, judged_paper_ids=[pid])
+
+
+def test_quote_anchor_in_panel_and_chat_uses_the_label_and_keeps_the_id_for_developers() -> None:
+    from contract_factories import PASSAGE_A
+
+    a = assessment(
+        judgement=novelty_out(
+            closest_work=[closest_work_data(quotes=[{"passage_id": PASSAGE_A, "quote": "q"}])]
+        )
+    )
+    cites = Citations.from_papers([paper(PAPER_A, authors=["Alice Ward"], year=2025)])
+    gate = build_gate1_view(gate1_request(assessment=a))
+    q = with_gate1(start_view("i"), gate, cites).verdict.evidence[0].quotes[0]  # type: ignore[union-attr]
+    assert q.source == "Ward 2025, 0" and q.passage_id == PASSAGE_A
+    user = gate1_markdown(gate, cite=cites)
+    dev = gate1_markdown(gate, developer=True, cite=cites)
+    assert "(Ward 2025, 0)" in user and escape_md(PAPER_A) not in user.replace(
+        escape_md(PASSAGE_A), ""
+    )
+    assert f"(Ward 2025, 0 ({escape_md(PASSAGE_A)}))" in dev
+    plain = gate1_markdown(gate)
+    assert escape_md(PASSAGE_A) in plain
+
+
+def test_suffixes_only_among_the_papers_shown() -> None:
+    a = paper("arxiv:2501.00001", authors=["Alice Ward"], year=2025)
+    b = paper("arxiv:2501.00002", authors=["Alice Ward"], year=2025)
+    c = paper("arxiv:2501.00003", authors=["Alice Ward"], year=2025)
+    all_ = Citations.from_papers([a, b, c])
+    assert all_.label("arxiv:2501.00001") == "Ward 2025a"  # everything retrieved: ambiguous
+    one = all_.scoped(["arxiv:2501.00002"])
+    assert one.label("arxiv:2501.00002") == "Ward 2025"  # a lone Ward paper is shown
+    two = all_.scoped(["arxiv:2501.00001", "arxiv:2501.00003"])
+    assert (two.label("arxiv:2501.00001"), two.label("arxiv:2501.00003")) == (
+        "Ward 2025a",
+        "Ward 2025b",
+    )
+    assert Citations.from_papers([a, b], shown=[]).label("arxiv:2501.00001") == "Ward 2025"
+
+
+def test_store_scopes_labels_to_the_gate_evidence() -> None:
+    store = CitationStore()
+    store.set_papers(
+        [
+            paper("arxiv:2501.00001", authors=["Alice Ward"], year=2025),
+            paper("arxiv:2501.00002", authors=["Alice Ward"], year=2025),
+        ]
+    )
+    assert store.for_display(["arxiv:2501.00002"]).label("arxiv:2501.00002") == "Ward 2025"
+
+
+def test_a_prose_only_paper_never_shares_a_label_with_a_shown_paper() -> None:
+    a = paper("arxiv:2501.00001", authors=["Alice Ward", "Cy Fox"], year=2025)
+    b = paper("arxiv:2501.00002", authors=["Alice Ward", "Cy Fox"], year=2025)
+    text = "Unlike arxiv:2501.00002, we use TVAE."
+    for papers in ([a, b], [b, a]):
+        base = Citations.from_papers(papers)
+        scoped = base.scoped(["arxiv:2501.00001"], [text])
+        la, lb = scoped.label("arxiv:2501.00001"), scoped.label("arxiv:2501.00002")
+        assert la != lb and {la, lb} == {"Ward and Fox 2025a", "Ward and Fox 2025b"}
+        assert scoped.apply(text) == f"Unlike ({lb}), we use TVAE."
+        again = base.scoped(["arxiv:2501.00001"], [text])  # deterministic
+        assert (again.label("arxiv:2501.00001"), again.label("arxiv:2501.00002")) == (la, lb)
+    # not named in any text: the shown paper stays unsuffixed; the other one is unlabelled-ambiguous
+    lone = Citations.from_papers([a, b]).scoped(["arxiv:2501.00001"], ["no ids"])
+    assert lone.label("arxiv:2501.00001") == "Ward and Fox 2025"
+
+
+def test_alt_id_mentions_count_as_references() -> None:
+    a = paper("arxiv:2501.00001", authors=["Alice Ward"], year=2025)
+    b = paper("arxiv:2501.00002", alt_ids=["doi:10.1234/b"], authors=["Alice Ward"], year=2025)
+    s = Citations.from_papers([a, b]).scoped(["arxiv:2501.00001"], ["see doi:10.1234/b"])
+    assert s.label("arxiv:2501.00001") != s.label("arxiv:2501.00002")
+    assert s.label("doi:10.1234/b") == s.label("arxiv:2501.00002")
+
+
+def test_the_gate_closures_name_prose_papers_in_the_scope() -> None:
+    from shown import card_texts, evidence_texts, gate1_texts
+
+    a = _assessment()
+    gate = build_gate1_view(gate1_request(assessment=a))
+    assert PAPER_B in " ".join(gate1_texts(gate))
+    assert PAPER_B in " ".join(evidence_texts(gate.evidence))
+    assert PAPER_B in " ".join(card_texts(build_card(mia_request(assessment=a))))

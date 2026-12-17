@@ -177,7 +177,7 @@ function VerdictTab({ verdict, developer }) {
               <div key={j} className={q.verified ? "rp-quote" : "rp-quote rp-struck"}>
                 <Rich text={q.text} spans={q.spans} />
                 <div className="rp-quote-meta">
-                  <span className="rp-muted">({q.passage_id})</span>{" "}
+                  <span className="rp-muted">({developer ? q.passage_id : q.source || q.passage_id})</span>{" "}
                   <Badge variant={q.verified ? "secondary" : "outline"}>
                     {q.verified ? "verified" : "not found in source"}
                   </Badge>

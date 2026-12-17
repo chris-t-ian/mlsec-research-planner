@@ -8,6 +8,7 @@ this output. Panel side: ``panel_model`` builds structured segments from the sam
 from __future__ import annotations
 
 import re
+from typing import Any
 
 from citations import Citations
 from display_text import latex_segments
@@ -71,3 +72,23 @@ def md_inline(text: str, cite: Citations | None = None) -> str:
     paragraph break would split the item and detach its flag."""
     segs = [(style, t.replace("\n", " ")) for style, t in latex_segments(prose(text, cite))]
     return _md_paragraph(segs) if any(t.strip() for _, t in segs) else ""
+
+
+def evidence_texts(evidence: Any) -> list[str]:
+    """The prose of the closest-work entries (where paper ids can be named)."""
+    return [t for e in evidence for t in (e.overlap, e.difference)]
+
+
+def gate1_texts(view: Any) -> list[str]:
+    return [*evidence_texts(view.evidence), view.restated_idea]
+
+
+def card_texts(card: Any) -> list[str]:
+    return [
+        *evidence_texts(card.evidence),
+        card.lead or "",
+        card.rationale,
+        card.expected_outcome,
+        card.falsified_if,
+        *card.threats_to_validity,
+    ]
