@@ -95,8 +95,39 @@ async def send_settings() -> None:
     set_developer_view(settings.get(DEVELOPER_KEY))
 
 
+PANEL_KEY = "research_panel"
+SHOW_PANEL_ACTION = "show_panel"
+SHOW_PANEL_LABEL = "Show panel"
+NO_PANEL_LINE = "The workspace is only available while the run is open."
+
+
+def show_panel_actions() -> list[cl.Action]:
+    """The "Show panel" button for a NEW milestone or run-end message. Never for an
+    AskActionMessage (the button would answer the gate); buttons on older messages grey out
+    once an ask is answered."""
+    return [cl.Action(name=SHOW_PANEL_ACTION, payload={}, label=SHOW_PANEL_LABEL)]
+
+
+def _remember_panel(panel: PanelController | None) -> None:
+    try:
+        cl.user_session.set(PANEL_KEY, panel)
+    except Exception:  # no session (tests)
+        logger.debug("No session to keep the panel in")
+
+
+async def show_panel() -> None:
+    """Callback of the "Show panel" button: send the controller's current view again under a
+    new key (no LLM, no core call). Without a panel for this session: one fixed line."""
+    try:
+        panel = cl.user_session.get(PANEL_KEY)
+    except Exception:
+        panel = None
+    if panel is None or not await panel.reshow():
+        await cl.Message(content=NO_PANEL_LINE).send()
+
+
 async def send_milestone(text: str) -> None:
-    await cl.Message(content=text).send()
+    await cl.Message(content=text, actions=show_panel_actions()).send()
 
 
 def wiring_factory(
@@ -219,6 +250,7 @@ async def handle_idea(idea: str) -> None:
             demo=settings.llm.replay_mode == "replay",
             developer=developer,
         )
+        _remember_panel(panel)
         await panel.start(checked.text)
         state = await run_planner(
             settings,
@@ -267,7 +299,7 @@ async def handle_idea(idea: str) -> None:
         sink.replay_miss_seen,
         getattr(sink, "replay_miss_step", None),
     )
-    await cl.Message(content=end).send()
+    await cl.Message(content=end, actions=show_panel_actions()).send()
     if commit_failed:
         await cl.Message(content=RECORD_COMMIT_ERROR).send()
 
@@ -282,6 +314,7 @@ async def end_panel(
 ) -> None:
     """Rows 12 to 14: the banner of the panel at the end of a run (fixed lines only)."""
     if setup_failed:
+        _remember_panel(None)
         await panel.close()  # setup errors before the run keep the panel closed
         return
     if failure is None and state is None:  # cancelled (the stop button): stopped by the user

@@ -391,7 +391,7 @@ def test_gate2_text_counts_and_revisions() -> None:
 
     two = actions_text(build_card(mia_request()))
     assert two.startswith("The experiment plan is ready for your review (tab Experiment): ")
-    assert "checks passed, 1 warnings, 0 blockers. Nothing was executed." in two
+    assert "checks passed, 1 warning, 0 blockers. Nothing was executed." in two
     assert two.endswith("You can send it back to the designer 2 more times.")
     one = actions_text(build_card(mia_request(revisions_left=1)))
     assert one.endswith("1 more time.")
@@ -432,3 +432,40 @@ def test_no_check_row_id_in_user_view_markdown_or_panel_props() -> None:
     tags = [n.tag.text for n in spec.nodes if n.tag]
     assert tags and not row_id.search(" ".join(tags)), tags
     assert pipeline_spec(build_card(stub_request())) is None  # a stub has no diagram
+
+
+@pytest.mark.parametrize(
+    ("n", "word", "text"),
+    [(0, "warning", "0 warnings"), (1, "warning", "1 warning"), (2, "warning", "2 warnings"),
+     (0, "blocker", "0 blockers"), (1, "blocker", "1 blocker"), (2, "check", "2 checks")],
+)  # fmt: skip
+def test_plural(n: int, word: str, text: str) -> None:
+    from card_model import plural
+
+    assert plural(n, word) == text
+
+
+@pytest.mark.parametrize(
+    ("n", "text"), [(1, "1 more time"), (2, "2 more times"), (0, "0 more times")]
+)
+def test_times(n: int, text: str) -> None:
+    from card_model import times
+
+    assert times(n) == text
+
+
+@pytest.mark.parametrize("warnings", [0, 1, 2])
+def test_counts_wording_in_gate2_text_card_header_and_panel(warnings: int) -> None:
+    from card_markdown import actions_text, card_markdown
+    from panel_model import start_view, with_gate2
+
+    req = mia_request()
+    card = build_card(req)
+    card = card.model_copy(
+        update={"counts": card.counts.model_copy(update={"warnings": warnings, "blockers": 1})}
+    )
+    word = "warning" if warnings == 1 else "warnings"
+    assert f"{warnings} {word}, 1 blocker." in actions_text(card)
+    assert f"· {warnings} {word} · 1 blocker" in card_markdown(card)
+    props = with_gate2(start_view("i"), card, req.assessment).to_props()
+    assert props["experiment"]["count_labels"][1:] == [f"{warnings} {word}", "1 blocker"]

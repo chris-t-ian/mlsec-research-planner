@@ -513,6 +513,16 @@ def _plural(n: int, word: str) -> str:
     return f"{n} {word}" if n == 1 else f"{n} {word}s"
 
 
+def plural(n: int, word: str) -> str:
+    """ "1 warning", "0 warnings", "2 warnings" (regular nouns)."""
+    return _plural(n, word)
+
+
+def times(n: int) -> str:
+    """ "1 more time", "2 more times"."""
+    return f"{n} more {'time' if n == 1 else 'times'}"
+
+
 def range_in_words(info: FieldInfo) -> str:
     """Allowed range in words from the field metadata: "10 to 2,000", "one of: tvae, ctgan",
     "at least 3 values". A regex pattern is never part of it."""

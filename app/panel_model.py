@@ -24,9 +24,17 @@ from enum import StrEnum
 from typing import Any, Literal
 
 from card_markdown import _DESIGN_FIELDS, _ID_PREFIX, PARAM_INTRO, compute_value
-from card_model import STATUS_WORD, ExperimentCard, FindingView, check_label, topic_label
+from card_model import (
+    STATUS_WORD,
+    ExperimentCard,
+    FindingView,
+    check_label,
+    plural,
+    times,
+    topic_label,
+)
 from demo_mode import REPLAY_MISS_LINE
-from gate1_model import Gate1View, question_label
+from gate1_model import Gate1View, question_label, strip_sources
 from pydantic import BaseModel, ConfigDict
 from run_end import RUN_FAILED, SETUP_ERROR, STATUS_LINES, TIMEOUT_STOP_LINE
 
@@ -56,7 +64,7 @@ BANNER_REPLANNING = "Planning again"
 BANNER_REVISING = "Revision in progress. This is the previous version."
 BANNER_WRITING = "Writing the report"
 MORE_IN_REPORT = "More entries are in the report."
-REFINE_NOTE = "You can refine the idea {n} more {times} after a verdict."
+REFINE_NOTE = "You can refine the idea {times} after a verdict."
 DESIGN_ANYWAY_NOTE = (
     "Design anyway: the verdict is already done; you chose to design it as a replication."
 )
@@ -241,6 +249,7 @@ class ExperimentSection(_Frozen):
     passed: int
     warnings: int
     blockers: int
+    count_labels: tuple[str, str, str]  # "2 passed", "1 warning", "0 blockers"
     run_grid: str | None
     quote_blockers: tuple[FindingItem, ...]
     checks: tuple[CheckItem, ...]
@@ -384,7 +393,7 @@ def verdict_section(label: str, confidence: str | None, evidence: Any) -> Verdic
     items, more = _evidence(evidence)
     kind = verdict_kind(label)
     return VerdictSection(
-        head=_t(label, CAP_TEXT),
+        head=_t(strip_sources(label), CAP_TEXT),
         confidence=_opt(confidence, CAP_SHORT),
         help=VERDICT_HELP.get(kind) if kind else None,
         evidence=items,
@@ -411,7 +420,7 @@ def plan_section(view: Gate1View) -> PlanSection:
     note = None
     if view.verdict_label is None and view.pivots_left > 0:
         n = view.pivots_left
-        note = REFINE_NOTE.format(n=n, times="time" if n == 1 else "times")
+        note = REFINE_NOTE.format(times=times(n))
     return PlanSection(
         idea=_t(view.idea, CAP_IDEA),
         restated=_opt(view.restated_idea, CAP_TEXT),
@@ -530,11 +539,16 @@ def experiment_section(card: ExperimentCard, developer: bool = False) -> Experim
         title=_t(card.title, CAP_TEXT),
         lead=_opt(card.lead, CAP_TEXT),
         banner=_t(card.banner, CAP_SHORT),
-        verdict_line=_t(card.verdict_line, CAP_TEXT),
+        verdict_line=_t(strip_sources(card.verdict_line), CAP_TEXT),
         design_note=DESIGN_ANYWAY_NOTE if card.design_anyway else None,
         passed=c.passed,
         warnings=c.warnings,
         blockers=c.blockers,
+        count_labels=(
+            f"{c.passed} passed",
+            plural(c.warnings, "warning"),
+            plural(c.blockers, "blocker"),
+        ),
         run_grid=_opt(card.run_grid, CAP_SHORT),
         quote_blockers=tuple(_finding(f, developer) for f in card.quote_blockers[:MAX_FINDINGS]),
         checks=tuple(

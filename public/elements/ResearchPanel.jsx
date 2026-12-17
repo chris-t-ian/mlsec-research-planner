@@ -55,7 +55,7 @@ function PlanTab({ plan }) {
   return (
     <div>
       <Section title="Your idea">
-        <p className="rp-text">{plan.idea}</p>
+        <p className="rp-text rp-lead">{plan.idea}</p>
       </Section>
       {plan.restated ? (
         <Section title="How I understood it">
@@ -73,12 +73,16 @@ function PlanTab({ plan }) {
         </Section>
       ) : null}
       {plan.questions && plan.questions.length > 0 ? (
-        <Section title="Sub-questions">
+        <Section title="Questions">
           {plan.questions.map((q, i) => (
-            <div key={i} className="rp-card">
-              <div className="rp-strong">
-                {q.label}: {q.question}
+            <div key={i} className="rp-card rp-question">
+              <div className="rp-question-head">
+                <span className="rp-number">{i + 1}</span>
+                <span className="rp-strong">
+                  {q.label}: {q.question}
+                </span>
               </div>
+              <div className="rp-muted">Queries</div>
               <Lines items={q.queries} />
               <div className="rp-muted">Why: {q.why}</div>
             </div>
@@ -103,22 +107,29 @@ function PlanTab({ plan }) {
 function VerdictTab({ verdict }) {
   return (
     <div>
-      <div className="rp-verdict">{verdict.head}</div>
+      <div className="rp-verdict-head">{verdict.head}</div>
       {verdict.confidence ? <div className="rp-muted">Confidence: {verdict.confidence}</div> : null}
-      {verdict.help ? <p className="rp-text">{verdict.help}</p> : null}
+      {verdict.help ? <p className="rp-text rp-help">{verdict.help}</p> : null}
       <Section title="Closest work">
         {verdict.no_evidence ? <p className="rp-muted">No closest work cited.</p> : null}
         {(verdict.evidence || []).map((e, i) => (
           <div key={i} className="rp-card">
             <div className="rp-strong">{e.paper_id}</div>
-            <div>Overlap: {e.overlap}</div>
-            <div>Difference: {e.difference}</div>
+            <div>
+              <span className="rp-label">Overlap:</span> {e.overlap}
+            </div>
+            <div>
+              <span className="rp-label">Difference:</span> {e.difference}
+            </div>
             {(e.quotes || []).map((q, j) => (
               <div key={j} className={q.verified ? "rp-quote" : "rp-quote rp-struck"}>
-                <span>{q.text}</span>{" "}
-                <span className="rp-muted">
-                  ({q.passage_id}) {q.verified ? "verified" : "not found in source"}
-                </span>
+                <span>{q.text}</span>
+                <div className="rp-quote-meta">
+                  <span className="rp-muted">({q.passage_id})</span>{" "}
+                  <Badge variant={q.verified ? "secondary" : "outline"}>
+                    {q.verified ? "verified" : "not found in source"}
+                  </Badge>
+                </div>
               </div>
             ))}
           </div>
@@ -129,31 +140,35 @@ function VerdictTab({ verdict }) {
   )
 }
 
-function ParamTable({ rows, withRange }) {
+function Row({ label, value, allowed, why, check }) {
   return (
-    <div className="rp-table-wrap">
-      <table className="rp-table">
-        <thead>
-          <tr>
-            <th>Parameter</th>
-            <th>Value</th>
-            {withRange ? <th>Allowed range</th> : null}
-            {withRange ? <th>Why this range</th> : null}
-            {withRange ? <th>Check</th> : null}
-          </tr>
-        </thead>
-        <tbody>
-          {(rows || []).map((r, i) => (
-            <tr key={i}>
-              <td>{r.label}</td>
-              <td>{r.value}</td>
-              {withRange ? <td>{r.range}</td> : null}
-              {withRange ? <td>{r.why}</td> : null}
-              {withRange ? <td>{r.check}</td> : null}
-            </tr>
-          ))}
-        </tbody>
-      </table>
+    <div className="rp-row">
+      <div className="rp-row-label">{label}</div>
+      {value ? <div className="rp-row-value">{value}</div> : null}
+      {allowed ? <div className="rp-muted">Allowed: {allowed}</div> : null}
+      {why ? <div className="rp-muted">Why: {why}</div> : null}
+      {check ? (
+        <div className="rp-row-badge">
+          <Badge variant="outline">{check}</Badge>
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
+function ParamRows({ rows, withRange }) {
+  return (
+    <div className="rp-rows">
+      {(rows || []).map((r, i) => (
+        <Row
+          key={i}
+          label={r.label}
+          value={r.value}
+          allowed={withRange ? r.range : null}
+          why={withRange ? r.why : null}
+          check={withRange ? r.check : null}
+        />
+      ))}
     </div>
   )
 }
@@ -168,27 +183,10 @@ function TechnicalDetails({ tech }) {
         <li>Revision: {tech.revision}</li>
         <li>Check rows: {(tech.check_rows || []).join(", ") || "none"}</li>
       </ul>
-      <div className="rp-table-wrap">
-        <table className="rp-table">
-          <thead>
-            <tr>
-              <th>Field</th>
-              <th>Value</th>
-              <th>Schema bound</th>
-              <th>Set by</th>
-            </tr>
-          </thead>
-          <tbody>
-            {(tech.fields || []).map((f, i) => (
-              <tr key={i}>
-                <td>{f.label}</td>
-                <td>{f.value}</td>
-                <td>{f.range}</td>
-                <td>{f.why}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+      <div className="rp-rows">
+        {(tech.fields || []).map((f, i) => (
+          <Row key={i} label={f.label} value={f.value} allowed={f.range} why={f.why} />
+        ))}
       </div>
     </details>
   )
@@ -197,16 +195,22 @@ function TechnicalDetails({ tech }) {
 function ExperimentTab({ exp }) {
   return (
     <div>
-      <div className="rp-muted">{exp.breadcrumb}</div>
-      <div className="rp-verdict">{exp.title}</div>
-      {exp.lead ? <p className="rp-text">{exp.lead}</p> : null}
-      <div className="rp-banner-box">{exp.banner}</div>
-      <div className="rp-muted">Verdict: {exp.verdict_line}</div>
+      <div className="rp-breadcrumb">{exp.breadcrumb}</div>
+      <div className="rp-title">{exp.title}</div>
+      {exp.lead ? <p className="rp-lead">{exp.lead}</p> : null}
+      <div className="rp-callout">{exp.banner}</div>
+      <div className="rp-text">
+        <span className="rp-label">Verdict:</span> {exp.verdict_line}
+      </div>
       {exp.design_note ? <p className="rp-muted">{exp.design_note}</p> : null}
       <Findings items={exp.quote_blockers} />
-      <p className="rp-text">
-        {exp.passed} passed, {exp.warnings} warnings, {exp.blockers} blockers
-      </p>
+      <div className="rp-chips rp-counts">
+        {(exp.count_labels || []).map((t, i) => (
+          <Badge key={i} variant="secondary">
+            {t}
+          </Badge>
+        ))}
+      </div>
       {exp.run_grid ? <p className="rp-muted">Run grid: {exp.run_grid}</p> : null}
 
       <Section title="Parameters">
@@ -215,36 +219,23 @@ function ExperimentTab({ exp }) {
         {exp.designer_params && exp.designer_params.length > 0 ? (
           <div>
             <div className="rp-strong">Chosen by the designer</div>
-            <ParamTable rows={exp.designer_params} withRange={true} />
+            <ParamRows rows={exp.designer_params} withRange={true} />
           </div>
         ) : null}
         {exp.fixed_params && exp.fixed_params.length > 0 ? (
           <div>
             <div className="rp-strong">Fixed by the template</div>
-            <ParamTable rows={exp.fixed_params} withRange={false} />
+            <ParamRows rows={exp.fixed_params} withRange={false} />
           </div>
         ) : null}
         {exp.compute ? <p className="rp-muted">Compute: {exp.compute}</p> : null}
       </Section>
 
       <Section title="Critic checks">
-        <div className="rp-table-wrap">
-          <table className="rp-table">
-            <thead>
-              <tr>
-                <th>Check</th>
-                <th>Status</th>
-              </tr>
-            </thead>
-            <tbody>
-              {(exp.checks || []).map((c, i) => (
-                <tr key={i}>
-                  <td>{c.label}</td>
-                  <td>{c.status}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        <div className="rp-rows">
+          {(exp.checks || []).map((c, i) => (
+            <Row key={i} label={c.label} value={c.status} />
+          ))}
         </div>
         <Findings items={exp.findings} />
       </Section>
@@ -276,7 +267,7 @@ export default function ResearchPanel() {
   const statusClass = p.state === "stopped" ? "rp-status rp-state-stopped" : "rp-status"
   return (
     <div className="rp-root">
-      <div className="rp-header">
+      <div className="rp-callout rp-header">
         {p.demo ? <Badge variant="secondary">Demo run</Badge> : null}
         <span className={statusClass}>{p.banner}</span>
       </div>
