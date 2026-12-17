@@ -96,7 +96,7 @@ a.element-link:focus-visible {
 
 /* Research workspace panel (public/elements/ResearchPanel.jsx). Tailwind utility classes are
    not applied inside custom elements (spike K2), so the panel uses rp- rules with the theme
-   variables. No horizontal scrolling: long words wrap, tables scroll inside their own box. */
+   variables. No horizontal scrolling: long words wrap, parameters, checks and details are stacked rows (no tables). */
 .rp-root {
   box-sizing: border-box;
   width: 100%;
