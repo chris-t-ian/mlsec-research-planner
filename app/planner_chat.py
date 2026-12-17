@@ -126,8 +126,28 @@ async def show_panel() -> None:
         await cl.Message(content=NO_PANEL_LINE).send()
 
 
+LAST_ACTION_KEY = "show_panel_message"
+
+
+async def send_with_panel_action(text: str) -> None:
+    """Send ``text`` with the "Show panel" button and take the button off the message that had
+    it before: only the newest message carries it (``Message.remove_actions``, Chainlit 2.12)."""
+    message = cl.Message(content=text, actions=show_panel_actions())
+    await message.send()
+    try:
+        previous = cl.user_session.get(LAST_ACTION_KEY)
+        cl.user_session.set(LAST_ACTION_KEY, message)
+    except Exception:  # no session (tests): nothing to remember
+        previous = None
+    if previous is not None:
+        try:
+            await previous.remove_actions()
+        except Exception:  # a stale button is clutter, never an error
+            logger.exception("Removing the old Show panel button failed")
+
+
 async def send_milestone(text: str) -> None:
-    await cl.Message(content=text, actions=show_panel_actions()).send()
+    await send_with_panel_action(text)
 
 
 def wiring_factory(
@@ -268,12 +288,12 @@ async def handle_idea(idea: str) -> None:
     except ReplayMissError:  # by type; GuardedReplayMissError is a subclass
         logger.warning("Planner run stopped: step not recorded for demo mode")
         failure = StopReason.REPLAY_MISS
-        await cl.Message(content=REPLAY_MISS_LINE).send()
+        await _end_line(REPLAY_MISS_LINE, panel)
         return
     except Exception:
         logger.exception("Planner run failed")
         failure = StopReason.ERROR
-        await cl.Message(content=RUN_FAILED).send()
+        await _end_line(RUN_FAILED, panel)
         return
     finally:
         sink.completed = state is not None and state.get("status") == RunStatus.COMPLETED
@@ -299,9 +319,17 @@ async def handle_idea(idea: str) -> None:
         sink.replay_miss_seen,
         getattr(sink, "replay_miss_step", None),
     )
-    await cl.Message(content=end, actions=show_panel_actions()).send()
+    await send_with_panel_action(end)
     if commit_failed:
         await cl.Message(content=RECORD_COMMIT_ERROR).send()
+
+
+async def _end_line(text: str, panel: PanelController | None) -> None:
+    """A friendly end line; it carries "Show panel" only while a panel is open."""
+    if panel is not None and panel.opened:
+        await send_with_panel_action(text)
+    else:
+        await cl.Message(content=text).send()
 
 
 async def end_panel(
