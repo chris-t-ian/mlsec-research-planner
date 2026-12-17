@@ -16,6 +16,8 @@ from card_model import (
     FindingView,
     ParamRow,
     check_label,
+    plural,
+    times,
 )
 
 from mlsec_planner.agent.planner.report_markdown import escape_md
@@ -69,7 +71,10 @@ def header_block(card: ExperimentCard, developer: bool = False) -> str:
     for f in card.quote_blockers:
         lines += ["", _finding_line(f, developer)]
     c = card.counts
-    lines += ["", f"{c.passed} passed · {c.warnings} warnings · {c.blockers} blockers"]
+    lines += [
+        "",
+        f"{c.passed} passed · {plural(c.warnings, 'warning')} · {plural(c.blockers, 'blocker')}",
+    ]
     if card.run_grid:
         lines += ["", f"Run grid: {card.run_grid}"]
     return "\n".join(lines)
@@ -225,12 +230,12 @@ def evidence_block(card: ExperimentCard) -> str:
 def actions_text(card: ExperimentCard) -> str:
     c = card.counts
     text = (
-        f"The experiment plan is ready for your review (tab Experiment): {c.passed} checks "
-        f"passed, {c.warnings} warnings, {c.blockers} blockers. Nothing was executed."
+        f"The experiment plan is ready for your review (tab Experiment): "
+        f"{plural(c.passed, 'check')} passed, {plural(c.warnings, 'warning')}, "
+        f"{plural(c.blockers, 'blocker')}. Nothing was executed."
     )
     if card.revisions_left > 0:
-        n = card.revisions_left
-        text += f" You can send it back to the designer {n} more {'time' if n == 1 else 'times'}."
+        text += f" You can send it back to the designer {times(card.revisions_left)}."
     elif card.revise_note:
         text += f" {card.revise_note}"
     return f"{error_block(card)}\n\n{text}" if card.error else text

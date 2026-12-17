@@ -205,9 +205,11 @@ function ExperimentTab({ exp }) {
       {exp.design_note ? <p className="rp-muted">{exp.design_note}</p> : null}
       <Findings items={exp.quote_blockers} />
       <div className="rp-chips rp-counts">
-        <Badge variant="secondary">{exp.passed} passed</Badge>
-        <Badge variant="secondary">{exp.warnings} warnings</Badge>
-        <Badge variant="secondary">{exp.blockers} blockers</Badge>
+        {(exp.count_labels || []).map((t, i) => (
+          <Badge key={i} variant="secondary">
+            {t}
+          </Badge>
+        ))}
       </div>
       {exp.run_grid ? <p className="rp-muted">Run grid: {exp.run_grid}</p> : null}
 
