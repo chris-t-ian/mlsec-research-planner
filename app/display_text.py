@@ -400,4 +400,5 @@ def cap_segments(segs: Sequence[Segment], limit: int) -> tuple[Segment, ...]:
 
 def latex_plain(text: str, limit: int | None = None) -> str:
     """The cleaned text without any styling."""
-    return "".join(t for _, t in latex_segments(text, limit)).replace("\n", " ")
+    plain = "".join(t for _, t in latex_segments(text, limit))
+    return re.sub(r"[ ]*\n\s*", " ", plain)  # line and paragraph breaks are one blank

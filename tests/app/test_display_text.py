@@ -34,7 +34,7 @@ from panel_model import (
     with_gate1,
     with_gate2,
 )
-from shown import md_text
+from shown import md_inline, md_text
 
 COMMAND = re.compile(r"\\[A-Za-z]")
 
@@ -401,7 +401,7 @@ def test_paragraph_breaks_survive_in_the_chat_text_and_a_single_break_is_a_blank
     assert md_text("a\r\n\r\n- b") == "a\n\n\\- b"  # each paragraph is escaped on its own
     assert md_text("a \\emph{b\n\nc} d") == "a *b*\n\n*c* d"
     assert md_text("\n\n") == ""
-    assert latex_plain("a\n\nb") == "a  b"  # plain text (panel, labels): blanks
+    assert latex_plain("a\n\nb") == "a b"  # plain text (panel, labels): one blank
 
 
 def test_panel_text_is_single_line() -> None:
@@ -421,3 +421,39 @@ def test_panel_text_is_single_line() -> None:
 )
 def test_a_literal_backslash_keeps_the_word(text: str, expected: str) -> None:
     assert latex_plain(text) == expected
+
+
+def test_inline_slots_stay_on_one_line_and_the_flag_stays_with_the_quote() -> None:
+    from contract_factories import closest_work_data
+    from markdown_it import MarkdownIt
+
+    two = "The attack fails on all models.\n\nWe report it as future work."
+    assert md_inline(two) == "The attack fails on all models. We report it as future work."
+    assert "\n" not in md_inline(r"a \emph{b\n\nc}")
+    a = assessment(
+        judgement=novelty_out(
+            closest_work=[
+                closest_work_data(
+                    overlap=two,
+                    quotes=[{"passage_id": f"{PAPER_A}#0", "quote": two}],
+                )
+            ]
+        )
+    )
+    failed = a.model_copy(update={"failed_quotes": [a.judgement.closest_work[0].quotes[0]]})
+    gate = build_gate1_view(gate1_request(assessment=failed))
+    text = gate1_markdown(gate)
+    [line] = [x for x in text.split("\n") if "not found in source" in x]
+    assert line.startswith('- ~~"') and 'future work."~~ not found in source' in line
+    html = MarkdownIt("commonmark").enable(["table", "strikethrough"]).render(text)
+    assert "<s>" in html and "</s> not found in source" in html
+    card = build_card(mia_request(assessment=failed)).model_copy(
+        update={"threats_to_validity": ("one\n\ntwo", "three")}
+    )
+    out = card_markdown(card)
+    assert "- one two\n- three" in out
+    html = MarkdownIt("commonmark").enable(["table", "strikethrough"]).render(out)
+    assert "<li>one two</li>" in html
+    # whole-block fields keep their paragraphs
+    card2 = card.model_copy(update={"rationale": "p1\n\np2"})
+    assert "p1\n\np2" in card_markdown(card2)

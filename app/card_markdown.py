@@ -20,7 +20,7 @@ from card_model import (
     times,
 )
 from citations import Citations
-from shown import md_text
+from shown import md_inline, md_text
 
 from mlsec_planner.agent.planner.report_markdown import escape_md
 
@@ -202,7 +202,7 @@ def design_block(
     lines += ["", "**Falsified if**", ""]
     lines += with_findings("falsified_if", md_text(card.falsified_if, cite))
     lines += ["", "**Threats to validity**", ""]
-    lines += [f"- {md_text(t, cite)}" for t in card.threats_to_validity]
+    lines += [f"- {md_inline(t, cite)}" for t in card.threats_to_validity]
     lines += [_finding_line(f, developer) for f in by_field.get("threats_to_validity", [])]
     if llm:
         lines += ["", "**Overclaiming (LLM check)**", ""]
@@ -226,12 +226,12 @@ def evidence_entry_lines(
             "",
             f"**{heading}**",
             "",
-            f"Overlap: {md_text(e.overlap, cite)}",
+            f"Overlap: {md_inline(e.overlap, cite)}",
             "",
-            f"Difference: {md_text(e.difference, cite)}",
+            f"Difference: {md_inline(e.difference, cite)}",
         ]
         for q in e.quotes:
-            text = md_text(q.text)
+            text = md_inline(q.text)
             if q.verified:
                 lines.append(f'- verified: "{text}" ({escape_md(q.passage_id)})')
             else:

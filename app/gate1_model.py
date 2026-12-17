@@ -14,7 +14,7 @@ from card_markdown import evidence_entry_lines, strip_sources
 from card_model import EvidenceView, evidence_views, topic_label
 from citations import Citations
 from pydantic import BaseModel, ConfigDict
-from shown import md_text
+from shown import md_inline
 
 from mlsec_planner.agent.planner.report_markdown import escape_md
 from mlsec_planner.contracts import Gate1Decision, Gate1Request
@@ -122,7 +122,7 @@ def gate1_markdown(view: Gate1View, developer: bool = False, cite: Citations | N
         "",
         f"**Idea:** {escape_md(view.idea)}",
         "",
-        f"**Restated:** {md_text(view.restated_idea, cite)}",
+        f"**Restated:** {md_inline(view.restated_idea, cite)}",
         "",
         f"**Topic:** {topic}",
         "",

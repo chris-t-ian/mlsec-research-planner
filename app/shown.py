@@ -63,3 +63,11 @@ def md_text(text: str, cite: Citations | None = None) -> str:
     if not paras:
         return ""
     return "\n\n".join(_md_paragraph(p) for p in paras)
+
+
+def md_inline(text: str, cite: Citations | None = None) -> str:
+    """Like ``md_text`` but always ONE line (every line break is a blank): for list items,
+    quotes and inline label slots ("Overlap:", "- ~~quote~~ not found in source"), where a
+    paragraph break would split the item and detach its flag."""
+    segs = [(style, t.replace("\n", " ")) for style, t in latex_segments(prose(text, cite))]
+    return _md_paragraph(segs) if any(t.strip() for _, t in segs) else ""
