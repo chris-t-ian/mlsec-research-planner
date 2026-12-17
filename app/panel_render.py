@@ -38,7 +38,8 @@ from mlsec_planner.contracts import NoveltyAssessment
 logger = logging.getLogger("app.panel")
 
 PANEL_TITLE = "Research workspace"
-ELEMENT_NAME = "ResearchPanel"
+ELEMENT_NAME = "Workspace"
+PANEL_ELEMENT_ID = "research-panel"  # one side element per session, shared by every run
 
 # Minimum time between two consecutive ``set_elements`` calls of one run. Every call closes and
 # reopens the sidebar (spike K1); a second call that arrives during that animation leaves the
@@ -58,20 +59,29 @@ class PanelLayer(Protocol):
 
 
 class ChainlitPanel:
-    """One ``cl.CustomElement`` (id fixed per run) in the element sidebar."""
+    """One ``cl.CustomElement`` (id fixed per session) in the element sidebar.
+
+    ``display="side"`` is required: the Chainlit 2.12.0 message list closes the sidebar on every
+    change of the session elements unless an element has display "side", and it shows ALL side
+    elements. So there must be exactly one side element per session: every run and every update
+    uses the same ``element_id`` (the frontend replaces an element with the same id in place), and
+    ``close`` removes it again.
+    """
 
     def __init__(self, element_id: str) -> None:
         self._id = element_id
 
     async def show(self, view: PanelView, key: str) -> None:
         element = cl.CustomElement(
-            id=self._id, name=ELEMENT_NAME, props=view.to_props(), display="inline"
+            id=self._id, name=ELEMENT_NAME, props=view.to_props(), display="side"
         )
         await cl.ElementSidebar.set_title(PANEL_TITLE)
         await cl.ElementSidebar.set_elements([element], key=key)
 
     async def close(self, key: str) -> None:
         await cl.ElementSidebar.set_elements([], key=key)
+        # the element stays in the session list otherwise (and would keep the sidebar "side")
+        await cl.CustomElement(id=self._id, name=ELEMENT_NAME, props={}, display="side").remove()
 
 
 class PanelController:

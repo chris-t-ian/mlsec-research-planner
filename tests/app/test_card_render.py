@@ -21,3 +21,11 @@ async def test_card_elements_for_mia_and_prose(chainlit_context: None) -> None:
     elements = card_render.card_elements(build_card(mia_request()))
     assert [e.name for e in elements] == ["Pipeline", "Threat model"]
     assert card_render.card_elements(build_card(prose_request())) == []
+
+
+async def test_card_elements_are_inline_never_side(chainlit_context: None) -> None:
+    # the only "side" element of a session is the panel (Chainlit 2.12.0 shows all side elements)
+    import card_render
+
+    elements = card_render.card_elements(build_card(mia_request()))
+    assert elements and all(e.display == "inline" for e in elements)

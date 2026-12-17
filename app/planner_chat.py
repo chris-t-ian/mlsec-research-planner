@@ -28,7 +28,7 @@ from panel_model import (
     StopReason,
     stop_reason_for,
 )
-from panel_render import ChainlitPanel, PanelController
+from panel_render import PANEL_ELEMENT_ID, ChainlitPanel, PanelController
 from placement import detach_from_run_step
 from planner_run import new_run_id, run_planner
 from progress_render import ChainlitLayer, ChainlitStatus, ProgressSink, QuietLayer
@@ -264,7 +264,7 @@ async def handle_idea(idea: str) -> None:
         recording = settings.llm.replay_mode == "record"
         run_id = new_run_id()
         panel = PanelController(
-            ChainlitPanel(f"research-panel-{run_id}"),
+            ChainlitPanel(PANEL_ELEMENT_ID),
             run_id,
             cl.run_sync,
             demo=settings.llm.replay_mode == "replay",

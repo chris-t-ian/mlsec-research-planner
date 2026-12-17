@@ -260,7 +260,7 @@ function ExperimentTab({ exp }) {
   )
 }
 
-export default function ResearchPanel() {
+export default function Workspace() {
   const p = props || {}
   const selected = p.selected || "plan"
   const content = { plan: p.plan, verdict: p.verdict, experiment: p.experiment }

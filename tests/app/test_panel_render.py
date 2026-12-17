@@ -164,6 +164,9 @@ async def test_chainlit_panel_uses_one_element_id_and_a_new_key_each_time(
         def __init__(self, **kw: Any) -> None:
             self.kw = kw
 
+        async def remove(self) -> None:
+            sent.append({"removed": self.kw["id"], "display": self.kw["display"]})
+
     async def set_elements(elements: list[Any], key: str | None = None) -> None:
         sent.append({"elements": elements, "key": key})
 
@@ -182,7 +185,7 @@ async def test_chainlit_panel_uses_one_element_id_and_a_new_key_each_time(
     assert [s["key"] for s in elements] == ["r:1", "r:2", "r:close"]
     shown = [e for s in elements for e in s["elements"]]
     assert {e.kw["id"] for e in shown} == {"panel-1"}  # one element id per run
-    assert all(e.kw["name"] == "ResearchPanel" == pr().ELEMENT_NAME for e in shown)
+    assert all(e.kw["name"] == "Workspace" == pr().ELEMENT_NAME for e in shown)
     assert shown[0].kw["props"] == start_view("idea").model_copy(update={"rev": 1}).to_props()
     assert {s["title"] for s in sent if "title" in s} == {"Research workspace"}
 
@@ -251,3 +254,71 @@ async def test_gap_wait_then_failure_stays_isolated() -> None:
     await c.start("idea")  # fails, is logged, never raises
     await c.finish()
     assert layer.shown == [] and len(clock.sleeps) == 1
+
+
+def _fake_chainlit(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
+    """Fakes cl.CustomElement and the sidebar; ``events`` is the ordered log of what is sent."""
+    import chainlit as cl
+
+    events: list[dict[str, Any]] = []
+
+    class Element:
+        def __init__(self, **kw: Any) -> None:
+            self.kw = kw
+
+        async def remove(self) -> None:
+            events.append({"removed": self.kw["id"]})
+
+    async def set_elements(elements: list[Any], key: str | None = None) -> None:
+        events.append({"set": [e.kw for e in elements], "key": key})
+
+    async def set_title(title: str) -> None:
+        events.append({"title": title})
+
+    monkeypatch.setattr(cl, "CustomElement", Element)
+    monkeypatch.setattr(cl.ElementSidebar, "set_elements", set_elements)
+    monkeypatch.setattr(cl.ElementSidebar, "set_title", set_title)
+    return events
+
+
+async def test_the_panel_element_has_display_side(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Chainlit 2.12.0 closes the sidebar on every session-element change unless an element is "side"
+    events = _fake_chainlit(monkeypatch)
+    c = pr().PanelController(pr().ChainlitPanel(pr().PANEL_ELEMENT_ID), "r", None)
+    await c.start("idea")
+    await c.finish()
+    shown = [e for ev in events for e in ev.get("set", [])]
+    assert shown and all(e["display"] == "side" for e in shown)
+
+
+async def test_two_runs_in_one_session_keep_exactly_one_side_element(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    events = _fake_chainlit(monkeypatch)
+    ids = set()
+    for run_id in ("run-a", "run-b"):
+        c = pr().PanelController(pr().ChainlitPanel(pr().PANEL_ELEMENT_ID), run_id, None)
+        await c.start("idea")
+        await c.finish()
+    ids = {e["id"] for ev in events for e in ev.get("set", [])}
+    assert ids == {pr().PANEL_ELEMENT_ID}  # the frontend replaces by id: never a stale second one
+    assert all(len(ev["set"]) == 1 for ev in events if "set" in ev)
+
+
+async def test_the_session_id_is_shared_by_every_run_in_planner_chat() -> None:
+    import planner_chat as chat
+
+    assert chat.PANEL_ELEMENT_ID == pr().PANEL_ELEMENT_ID == "research-panel"
+
+
+async def test_other_elements_do_not_remove_the_panel_element(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Plotly figures etc. are sent through their own path; the panel layer only removes its own
+    # element, and only in close().
+    events = _fake_chainlit(monkeypatch)
+    c = pr().PanelController(pr().ChainlitPanel(pr().PANEL_ELEMENT_ID), "r", None)
+    await c.start("idea")
+    assert not any("removed" in ev for ev in events)
+    await c.close()
+    assert [ev for ev in events if "removed" in ev] == [{"removed": "research-panel"}]

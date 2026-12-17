@@ -2,7 +2,7 @@
 
 ``PanelView`` is a frozen Pydantic model built only from typed view models (``Gate1View``,
 ``ExperimentCard``) and fixed strings. ``to_props()`` gives the JSON-safe props of the
-``ResearchPanel`` element (``"v": 1``). Rules (spec section 9):
+``Workspace`` element (``"v": 1``). Rules (spec section 9):
 
 - S1 every free-text string passes ``panel_text``: control, bidi and zero-width characters are
   removed and the length is capped per field. No Markdown escaping: React shows text literally.
