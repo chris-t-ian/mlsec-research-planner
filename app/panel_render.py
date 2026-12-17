@@ -123,6 +123,14 @@ class PanelController:
                 return  # the decision update already showed this line: no second remount
             await self.apply(lambda old: stopped(old, reason))
 
+    async def reshow(self) -> bool:
+        """The "Show panel" button: send the CURRENT view again under a new key (same lock and
+        failure handling as every update). False when there is nothing to show."""
+        if self._view is None or not self._opened:
+            return False
+        await self.apply(lambda old: old)
+        return True
+
     async def close(self) -> None:
         """Setup failed before the run: take the panel away again (it stays closed otherwise)."""
         if not self._opened:

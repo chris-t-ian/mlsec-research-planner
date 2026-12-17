@@ -18,7 +18,15 @@ import uuid
 
 import chainlit as cl
 from chainlit.data.sql_alchemy import SQLAlchemyDataLayer
-from planner_chat import DEVELOPER_KEY, handle_idea, send_settings, set_developer_view, welcome
+from planner_chat import (
+    DEVELOPER_KEY,
+    SHOW_PANEL_ACTION,
+    handle_idea,
+    send_settings,
+    set_developer_view,
+    show_panel,
+    welcome,
+)
 
 from mlsec_planner.auth import check_demo_credentials
 from mlsec_planner.config import ConfigError, get_settings
@@ -78,6 +86,11 @@ async def on_chat_start() -> None:
 @cl.on_settings_update
 async def on_settings_update(settings: dict[str, object]) -> None:
     set_developer_view(settings.get(DEVELOPER_KEY))
+
+
+@cl.action_callback(SHOW_PANEL_ACTION)
+async def on_show_panel(action: cl.Action) -> None:
+    await show_panel()
 
 
 @cl.on_message
