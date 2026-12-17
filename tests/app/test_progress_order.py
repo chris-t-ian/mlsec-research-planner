@@ -307,6 +307,10 @@ async def test_run_that_stops_shows_a_final_stopped_status(
     await chat.handle_idea("An idea about adversarial robustness of probes")
     status = [d["output"] for k, d in wire.events if d["name"] == "Status" and k != "delete"]
     assert status[-1] == "Stopped before it finished."
+    # the activity text is visible without expanding the row (open by default)
+    assert all(
+        d["defaultOpen"] is True for k, d in wire.events if d["name"] == "Status" and k != "delete"
+    )
 
 
 def test_avatar_safe_names() -> None:
