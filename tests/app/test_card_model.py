@@ -338,7 +338,7 @@ def test_c1_only_on_compute_row_and_n_members_has_n3() -> None:
 
 def test_revise_unavailable_note() -> None:
     none_left = build_card(mia_request(revisions_left=0))
-    assert none_left.revise_note == "Send back to designer: not available, no revisions left"
+    assert none_left.revise_note == "Sending it back to the designer is no longer possible."
     assert build_card(mia_request()).revise_note is None
 
 
@@ -384,3 +384,17 @@ def test_unknown_field_label_and_plain_check_tag() -> None:
     rows = {p.name: p for p in build_card(mia_request(findings=[f])).params}
     assert rows["n_synthetic"].check_plain == "warn · sample size"
     assert "N3" not in rows["n_synthetic"].check_plain
+
+
+def test_gate2_text_counts_and_revisions() -> None:
+    from card_markdown import actions_text
+
+    two = actions_text(build_card(mia_request()))
+    assert two.startswith("The experiment plan is ready for your review: ")
+    assert "checks passed, 1 warnings, 0 blockers. Nothing was executed." in two
+    assert two.endswith("You can send it back to the designer 2 more times.")
+    one = actions_text(build_card(mia_request(revisions_left=1)))
+    assert one.endswith("1 more time.")
+    none = actions_text(build_card(mia_request(revisions_left=0)))
+    assert none.endswith("Sending it back to the designer is no longer possible.")
+    assert "Revisions left" not in two

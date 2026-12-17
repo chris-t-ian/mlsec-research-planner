@@ -222,8 +222,16 @@ def evidence_block(card: ExperimentCard) -> str:
 
 
 def actions_text(card: ExperimentCard) -> str:
-    text = f"Revisions left: {card.revisions_left}"
-    return f"{text}\n\n{card.revise_note}" if card.revise_note else text
+    c = card.counts
+    text = (
+        f"The experiment plan is ready for your review: {c.passed} checks passed, "
+        f"{c.warnings} warnings, {c.blockers} blockers. Nothing was executed."
+    )
+    if card.revisions_left > 0:
+        n = card.revisions_left
+        text += f" You can send it back to the designer {n} more {'time' if n == 1 else 'times'}."
+        return text
+    return f"{text} {card.revise_note}" if card.revise_note else text
 
 
 def card_markdown(card: ExperimentCard, developer: bool = False) -> str:

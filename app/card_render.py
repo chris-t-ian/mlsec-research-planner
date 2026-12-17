@@ -52,7 +52,7 @@ def card_elements(card: ExperimentCard) -> list[cl.Plotly]:
 
 async def send_card(request: Gate2Request) -> ExperimentCard:
     card = build_card(request)
-    body = card_markdown(card)
+    body = card_markdown(card, developer=False)
     if threat_spec(card) is None:
         body += f"\n\n{THREAT_NO_SKETCH}"
     await cl.Message(content=body, elements=card_elements(card)).send()

@@ -102,7 +102,7 @@ STATUS_WORD: dict[str, str] = {
 
 BANNER_PLAN_ONLY = "Plan only. Template is not runnable, nothing was executed."
 BANNER_NOT_EXECUTED = "Not executed. No results."
-REVISE_UNAVAILABLE = "Send back to designer: not available, no revisions left"
+REVISE_UNAVAILABLE = "Sending it back to the designer is no longer possible."
 BANNER_PROSE = "Prose design only."
 
 
