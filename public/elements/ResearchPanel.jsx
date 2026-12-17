@@ -55,7 +55,7 @@ function PlanTab({ plan }) {
   return (
     <div>
       <Section title="Your idea">
-        <p className="rp-text">{plan.idea}</p>
+        <p className="rp-text rp-lead">{plan.idea}</p>
       </Section>
       {plan.restated ? (
         <Section title="How I understood it">
@@ -73,12 +73,16 @@ function PlanTab({ plan }) {
         </Section>
       ) : null}
       {plan.questions && plan.questions.length > 0 ? (
-        <Section title="Sub-questions">
+        <Section title="Questions">
           {plan.questions.map((q, i) => (
-            <div key={i} className="rp-card">
-              <div className="rp-strong">
-                {q.label}: {q.question}
+            <div key={i} className="rp-card rp-question">
+              <div className="rp-question-head">
+                <span className="rp-number">{i + 1}</span>
+                <span className="rp-strong">
+                  {q.label}: {q.question}
+                </span>
               </div>
+              <div className="rp-muted">Queries</div>
               <Lines items={q.queries} />
               <div className="rp-muted">Why: {q.why}</div>
             </div>
@@ -103,22 +107,29 @@ function PlanTab({ plan }) {
 function VerdictTab({ verdict }) {
   return (
     <div>
-      <div className="rp-verdict">{verdict.head}</div>
+      <div className="rp-verdict-head">{verdict.head}</div>
       {verdict.confidence ? <div className="rp-muted">Confidence: {verdict.confidence}</div> : null}
-      {verdict.help ? <p className="rp-text">{verdict.help}</p> : null}
+      {verdict.help ? <p className="rp-text rp-help">{verdict.help}</p> : null}
       <Section title="Closest work">
         {verdict.no_evidence ? <p className="rp-muted">No closest work cited.</p> : null}
         {(verdict.evidence || []).map((e, i) => (
           <div key={i} className="rp-card">
             <div className="rp-strong">{e.paper_id}</div>
-            <div>Overlap: {e.overlap}</div>
-            <div>Difference: {e.difference}</div>
+            <div>
+              <span className="rp-label">Overlap:</span> {e.overlap}
+            </div>
+            <div>
+              <span className="rp-label">Difference:</span> {e.difference}
+            </div>
             {(e.quotes || []).map((q, j) => (
               <div key={j} className={q.verified ? "rp-quote" : "rp-quote rp-struck"}>
-                <span>{q.text}</span>{" "}
-                <span className="rp-muted">
-                  ({q.passage_id}) {q.verified ? "verified" : "not found in source"}
-                </span>
+                <span>{q.text}</span>
+                <div className="rp-quote-meta">
+                  <span className="rp-muted">({q.passage_id})</span>{" "}
+                  <Badge variant={q.verified ? "secondary" : "outline"}>
+                    {q.verified ? "verified" : "not found in source"}
+                  </Badge>
+                </div>
               </div>
             ))}
           </div>
@@ -184,16 +195,20 @@ function TechnicalDetails({ tech }) {
 function ExperimentTab({ exp }) {
   return (
     <div>
-      <div className="rp-muted">{exp.breadcrumb}</div>
-      <div className="rp-verdict">{exp.title}</div>
-      {exp.lead ? <p className="rp-text">{exp.lead}</p> : null}
-      <div className="rp-banner-box">{exp.banner}</div>
-      <div className="rp-muted">Verdict: {exp.verdict_line}</div>
+      <div className="rp-breadcrumb">{exp.breadcrumb}</div>
+      <div className="rp-title">{exp.title}</div>
+      {exp.lead ? <p className="rp-lead">{exp.lead}</p> : null}
+      <div className="rp-callout">{exp.banner}</div>
+      <div className="rp-text">
+        <span className="rp-label">Verdict:</span> {exp.verdict_line}
+      </div>
       {exp.design_note ? <p className="rp-muted">{exp.design_note}</p> : null}
       <Findings items={exp.quote_blockers} />
-      <p className="rp-text">
-        {exp.passed} passed, {exp.warnings} warnings, {exp.blockers} blockers
-      </p>
+      <div className="rp-chips rp-counts">
+        <Badge variant="secondary">{exp.passed} passed</Badge>
+        <Badge variant="secondary">{exp.warnings} warnings</Badge>
+        <Badge variant="secondary">{exp.blockers} blockers</Badge>
+      </div>
       {exp.run_grid ? <p className="rp-muted">Run grid: {exp.run_grid}</p> : null}
 
       <Section title="Parameters">
@@ -250,7 +265,7 @@ export default function ResearchPanel() {
   const statusClass = p.state === "stopped" ? "rp-status rp-state-stopped" : "rp-status"
   return (
     <div className="rp-root">
-      <div className="rp-header">
+      <div className="rp-callout rp-header">
         {p.demo ? <Badge variant="secondary">Demo run</Badge> : null}
         <span className={statusClass}>{p.banner}</span>
       </div>

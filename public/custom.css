@@ -110,6 +110,14 @@ a.element-link:focus-visible {
   line-height: 1.45;
   overflow-wrap: anywhere;
 }
+.rp-callout {
+  border: 1px solid hsl(var(--border));
+  background-color: hsl(var(--primary) / 0.1);
+  border-radius: 6px;
+  padding: 0.4rem 0.6rem;
+  margin: 0.5rem 0;
+  font-weight: 600;
+}
 .rp-header {
   display: flex;
   flex-wrap: wrap;
@@ -133,8 +141,11 @@ a.element-link:focus-visible {
   margin-top: 0.9rem;
 }
 .rp-heading {
-  font-weight: 600;
-  margin-bottom: 0.3rem;
+  font-size: 0.95rem;
+  font-weight: 700;
+  margin-bottom: 0.35rem;
+  padding-bottom: 0.2rem;
+  border-bottom: 1px solid hsl(var(--border));
 }
 .rp-text {
   margin: 0.25rem 0;
@@ -144,19 +155,6 @@ a.element-link:focus-visible {
   margin: 0.25rem 0;
 }
 .rp-strong {
-  font-weight: 600;
-}
-.rp-verdict {
-  font-size: 1.05rem;
-  font-weight: 600;
-  margin: 0.25rem 0;
-}
-.rp-banner-box {
-  border: 1px solid hsl(var(--border));
-  background-color: hsl(var(--primary) / 0.1);
-  border-radius: 6px;
-  padding: 0.4rem 0.6rem;
-  margin: 0.5rem 0;
   font-weight: 600;
 }
 .rp-card {
@@ -214,4 +212,54 @@ a.element-link:focus-visible {
 .rp-details > summary {
   cursor: pointer;
   font-weight: 600;
+}
+.rp-title {
+  font-size: 1.35rem;
+  font-weight: 700;
+  line-height: 1.25;
+  margin: 0.15rem 0 0.4rem;
+}
+.rp-breadcrumb {
+  font-size: 0.75rem;
+  color: hsl(var(--muted-foreground));
+  margin: 0.25rem 0 0;
+}
+.rp-lead {
+  border-left: 3px solid hsl(var(--primary));
+  padding-left: 0.6rem;
+  margin: 0.4rem 0;
+  font-size: 1rem;
+  font-style: italic;
+}
+.rp-verdict-head {
+  font-size: 1.25rem;
+  font-weight: 700;
+  line-height: 1.25;
+  margin: 0.25rem 0 0.4rem;
+}
+.rp-help {
+  color: hsl(var(--muted-foreground));
+}
+.rp-label {
+  font-weight: 600;
+}
+.rp-counts {
+  margin: 0.5rem 0;
+}
+.rp-question-head {
+  display: flex;
+  gap: 0.5rem;
+  align-items: baseline;
+  margin-bottom: 0.25rem;
+}
+.rp-number {
+  flex: none;
+  font-weight: 700;
+  color: hsl(var(--primary));
+}
+.rp-quote {
+  margin-left: 0.75rem;
+}
+.rp-quote-meta {
+  margin-top: 0.2rem;
 }

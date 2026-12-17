@@ -145,3 +145,18 @@ def test_parameter_and_check_rows_are_stacked() -> None:
     text = JSX.read_text()
     for part in ("Allowed: ", "Why: ", "rp-row-label", "rp-row-badge", "function ParamRows"):
         assert part in text
+
+
+def test_hierarchy_classes_are_used_and_styled() -> None:
+    text, rules = JSX.read_text(), _css_rules()
+    for cls in (
+        "rp-title",
+        "rp-breadcrumb",
+        "rp-lead",
+        "rp-callout",
+        "rp-verdict-head",
+        "rp-number",
+    ):
+        assert cls in text and f".{cls}" in rules, cls
+    for heading in ("How I understood it", "Questions", "Assumptions", "Closest work"):
+        assert f'"{heading}"' in text
