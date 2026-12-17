@@ -416,11 +416,11 @@ async def end_panel(
     if failure is None:
         if tracker is not None:
             tracker.complete()
-        await panel.finish()
+        await panel.finish(panel.report_for(state, None))
     else:
         if tracker is not None:
             tracker.stop()
-        await panel.stop(failure)
+        await panel.stop(failure, panel.report_for(state, failure))
 
 
 def _card_end(state: Any, failure: StopReason | None, timed_out: bool, sink: Any) -> EndKind:

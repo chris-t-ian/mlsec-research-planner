@@ -39,7 +39,7 @@ from display_text import cap_segments, latex_segments
 from gate1_model import Gate1View, question_label, strip_sources
 from phase_model import PhaseItem
 from pydantic import BaseModel, ConfigDict
-from run_end import RUN_FAILED, SETUP_ERROR, STATUS_LINES, TIMEOUT_STOP_LINE
+from run_end import RUN_FAILED, SETUP_ERROR, STATUS_LINES, TIMEOUT_STOP_LINE, cost_values
 from shown import prose
 
 from mlsec_planner.contracts import NoveltyAssessment, RunStatus
@@ -86,7 +86,7 @@ VERDICT_HELP = {
 }
 
 State = Literal["running", "waiting", "done", "stopped"]
-Tab = Literal["plan", "verdict", "experiment"]
+Tab = Literal["plan", "verdict", "experiment", "report"]
 
 
 class StopReason(StrEnum):
@@ -128,6 +128,21 @@ def stop_reason_for(
     if status == RunStatus.FAILED:
         return StopReason.REPLAY_MISS if replay_miss else StopReason.FAILED
     return StopReason.ENDED
+
+
+REPORT_COMPLETED = "Status: completed"
+REPORT_STATUS: dict[StopReason, str] = {
+    StopReason.USER: "Status: stopped by you",
+    StopReason.TIMEOUT: "Status: timeout (no answer arrived in time)",
+    StopReason.BUDGET: "Status: stopped (budget used up)",
+    StopReason.FAILED: "Status: error (the run failed)",
+    StopReason.ERROR: "Status: error (the run failed)",
+    StopReason.REPLAY_MISS: "Status: stopped (step not recorded for demo mode)",
+    StopReason.SETUP: "Status: error (setup failed)",
+    StopReason.ENDED: "Status: ended without a final status",
+}
+REPORT_IN_CHAT = "The full report is in the chat."
+RECORDED_RUN = "(recorded run)"
 
 
 # --------------------------------------------------------------------------- panel_text
@@ -315,6 +330,15 @@ class ExperimentSection(_Frozen):
     more: str | None = None
 
 
+class ReportSection(_Frozen):
+    """Report tab: fixed status line, cost from typed values of the final state, one fixed
+    line. No free text, nothing parsed from the report Markdown."""
+
+    status: str
+    cost: str | None = None
+    note: str = REPORT_IN_CHAT
+
+
 class PanelView(_Frozen):
     demo: bool = False
     state: State = "running"
@@ -328,6 +352,7 @@ class PanelView(_Frozen):
     plan: PlanSection | None = None
     verdict: VerdictSection | None = None
     experiment: ExperimentSection | None = None
+    report: ReportSection | None = None
 
     def to_props(self) -> dict[str, Any]:
         """JSON-safe props; ``"v": 1``; below ``MAX_PROPS_BYTES`` (see ``_fit``)."""
@@ -397,6 +422,7 @@ def _minimal(view: PanelView) -> PanelView:
         select_rev=view.select_rev,
         phases=view.phases,
         plan=PlanSection(idea=view.plan.idea) if view.plan is not None else None,
+        report=view.report,
     )
 
 
@@ -694,11 +720,31 @@ def decided(view: PanelView, banner: str, restart_idea: str | None = None) -> Pa
     return view.model_copy(update=update)
 
 
-def finished(view: PanelView) -> PanelView:
-    """Row 12 in P1: only the banner changes (the report is in the chat)."""
-    return view.model_copy(update={"state": "done", "banner": BANNER_FINISHED, "error": None})
+def report_section(state: Any, reason: StopReason | None, demo: bool = False) -> ReportSection:
+    """Row 12 to 14: ``reason`` None means completed. Cost and calls come from the typed
+    ``llm_calls`` of the final state (``state`` may be None: no cost line)."""
+    values = cost_values(state)
+    cost = None
+    if values is not None:
+        cost = f"Cost: ${values[0]:.4f} in {values[1]} LLM calls."
+        if demo:
+            cost += f" {RECORDED_RUN}"
+    return ReportSection(
+        status=REPORT_COMPLETED if reason is None else REPORT_STATUS[reason], cost=cost
+    )
 
 
-def stopped(view: PanelView, reason: StopReason) -> PanelView:
+def _with_report(view: PanelView, report: ReportSection | None) -> dict[str, Any]:
+    return {"report": report, "selected": "report"} if report is not None else {}
+
+
+def finished(view: PanelView, report: ReportSection | None = None) -> PanelView:
+    """Row 12: banner "Finished"; with ``report`` the Report tab is filled and selected."""
+    update = {"state": "done", "banner": BANNER_FINISHED, "error": None}
+    return view.model_copy(update={**update, **_with_report(view, report)})
+
+
+def stopped(view: PanelView, reason: StopReason, report: ReportSection | None = None) -> PanelView:
     """Rows 13 and 14: the banner is the fixed line of the reason, the same as in the chat."""
-    return view.model_copy(update={"state": "stopped", "banner": STOP_LINES[reason], "error": None})
+    update = {"state": "stopped", "banner": STOP_LINES[reason], "error": None}
+    return view.model_copy(update={**update, **_with_report(view, report)})

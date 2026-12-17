@@ -27,9 +27,11 @@ from gate1_model import Gate1View
 from panel_model import (
     STOP_LINES,
     PanelView,
+    ReportSection,
     StopReason,
     decided,
     finished,
+    report_section,
     start_view,
     stopped,
     with_gate1,
@@ -152,17 +154,25 @@ class PanelController:
         if self._view is not None:
             await self.apply(lambda old: decided(old, banner, restart_idea))
 
-    async def finish(self) -> None:
+    async def finish(self, report: ReportSection | None = None) -> None:
         self._ended = True
         if self._view is not None:
-            await self.apply(finished)
+            await self.apply(lambda old: finished(old, report))
 
-    async def stop(self, reason: StopReason) -> None:
+    async def stop(self, reason: StopReason, report: ReportSection | None = None) -> None:
         self._ended = True
         if self._view is not None:
-            if self._view.state == "stopped" and self._view.banner == STOP_LINES[reason]:
+            if (
+                report is None
+                and self._view.state == "stopped"
+                and self._view.banner == STOP_LINES[reason]
+            ):
                 return  # the decision update already showed this line: no second remount
-            await self.apply(lambda old: stopped(old, reason))
+            await self.apply(lambda old: stopped(old, reason, report))
+
+    def report_for(self, state: Any, reason: StopReason | None) -> ReportSection:
+        """The Report tab of a run end (``reason`` None: completed); recorded demo run aware."""
+        return report_section(state, reason, self._demo)
 
     async def reshow(self) -> bool:
         """The "Show panel" button: send the CURRENT view again under a new key (same lock and

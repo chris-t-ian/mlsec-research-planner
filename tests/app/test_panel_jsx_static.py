@@ -187,3 +187,9 @@ def test_emphasis_is_rendered_only_as_react_elements_of_text_children() -> None:
     ):
         assert field in text
     assert "q.spans" in text
+
+
+def test_the_report_tab_shows_only_fixed_props_as_text() -> None:
+    text = JSX.read_text(encoding="utf-8")
+    assert 'report: "Report"' in text and "<ReportTab" in text
+    assert "report.status" in text and "report.cost" in text and "report.note" in text

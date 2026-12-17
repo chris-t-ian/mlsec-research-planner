@@ -26,12 +26,19 @@ SETUP_ERROR = (
 RUN_FAILED = "The planner run failed before it finished. Details are in the server log."
 
 
-def cost_line(state: PlannerState) -> str | None:
-    calls = state.get("llm_calls", [])
+def cost_values(state: PlannerState | None) -> tuple[float, int] | None:
+    """Typed cost of a final state: (total usd, number of LLM calls); None without calls."""
+    calls = (state or {}).get("llm_calls", [])
     if not calls:
         return None
-    total = sum(c.usd for c in calls)
-    return f"Cost: ${total:.4f} in {len(calls)} LLM calls."
+    return sum(c.usd for c in calls), len(calls)
+
+
+def cost_line(state: PlannerState) -> str | None:
+    values = cost_values(state)
+    if values is None:
+        return None
+    return f"Cost: ${values[0]:.4f} in {values[1]} LLM calls."
 
 
 def run_end_markdown(
