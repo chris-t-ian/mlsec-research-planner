@@ -232,10 +232,13 @@ def evidence_entry_lines(
         ]
         for q in e.quotes:
             text = md_inline(q.text)
+            src = escape_md(cite.anchor(q.passage_id) if cite else q.passage_id)
+            if developer and cite is not None and src != escape_md(q.passage_id):
+                src += f" ({escape_md(q.passage_id)})"
             if q.verified:
-                lines.append(f'- verified: "{text}" ({escape_md(q.passage_id)})')
+                lines.append(f'- verified: "{text}" ({src})')
             else:
-                lines.append(f'- ~~"{text}"~~ not found in source ({escape_md(q.passage_id)})')
+                lines.append(f'- ~~"{text}"~~ not found in source ({src})')
     return lines
 
 

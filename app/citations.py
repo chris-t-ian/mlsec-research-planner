@@ -27,6 +27,7 @@ from mlsec_planner.contracts import PaperRef
 
 MAX_TITLE = 60
 MAX_FAMILY = 40
+MAX_LOCATION = 40
 MAX_PAPERS = 500
 
 _KEEP = re.compile(r"[^\w'.\-]", re.UNICODE)
@@ -78,8 +79,13 @@ def citation_label(ref: PaperRef) -> str:
 class Citations:
     """Immutable id -> label map for one set of papers, plus the id replacement in texts."""
 
-    def __init__(self, labels: Mapping[str, str] | None = None) -> None:
+    def __init__(
+        self,
+        labels: Mapping[str, str] | None = None,
+        refs: Mapping[str, PaperRef] | None = None,
+    ) -> None:
         self._labels: dict[str, str] = dict(labels or {})
+        self._refs: dict[str, PaperRef] = dict(refs or {})
         by_length = sorted(self._labels, key=len, reverse=True)
         ids = "|".join(re.escape(i) for i in by_length)
         tail = r"(?![\w-]|[.:/]\w)"
@@ -89,29 +95,49 @@ class Citations:
         )
 
     @classmethod
-    def from_papers(cls, papers: Iterable[PaperRef]) -> Citations:
-        """Labels for ``papers`` (first occurrence of an id wins; at most ``MAX_PAPERS``)."""
+    def from_papers(
+        cls, papers: Iterable[PaperRef], shown: Iterable[str] | None = None
+    ) -> Citations:
+        """Labels for ``papers`` (first occurrence of an id wins; at most ``MAX_PAPERS``).
+        The "a", "b" suffix of equal labels is assigned only among the papers in ``shown``
+        (paper ids; None: all), so a lone Ward paper in the display is "Ward et al. 2025"."""
         refs: dict[str, PaperRef] = {}
         for ref in papers:
             if len(refs) >= MAX_PAPERS:
                 break
             refs.setdefault(ref.paper_id, ref)
+        scope = None if shown is None else set(shown)
         base = {pid: citation_label(ref) for pid, ref in refs.items()}
         counts: dict[str, int] = {}
-        for label in base.values():
-            counts[label] = counts.get(label, 0) + 1
+        for pid, label in base.items():
+            if scope is None or pid in scope:
+                counts[label] = counts.get(label, 0) + 1
         seen: dict[str, int] = {}
         labels: dict[str, str] = {}
         for pid, ref in refs.items():
             label = base[pid]
-            if counts[label] > 1:
+            if counts.get(label, 0) > 1 and (scope is None or pid in scope):
                 n = seen.get(label, 0)
                 seen[label] = n + 1
                 label = f"{label}{_letter(n)}"
             labels[pid] = label
             for alt in ref.alt_ids:
                 labels.setdefault(alt, label)
-        return cls(labels)
+        return cls(labels, refs)
+
+    def scoped(self, shown: Iterable[str]) -> Citations:
+        """The same papers with suffixes assigned only among ``shown`` paper ids."""
+        return Citations.from_papers(self._refs.values(), shown)
+
+    def anchor(self, passage_id: str) -> str:
+        """The source anchor of a quote, "Label, location" (location = the part after "#",
+        cleaned and capped); just the label without a location; the plain passage id when the
+        paper is unknown."""
+        pid, _, loc = passage_id.partition("#")
+        if not self.known(pid):
+            return passage_id
+        location = _clean(loc)[:MAX_LOCATION]
+        return f"{self.label(pid)}, {location}" if location else self.label(pid)
 
     def __bool__(self) -> bool:
         return bool(self._labels)
@@ -151,3 +177,7 @@ class CitationStore:
 
     def set_papers(self, papers: Iterable[PaperRef]) -> None:
         self.current = Citations.from_papers(papers)
+
+    def for_display(self, paper_ids: Iterable[str]) -> Citations:
+        """The current citations with suffixes only among the papers a gate shows."""
+        return self.current.scoped(paper_ids)

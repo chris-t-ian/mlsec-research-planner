@@ -229,7 +229,8 @@ class PlanSection(_Frozen):
 
 
 class QuoteItem(_Frozen):
-    passage_id: str
+    passage_id: str  # the plain id: shown only in the developer view
+    source: str = ""  # "Ward et al. 2025, abstract": the anchor of the quote
     text: str
     verified: bool
     spans: tuple[Span, ...] = ()
@@ -424,10 +425,14 @@ def verdict_kind(label: str) -> str | None:
     return None
 
 
-def _quote(q: Any) -> QuoteItem:
+def _quote(q: Any, cite: Citations | None = None) -> QuoteItem:
     text, spans = rich(q.text, CAP_QUOTE)  # a quote is cleaned of LaTeX, never relabelled
     return QuoteItem(
-        passage_id=_t(q.passage_id, CAP_ID), text=text, verified=q.verified, spans=spans
+        passage_id=_t(q.passage_id, CAP_ID),
+        source=_t(cite.anchor(q.passage_id) if cite else q.passage_id, CAP_SHORT),
+        text=text,
+        verified=q.verified,
+        spans=spans,
     )
 
 
@@ -444,7 +449,7 @@ def _evidence(
                 label=_t(cite.label(e.paper_id) if cite else e.paper_id, CAP_SHORT),
                 overlap=overlap,
                 difference=difference,
-                quotes=tuple(_quote(q) for q in e.quotes[:MAX_QUOTES]),
+                quotes=tuple(_quote(q, cite) for q in e.quotes[:MAX_QUOTES]),
                 overlap_spans=overlap_spans,
                 difference_spans=difference_spans,
             )
