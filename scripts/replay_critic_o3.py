@@ -6,7 +6,7 @@ run only with Chris's go).
         --max-total 0.50 [--out report.md] [--dry-run]
 
 Runs the real run_overclaim_check (overclaim.py) on the cases of a planted-errors file
-(benchmarks/novelty/critic/planted_o3_*.yaml): per pair an overclaim case and a hedged case, plus
+(benchmarks/novelty/critics/planted_o3_*.yaml): per pair an overclaim case and a hedged case, plus
 one control case (the base alone), so 2 * pairs + 1 cases. The runner builds the contract objects;
 the NoveltyAssessment carries SYNTHETIC quotes (O3 never sees them) and the config is loaded from
 base.config and validated by its template. Each --config is a critic_overclaim.md and a model ID

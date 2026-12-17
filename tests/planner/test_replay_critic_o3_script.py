@@ -16,7 +16,7 @@ import yaml
 from mlsec_planner.agent.planner.llm_client import LLMClientDeps
 from mlsec_planner.config import PROJECT_ROOT, Settings
 
-DEV = PROJECT_ROOT / "benchmarks" / "novelty" / "critic" / "planted_o3_dev.yaml"
+DEV = PROJECT_ROOT / "benchmarks" / "novelty" / "critics" / "planted_o3_dev.yaml"
 
 
 def _load() -> ModuleType:
