@@ -49,6 +49,12 @@ CAP_ERROR = 500
 BANNER_PLANNING = "Planning the research"
 BANNER_WAITING = "Waiting for your decision"
 BANNER_FINISHED = "Finished"
+# after a gate decision (section 8 rows 5 and 11): fixed strings, one update right after the answer
+BANNER_SEARCHING = "Searching the literature"
+BANNER_DESIGNING = "Designing the experiment"
+BANNER_REPLANNING = "Planning again"
+BANNER_REVISING = "Revision in progress. This is the previous version."
+BANNER_WRITING = "Writing the report"
 MORE_IN_REPORT = "More entries are in the report."
 REFINE_NOTE = "You can refine the idea {n} more {times} after a verdict."
 DESIGN_ANYWAY_NOTE = (
@@ -409,11 +415,11 @@ def plan_section(view: Gate1View) -> PlanSection:
     return PlanSection(
         idea=_t(view.idea, CAP_IDEA),
         restated=_opt(view.restated_idea, CAP_TEXT),
-        topic=topic_label(view.topic) if view.topic else None,
+        topic=_t(topic_label(view.topic), CAP_SHORT) if view.topic else None,
         key_terms=tuple(_t(k, CAP_SHORT) for k in view.key_terms[:12]),
         questions=tuple(
             QuestionItem(
-                label=question_label(q.id, i),
+                label=_t(question_label(q.id, i), CAP_SHORT),
                 question=_t(q.question, CAP_TEXT),
                 queries=tuple(_t(s, CAP_SHORT) for s in q.search_queries[:6]),
                 why=_t(q.rationale, CAP_TEXT),
@@ -450,7 +456,7 @@ def _finding(f: FindingView, developer: bool) -> FindingItem:
     row = f"{f.row_id} " if developer and f.row_id else ""
     return FindingItem(
         severity=STATUS_WORD.get(f.severity, "warn"),
-        check=row + check_label(f.check),
+        check=_t(row + check_label(f.check), CAP_SHORT),
         message=_t(message, CAP_ERROR),
     )
 
@@ -488,7 +494,7 @@ def _technical(card: ExperimentCard) -> TechnicalSection:
         experiment_id=_opt(card.config.experiment_id, CAP_SHORT) if card.config else None,
         template=_t(card.template or "none", CAP_SHORT),
         revision=card.revision,
-        check_rows=ids,
+        check_rows=tuple(_t(r, CAP_SHORT) for r in ids),
         fields=tuple(
             ParamItem(
                 label=_t(p.name, CAP_SHORT),
@@ -569,6 +575,22 @@ def with_gate2(
             "experiment": experiment_section(card, developer),
         }
     )
+
+
+def decided(view: PanelView, banner: str, restart_idea: str | None = None) -> PanelView:
+    """Right after a gate decision: only the banner changes and the panel shows it is working
+    again; the selected tab stays (a tab changes only when a new artefact arrives). With
+    ``restart_idea`` (refine, row 5) the Plan tab is cleared to the idea and the artefacts of
+    the old plan are removed."""
+    update: dict[str, Any] = {"state": "running", "banner": banner, "error": None}
+    if restart_idea is not None:
+        update |= {
+            "plan": PlanSection(idea=_t(restart_idea, CAP_IDEA)),
+            "verdict": None,
+            "experiment": None,
+            "selected": "plan",
+        }
+    return view.model_copy(update=update)
 
 
 def finished(view: PanelView) -> PanelView:

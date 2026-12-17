@@ -341,3 +341,27 @@ def test_stop_reason_follows_the_same_choice_as_the_chat_end() -> None:
 
     assert STOP_LINES[StopReason.ERROR] == RUN_FAILED  # an exception: the chat line
     assert STOP_LINES[StopReason.ENDED] == STATUS_LINES[RunStatus.RUNNING]
+
+
+def test_decided_changes_only_banner_and_state_and_keeps_the_tab() -> None:
+    from panel_model import BANNER_SEARCHING, decided
+
+    req = mia_request()
+    v = with_gate2(
+        with_gate1(start_view("i"), build_gate1_view(gate1_request())),
+        build_card(req),
+        req.assessment,
+    )
+    d = decided(v, BANNER_SEARCHING)
+    assert (d.state, d.banner, d.selected) == ("running", BANNER_SEARCHING, "experiment")
+    assert d.plan == v.plan and d.verdict == v.verdict and d.experiment == v.experiment
+
+
+def test_decided_with_restart_clears_the_artefacts_to_the_idea() -> None:
+    from panel_model import BANNER_REPLANNING, decided
+
+    a = already_done_assessment()
+    v = with_gate1(start_view("old"), build_gate1_view(gate1_request(assessment=a)))
+    d = decided(v, BANNER_REPLANNING, "new idea‮")
+    assert d.plan is not None and d.plan.idea == "new idea" and d.plan.restated is None
+    assert d.verdict is None and d.experiment is None and d.selected == "plan"

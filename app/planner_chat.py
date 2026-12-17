@@ -19,7 +19,15 @@ from demo_mode import REPLAY_MISS_LINE, badge, recording_problem, welcome_lines
 from gate1_model import Gate1Action, build_gate1_view, verdict_head
 from gate1_render import ask_gate1, send_plan_copy
 from idea_check import check_idea
-from panel_model import StopReason, stop_reason_for
+from panel_model import (
+    BANNER_DESIGNING,
+    BANNER_REPLANNING,
+    BANNER_REVISING,
+    BANNER_SEARCHING,
+    BANNER_WRITING,
+    StopReason,
+    stop_reason_for,
+)
 from panel_render import ChainlitPanel, PanelController
 from placement import detach_from_run_step
 from planner_run import new_run_id, run_planner
@@ -137,6 +145,14 @@ async def handle_idea(idea: str) -> None:
     def on_timeout() -> None:
         timeout["hit"] = True
 
+    async def decided(banner: str, restart_idea: str | None = None) -> None:
+        if panel is not None:
+            await panel.decided(banner, restart_idea)
+
+    async def stopped_by_decision() -> None:
+        if panel is not None:
+            await panel.stop(StopReason.TIMEOUT if timeout["hit"] else StopReason.USER)
+
     async def gate1(request: Gate1Request) -> Gate1Decision:
         view = build_gate1_view(request)
         if panel is not None:
@@ -153,8 +169,12 @@ async def handle_idea(idea: str) -> None:
             await sink.say(
                 milestones.DESIGN_ANYWAY if view.design_anyway else milestones.PLAN_APPROVED
             )
+            await decided(BANNER_DESIGNING if view.design_anyway else BANNER_SEARCHING)
         elif decision.action == Gate1Action.REFINE:
             await sink.say(milestones.IDEA_REFINED)
+            await decided(BANNER_REPLANNING, decision.refined_idea or view.idea)
+        else:
+            await stopped_by_decision()
         return decision
 
     async def gate2(request: Gate2Request) -> Gate2Decision:
@@ -165,9 +185,13 @@ async def handle_idea(idea: str) -> None:
         decision = await ask_gate2(request, on_timeout, card)
         if decision.action == ActionKind.APPROVE:
             await sink.say(milestones.EXPERIMENT_APPROVED)
+            await decided(BANNER_WRITING)
         elif decision.action == ActionKind.REVISE:
             total = card.revision + card.revisions_left
             await sink.say(milestones.sent_back(card.revision + 1, total))
+            await decided(BANNER_REVISING)
+        else:
+            await stopped_by_decision()
         return decision
 
     staged: RunReplayStore | None = None  # one per run (record and replay), None when off

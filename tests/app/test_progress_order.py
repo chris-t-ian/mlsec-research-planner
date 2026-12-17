@@ -22,6 +22,7 @@ class Wire:
     def __init__(self) -> None:
         self.events: list[tuple[str, dict[str, Any]]] = []
         self.phase = ""
+        self.choices: dict[str, str] = {}  # phase -> action, overrides the scripted answer
         self.loop: Any = None
 
     def first_sends(self) -> list[dict[str, Any]]:
@@ -105,13 +106,21 @@ def _run_scripted(
 
         async def send(self) -> dict[str, Any]:
             await cl.Message(content="GATE " + self.content).send()
-            return {"payload": {"action": "continue" if "Gate1" in wire.phase else "approve"}}
+            default = "continue" if "Gate1" in wire.phase else "approve"
+            return {"payload": {"action": wire.choices.get(wire.phase, default)}}
+
+    class Reply:
+        def __init__(self, *a: Any, **k: Any) -> None: ...
+
+        async def send(self) -> dict[str, Any]:
+            return {"output": "A refined idea about probes"}
 
     async def fake_send_card(request: Any) -> Any:
         await cl.Message(content="CARD").send()
         return build_card(request)
 
     monkeypatch.setattr(cl, "AskActionMessage", Choose)
+    monkeypatch.setattr(cl, "AskUserMessage", Reply)
     monkeypatch.setattr(card_render, "send_card", fake_send_card)
     monkeypatch.setattr(chat, "developer_view", lambda: developer)
     monkeypatch.setattr(chat, "ChainlitPanel", FakePanelLayer)
@@ -434,12 +443,15 @@ async def test_panel_is_updated_only_at_start_gates_and_end(
     views = FakePanelLayer.shown
     keys = [k for k, _ in views]
     assert len({k.split(":")[0] for k in keys}) == 1  # one run id
-    assert keys == [f"{keys[0].split(':')[0]}:{n}" for n in range(1, 6)]  # new key every time
+    assert keys == [f"{keys[0].split(':')[0]}:{n}" for n in range(1, 9)]  # new key every time
     assert [(v.state, v.banner, v.selected) for _, v in views] == [
         ("running", "Planning the research", "plan"),  # row 2
         ("waiting", "Waiting for your decision", "plan"),  # row 4
+        ("running", "Searching the literature", "plan"),  # decision: start the search
         ("waiting", "Waiting for your decision", "plan"),  # Gate 1 again (fake request)
+        ("running", "Searching the literature", "plan"),
         ("waiting", "Waiting for your decision", "experiment"),  # row 10
+        ("running", "Writing the report", "experiment"),  # decision: approve
         ("done", "Finished", "experiment"),  # row 12
     ]
     assert views[0][1].plan.idea == "An idea about adversarial robustness of probes"
@@ -482,3 +494,59 @@ async def test_setup_error_closes_the_panel_and_invalid_idea_never_opens_it(
     FakePanelLayer.shown, FakePanelLayer.closed = [], []
     await _handle_without_run(monkeypatch, wire, reject=True)  # rejected idea
     assert FakePanelLayer.shown == [] and FakePanelLayer.closed == []
+
+
+async def _panel_after(
+    monkeypatch: pytest.MonkeyPatch, wire: Wire, choices: dict[str, str]
+) -> list[Any]:
+    import planner_chat as chat
+
+    _run_scripted(monkeypatch, wire, developer=False)
+    wire.choices = choices
+    await chat.handle_idea("An idea about adversarial robustness of probes")
+    return [v for _, v in FakePanelLayer.shown]
+
+
+async def test_decision_updates_the_panel_once_with_a_fixed_banner(
+    monkeypatch: pytest.MonkeyPatch, wire: Wire
+) -> None:
+    views = await _panel_after(monkeypatch, wire, {"Gate1": "refine"})
+    after = views[2]  # right after the first Gate 1 answer
+    assert (after.state, after.banner) == ("running", "Planning again")
+    assert after.plan is not None and after.plan.idea == "A refined idea about probes"
+    assert after.plan.restated is None and after.verdict is None and after.experiment is None
+    assert after.selected == "plan"
+
+    FakePanelLayer.shown = []
+    views = await _panel_after(monkeypatch, wire, {"Gate2": "revise"})
+    after = views[-2]  # the update before the final "Finished"
+    assert after.banner == "Revision in progress. This is the previous version."
+    assert after.experiment is not None and after.selected == "experiment"  # previous version
+
+    FakePanelLayer.shown = []
+    views = await _panel_after(monkeypatch, wire, {"Gate2": "stop"})
+    stop = views[-2]
+    assert stop.state == "stopped" and stop.banner.startswith("The run was stopped")
+    assert stop.experiment is not None
+
+    FakePanelLayer.shown = []
+    views = await _panel_after(monkeypatch, wire, {"Gate1": "stop"})
+    assert views[2].state == "stopped" and views[2].plan is not None
+
+
+async def test_design_anyway_banner_after_a_verdict_gate(
+    monkeypatch: pytest.MonkeyPatch, wire: Wire
+) -> None:
+    import planner_chat as chat
+    from contract_factories import assessment
+
+    _run_scripted(monkeypatch, wire, developer=False)
+    orig = chat.build_gate1_view
+
+    def with_verdict(request: Any) -> Any:
+        return orig(request.model_copy(update={"assessment": assessment()}))
+
+    monkeypatch.setattr(chat, "build_gate1_view", with_verdict)
+    await chat.handle_idea("An idea about adversarial robustness of probes")
+    banners = [v.banner for _, v in FakePanelLayer.shown]
+    assert "Designing the experiment" in banners and "Searching the literature" not in banners

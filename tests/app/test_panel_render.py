@@ -185,3 +185,15 @@ async def test_chainlit_panel_uses_one_element_id_and_a_new_key_each_time(
     assert all(e.kw["name"] == "ResearchPanel" == pr().ELEMENT_NAME for e in shown)
     assert shown[0].kw["props"] == start_view("idea").model_copy(update={"rev": 1}).to_props()
     assert {s["title"] for s in sent if "title" in s} == {"Research workspace"}
+
+
+async def test_decided_sends_one_update_with_the_fixed_banner_and_needs_a_view() -> None:
+    layer = FakeLayer()
+    c = controller(layer)
+    await c.decided("Searching the literature")  # nothing shown yet: no update
+    assert layer.shown == []
+    await c.start("idea")
+    await c.decided("Searching the literature")
+    key, view = layer.shown[-1]
+    assert key == "run1:2" and view.banner == "Searching the literature"
+    assert view.state == "running"

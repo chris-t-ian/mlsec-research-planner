@@ -23,6 +23,7 @@ from gate1_model import Gate1View
 from panel_model import (
     PanelView,
     StopReason,
+    decided,
     finished,
     start_view,
     stopped,
@@ -105,6 +106,11 @@ class PanelController:
     async def gate2(self, card: ExperimentCard, assessment: NoveltyAssessment) -> None:
         developer = self._developer
         await self.apply(lambda old: with_gate2(self._base(old, ""), card, assessment, developer))
+
+    async def decided(self, banner: str, restart_idea: str | None = None) -> None:
+        """One update right after a gate decision (a fixed banner, see ``panel_model.decided``)."""
+        if self._view is not None:
+            await self.apply(lambda old: decided(old, banner, restart_idea))
 
     async def finish(self) -> None:
         if self._view is not None:
