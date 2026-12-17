@@ -14,6 +14,7 @@ from card_diagram import THREAT_NO_SKETCH, pipeline_spec, threat_spec
 from card_figure import figure_from_spec
 from card_markdown import actions_text, card_markdown
 from card_model import ActionKind, ExperimentCard, build_card, decision_for
+from citations import Citations
 from gate1_render import send_text_copy, timed_out
 from idea_check import check_idea
 from pydantic import ValidationError
@@ -54,10 +55,12 @@ CARD_COPY = "Experiment plan - text copy"
 DIAGRAMS_TITLE = "Diagrams"
 
 
-async def show_card(card: ExperimentCard, developer: bool = False) -> None:
+async def show_card(
+    card: ExperimentCard, developer: bool = False, cite: Citations | None = None
+) -> None:
     """What the chat holds of the experiment plan: the collapsed text copy and one short
     message with the diagrams (Plotly, typed config values only)."""
-    body = card_markdown(card, developer=developer)
+    body = card_markdown(card, developer=developer, cite=cite)
     if threat_spec(card) is None:
         body += f"\n\n{THREAT_NO_SKETCH}"
     await send_text_copy(CARD_COPY, body)

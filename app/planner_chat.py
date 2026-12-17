@@ -15,6 +15,7 @@ import chainlit as cl
 import milestones
 from card_model import ActionKind, build_card
 from card_render import ask_gate2, show_card
+from citations import CitationStore
 from demo_mode import REPLAY_MISS_LINE, badge, recording_problem, welcome_lines
 from gate1_model import Gate1Action, build_gate1_view, verdict_head
 from gate1_render import ask_gate1, send_plan_copy
@@ -191,6 +192,7 @@ async def handle_idea(idea: str) -> None:
     layer = ChainlitLayer() if developer else QuietLayer()  # user view: no step rows
     panel: PanelController | None = None
     tracker = PhaseTracker()  # the live stepper of this run
+    citations = CitationStore()  # author-year labels, set from the graph state at each gate
 
     def on_phase(kind: str, step_id: str, payload: Any, meta: dict[str, Any] | None) -> None:
         if tracker.feed(kind, step_id, payload, meta) and panel is not None:
@@ -217,12 +219,12 @@ async def handle_idea(idea: str) -> None:
         view = build_gate1_view(request)
         tracker.gate1_open(view.verdict_label is not None)
         if panel is not None:
-            await panel.gate1(view)
+            await panel.gate1(view, citations.current)
 
         async def show() -> None:
             if view.verdict_label is not None:
                 await sink.say_verdict(verdict_head(view.verdict_label))
-            await send_plan_copy(view, developer)
+            await send_plan_copy(view, developer, citations.current)
 
         await sink.suspend(show)  # close the open steps, then copy, status, gate message
         decision = await ask_gate1(request, on_timeout)
@@ -243,8 +245,8 @@ async def handle_idea(idea: str) -> None:
         card = build_card(request)
         tracker.gate2_open()
         if panel is not None:
-            await panel.gate2(card, request.assessment)
-        await sink.suspend(lambda: show_card(card, developer))
+            await panel.gate2(card, request.assessment, citations.current)
+        await sink.suspend(lambda: show_card(card, developer, citations.current))
         decision = await ask_gate2(request, on_timeout, card)
         tracker.gate2_decided(
             str(decision.action), card.revision + 1, card.revision + card.revisions_left
@@ -297,6 +299,7 @@ async def handle_idea(idea: str) -> None:
             ask_gate1=gate1,
             ask_gate2=gate2,
             offload=offload,
+            on_papers=citations.set_papers,
         )
     except (ConfigError, LLMConfigError):
         logger.exception("Planner setup failed")

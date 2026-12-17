@@ -129,7 +129,7 @@ function PlanTab({ plan }) {
   )
 }
 
-function VerdictTab({ verdict }) {
+function VerdictTab({ verdict, developer }) {
   return (
     <div>
       <div className="rp-verdict-head">{verdict.head}</div>
@@ -139,7 +139,10 @@ function VerdictTab({ verdict }) {
         {verdict.no_evidence ? <p className="rp-muted">No closest work cited.</p> : null}
         {(verdict.evidence || []).map((e, i) => (
           <div key={i} className="rp-card">
-            <div className="rp-strong">{e.paper_id}</div>
+            <div className="rp-strong">{e.label || e.paper_id}</div>
+            {developer && e.label && e.label !== e.paper_id ? (
+              <div className="rp-muted">{e.paper_id}</div>
+            ) : null}
             <div>
               <span className="rp-label">Overlap:</span> {e.overlap}
             </div>
@@ -308,7 +311,7 @@ export default function Workspace() {
         </TabsList>
         <TabsContent value="plan">{p.plan ? <PlanTab plan={p.plan} /> : null}</TabsContent>
         <TabsContent value="verdict">
-          {p.verdict ? <VerdictTab verdict={p.verdict} /> : null}
+          {p.verdict ? <VerdictTab verdict={p.verdict} developer={p.developer === true} /> : null}
         </TabsContent>
         <TabsContent value="experiment">
           {p.experiment ? <ExperimentTab exp={p.experiment} /> : null}

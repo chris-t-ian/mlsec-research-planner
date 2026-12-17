@@ -33,11 +33,13 @@ from card_model import (
     times,
     topic_label,
 )
+from citations import Citations
 from demo_mode import REPLAY_MISS_LINE
 from gate1_model import Gate1View, question_label, strip_sources
 from phase_model import PhaseItem
 from pydantic import BaseModel, ConfigDict
 from run_end import RUN_FAILED, SETUP_ERROR, STATUS_LINES, TIMEOUT_STOP_LINE
+from shown import prose
 
 from mlsec_planner.contracts import NoveltyAssessment, RunStatus
 
@@ -192,7 +194,8 @@ class QuoteItem(_Frozen):
 
 
 class EvidenceItem(_Frozen):
-    paper_id: str
+    paper_id: str  # the plain id: shown only in the developer view
+    label: str = ""  # author-year citation ("Ward et al. 2025"), the heading
     overlap: str
     difference: str
     quotes: tuple[QuoteItem, ...]
@@ -270,6 +273,7 @@ class PanelView(_Frozen):
     state: State = "running"
     banner: str = BANNER_PLANNING
     selected: Tab = "plan"
+    developer: bool = False  # the developer view also shows plain paper ids
     rev: int = 0
     select_rev: int = 0  # rev of the last change of an artefact or of the selected tab
     phases: tuple[PhaseItem, ...] = ()  # the live stepper (phase_model)
@@ -341,6 +345,7 @@ def _minimal(view: PanelView) -> PanelView:
         state=view.state,
         banner=view.banner,
         selected="plan",
+        developer=view.developer,
         rev=view.rev,
         select_rev=view.select_rev,
         phases=view.phases,
@@ -373,7 +378,9 @@ def verdict_kind(label: str) -> str | None:
     return None
 
 
-def _evidence(evidence: Any) -> tuple[tuple[EvidenceItem, ...], str | None]:
+def _evidence(
+    evidence: Any, cite: Citations | None = None
+) -> tuple[tuple[EvidenceItem, ...], str | None]:
     items = []
     for e in list(evidence)[:MAX_EVIDENCE]:
         quotes = tuple(
@@ -385,8 +392,9 @@ def _evidence(evidence: Any) -> tuple[tuple[EvidenceItem, ...], str | None]:
         items.append(
             EvidenceItem(
                 paper_id=_t(e.paper_id, CAP_ID),
-                overlap=_t(e.overlap, CAP_QUOTE),
-                difference=_t(e.difference, CAP_QUOTE),
+                label=_t(cite.label(e.paper_id) if cite else e.paper_id, CAP_SHORT),
+                overlap=_t(prose(e.overlap, cite), CAP_QUOTE),
+                difference=_t(prose(e.difference, cite), CAP_QUOTE),
                 quotes=quotes,
             )
         )
@@ -394,8 +402,10 @@ def _evidence(evidence: Any) -> tuple[tuple[EvidenceItem, ...], str | None]:
     return tuple(items), (MORE_IN_REPORT if cut else None)
 
 
-def verdict_section(label: str, confidence: str | None, evidence: Any) -> VerdictSection:
-    items, more = _evidence(evidence)
+def verdict_section(
+    label: str, confidence: str | None, evidence: Any, cite: Citations | None = None
+) -> VerdictSection:
+    items, more = _evidence(evidence, cite)
     kind = verdict_kind(label)
     return VerdictSection(
         head=_t(strip_sources(label), CAP_TEXT),
@@ -407,28 +417,32 @@ def verdict_section(label: str, confidence: str | None, evidence: Any) -> Verdic
     )
 
 
-def verdict_from_assessment(assessment: NoveltyAssessment) -> VerdictSection:
+def verdict_from_assessment(
+    assessment: NoveltyAssessment, cite: Citations | None = None
+) -> VerdictSection:
     from card_model import evidence_views
 
-    return verdict_section(assessment.label, assessment.confidence, evidence_views(assessment))
+    return verdict_section(
+        assessment.label, assessment.confidence, evidence_views(assessment), cite
+    )
 
 
-def start_view(idea: str, demo: bool = False) -> PanelView:
+def start_view(idea: str, demo: bool = False, developer: bool = False) -> PanelView:
     """Row 2: the panel opens with the idea and the banner "Planning the research"."""
     return PanelView(
         demo=demo, state="running", banner=BANNER_PLANNING, selected="plan",
-        plan=PlanSection(idea=_t(idea, CAP_IDEA)),
+        developer=developer, plan=PlanSection(idea=_t(idea, CAP_IDEA)),
     )  # fmt: skip
 
 
-def plan_section(view: Gate1View) -> PlanSection:
+def plan_section(view: Gate1View, cite: Citations | None = None) -> PlanSection:
     note = None
     if view.verdict_label is None and view.pivots_left > 0:
         n = view.pivots_left
         note = REFINE_NOTE.format(times=times(n))
     return PlanSection(
         idea=_t(view.idea, CAP_IDEA),
-        restated=_opt(view.restated_idea, CAP_TEXT),
+        restated=_opt(prose(view.restated_idea, cite), CAP_TEXT),
         topic=_t(topic_label(view.topic), CAP_SHORT) if view.topic else None,
         key_terms=tuple(_t(k, CAP_SHORT) for k in view.key_terms[:12]),
         questions=tuple(
@@ -446,19 +460,19 @@ def plan_section(view: Gate1View) -> PlanSection:
     )
 
 
-def with_gate1(view: PanelView, gate: Gate1View) -> PanelView:
+def with_gate1(view: PanelView, gate: Gate1View, cite: Citations | None = None) -> PanelView:
     """Rows 4 and 8: plan filled; with a verdict the Verdict tab is complete and selected. A
     Gate 1 without a verdict starts a new plan, so verdict and experiment are cleared."""
     verdict = None
     if gate.verdict_label is not None:
-        verdict = verdict_section(gate.verdict_label, gate.confidence, gate.evidence)
+        verdict = verdict_section(gate.verdict_label, gate.confidence, gate.evidence, cite)
     return view.model_copy(
         update={
             "state": "waiting",
             "banner": BANNER_WAITING,
             "selected": "verdict" if verdict is not None else "plan",
             "error": _opt(gate.error, CAP_ERROR),
-            "plan": plan_section(gate),
+            "plan": plan_section(gate, cite),
             "verdict": verdict,
             "experiment": None,
         }
@@ -475,7 +489,9 @@ def _finding(f: FindingView, developer: bool) -> FindingItem:
     )
 
 
-def _design_items(card: ExperimentCard, developer: bool) -> tuple[DesignItem, ...]:
+def _design_items(
+    card: ExperimentCard, developer: bool, cite: Citations | None = None
+) -> tuple[DesignItem, ...]:
     by_field: dict[str, list[FindingItem]] = {}
     llm: list[FindingItem] = []
     for f in card.findings:
@@ -488,13 +504,13 @@ def _design_items(card: ExperimentCard, developer: bool) -> tuple[DesignItem, ..
         return DesignItem(title=title, body=body, findings=tuple(by_field.get(field, [])))
 
     items = [
-        item("Rationale", "rationale", (_t(card.rationale),)),
-        item("Expected outcome", "expected_outcome", (_t(card.expected_outcome),)),
-        item("Falsified if", "falsified_if", (_t(card.falsified_if),)),
+        item("Rationale", "rationale", (_t(prose(card.rationale, cite)),)),
+        item("Expected outcome", "expected_outcome", (_t(prose(card.expected_outcome, cite)),)),
+        item("Falsified if", "falsified_if", (_t(prose(card.falsified_if, cite)),)),
         item(
             "Threats to validity",
             "threats_to_validity",
-            tuple(_t(t) for t in card.threats_to_validity[:10]),
+            tuple(_t(prose(t, cite)) for t in card.threats_to_validity[:10]),
         ),
     ]
     if llm:
@@ -521,7 +537,9 @@ def _technical(card: ExperimentCard) -> TechnicalSection:
     )
 
 
-def experiment_section(card: ExperimentCard, developer: bool = False) -> ExperimentSection:
+def experiment_section(
+    card: ExperimentCard, developer: bool = False, cite: Citations | None = None
+) -> ExperimentSection:
     designer = tuple(
         ParamItem(
             label=_t(p.label, CAP_SHORT),
@@ -542,7 +560,7 @@ def experiment_section(card: ExperimentCard, developer: bool = False) -> Experim
     return ExperimentSection(
         breadcrumb=_t(card.technical_breadcrumb if developer else card.breadcrumb, CAP_SHORT),
         title=_t(card.title, CAP_TEXT),
-        lead=_opt(card.lead, CAP_TEXT),
+        lead=_opt(prose(card.lead or "", cite), CAP_TEXT),
         banner=_t(card.banner, CAP_SHORT),
         verdict_line=_t(strip_sources(card.verdict_line), CAP_TEXT),
         design_note=DESIGN_ANYWAY_NOTE if card.design_anyway else None,
@@ -571,7 +589,7 @@ def experiment_section(card: ExperimentCard, developer: bool = False) -> Experim
         fixed_params=fixed,
         compute=_opt(compute_value(card), CAP_TEXT),
         template_notice=_opt(card.template_notice, CAP_TEXT),
-        design=_design_items(card, developer),
+        design=_design_items(card, developer, cite),
         technical=_technical(card) if developer else None,
         more=MORE_IN_REPORT if len(card.findings) > MAX_FINDINGS else None,
     )
@@ -582,6 +600,7 @@ def with_gate2(
     card: ExperimentCard,
     assessment: NoveltyAssessment,
     developer: bool = False,
+    cite: Citations | None = None,
 ) -> PanelView:
     """Row 10: Experiment tab complete and selected, Verdict tab from the request's assessment."""
     return view.model_copy(
@@ -590,8 +609,8 @@ def with_gate2(
             "banner": BANNER_WAITING,
             "selected": "experiment",
             "error": _opt(card.error, CAP_ERROR),
-            "verdict": verdict_from_assessment(assessment),
-            "experiment": experiment_section(card, developer),
+            "verdict": verdict_from_assessment(assessment, cite),
+            "experiment": experiment_section(card, developer, cite),
         }
     )
 
