@@ -116,7 +116,7 @@ reaction_on_message_received = false
 
 [UI]
 # Name of the assistant.
-name = "ML Privacy & Security Research Assistant"
+name = "MLsec Research Planner"
 
 # default_theme = "dark"
 
@@ -126,7 +126,7 @@ name = "ML Privacy & Security Research Assistant"
 
 # layout = "wide"
 
-# default_sidebar_state = "open"  # Options: "open", "closed", "hidden"
+default_sidebar_state = "closed"
 
 # Chat settings display location: "message_composer" (default) or "sidebar" (header)
 # chat_settings_location = "message_composer"
@@ -138,7 +138,7 @@ name = "ML Privacy & Security Research Assistant"
 confirm_new_chat = true
 
 # Description of the assistant. This is used for HTML tags.
-description = "Cited research assistant for ML privacy and security papers"
+description = "Plans ML security research: prior work, quote-backed verdict, validated experiment plan"
 
 # Chain of Thought (CoT) display mode. Can be "hidden", "tool_call" or "full".
 cot = "full"

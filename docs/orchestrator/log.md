@@ -625,3 +625,10 @@
 - Queued for Claude Code: .chainlit/config.toml ui.name "ML Privacy & Security Research Assistant" (legacy, '&' breaks avatar URL) + description -> rename on main after Chris picks the name; DeepEval eval code (C: faithfulness, contextual precision, tool correctness; set DEEPEVAL_DISABLE_DOTENV=1 and DEEPEVAL_TELEMETRY_OPT_OUT=1 before import); plots; Langfuse (optional); README update.
 - Usage 18.3426 of 25 (Dec 16 afternoon). Ledger Dec 16: $0.0265.
 - UPDATE before shutdown: stream-d a69c3c3 (fix-first item 1: no status row when no run started; closed flag; 4 tests) checked inline, MERGED with 87cc68b. Main incl. Chris's 4eee1b3: 2199 passed, 3 skipped, 6 deselected, 1 xfailed. Quick fix not browser-checked yet (does a Status step without end time animate?) -> Chris checks in the click-through. Nothing in flight.
+
+## 2026-12-17 UI redesign "chat + workspace panel" (stream-d priority)
+- Chris: spec docs/proposals/2026-12-17-ui-redesign-spec.md approved; A1-A3 confirmed; section 7 wording accepted (changed-wording assertions may be updated, listed in reports); step-row tests set the developer flag in fixtures; stream-d may create public/elements/ResearchPanel.jsx and edit public/custom.css and chainlit.md for this task. UI freeze Dec 20.
+- Pre-checks: `uv run just test` on main = 2 failed, 2197 passed. Both failures (tests/planner/test_replay_critic_o3_script.py) come from Chris's UNCOMMITTED move benchmarks/novelty/critic/ -> critics/ (files byte-identical; test line 19 and scripts/replay_critic_o3.py docstring use the old path). Committed HEAD = 2199. Not touched (benchmarks/ is Chris's); asked Chris.
+- Worktree D clean; stream-d fast-forwarded to main 21c8c71.
+- .chainlit/config.toml on main: exactly [UI] name, description, default_sidebar_state = "closed" (TOML parses; tests/app + architecture 375 passed). Old name no longer in config (fixes avatar '&' 400s).
+- Package 1 (spike app) spec specs/2026-12-17-stream-d-ui-spike.md (sections 3, 4, 9, 13 in full); delegated to stream-d.
