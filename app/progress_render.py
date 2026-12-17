@@ -168,8 +168,10 @@ class ProgressSink:
         status: StatusLayer | None = None,
         notify: Notify | None = None,
         phase: PhaseFeed | None = None,
+        cards: Any = None,
     ) -> None:
         self._layer = layer
+        self._cards = cards  # user view: the card controller (also the status and notify)
         self._phase = phase  # (event, step id, input or output, metadata) -> the live stepper
         self._run = run
         self._status = status
@@ -343,6 +345,11 @@ class ProgressSink:
 
     def _track(self, kind: str, output: Any, metadata: dict[str, Any] | None) -> None:
         """Counters for the group title and the status line (typed values only)."""
+        if self._cards is not None:
+            try:
+                self._cards.track(kind, output, metadata)
+            except Exception:  # the card title never breaks the run
+                logger.exception("Counting for the progress card failed")
         if kind == "literature_round":
             self._rounds_done += 1
             top = metadata.get("max_rounds") if isinstance(metadata, dict) else None

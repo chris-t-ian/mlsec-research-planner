@@ -33,6 +33,8 @@ from panel_render import PANEL_ELEMENT_ID, ChainlitPanel, PanelController
 from phase_model import PhaseTracker
 from placement import detach_from_run_step
 from planner_run import new_run_id, run_planner
+from progress_card import EndKind, GateKind, end_kind_for
+from progress_cards import CardController
 from progress_render import ChainlitLayer, ChainlitStatus, ProgressSink, QuietLayer
 from run_end import RUN_FAILED, SETUP_ERROR, run_end_markdown
 from shown import card_texts, gate1_texts
@@ -190,7 +192,9 @@ async def welcome() -> None:
 async def handle_idea(idea: str) -> None:
     detach_from_run_step()  # messages and progress rows are siblings: time order
     developer = developer_view()
-    layer = ChainlitLayer() if developer else QuietLayer()  # user view: no step rows
+    # developer view: step rows and the status row as before; user view: progress cards
+    layer = ChainlitLayer() if developer else QuietLayer()
+    cards = None if developer else CardController(fallback=send_milestone)
     panel: PanelController | None = None
     tracker = PhaseTracker()  # the live stepper of this run
     citations = CitationStore()  # author-year labels, set from the graph state at each gate
@@ -200,13 +204,22 @@ async def handle_idea(idea: str) -> None:
             panel.phases_changed()  # worker thread: coalesced, returns at once
 
     sink = ProgressSink(  # one per run
-        layer, cl.run_sync, ChainlitStatus(), send_milestone, on_phase
+        layer,
+        cl.run_sync,
+        ChainlitStatus() if cards is None else cards.status,
+        send_milestone if cards is None else cards.notify,
+        on_phase,
+        cards,
     )
 
     timeout = {"hit": False}
 
     def on_timeout() -> None:
         timeout["hit"] = True
+
+    async def card_parent() -> str | None:
+        """The open progress card (user view): the text copy sits inside it."""
+        return None if cards is None else await cards.parent_id()
 
     async def decided(banner: str, restart_idea: str | None = None) -> None:
         if panel is not None:
@@ -226,7 +239,14 @@ async def handle_idea(idea: str) -> None:
         async def show() -> None:
             if view.verdict_label is not None:
                 await sink.say_verdict(verdict_head(view.verdict_label))
-            await send_plan_copy(view, developer, cite)
+            parent = await card_parent()
+            if parent is None:  # developer view: a top-level row, as before
+                await send_plan_copy(view, developer, cite)
+            else:
+                await send_plan_copy(view, developer, cite, parent)
+
+        if cards is not None:
+            cards.set_gate(GateKind.VERDICT if view.verdict_label is not None else GateKind.PLAN)
 
         await sink.suspend(show)  # close the open steps, then copy, status, gate message
         decision = await ask_gate1(request, on_timeout)
@@ -249,7 +269,17 @@ async def handle_idea(idea: str) -> None:
         cite = citations.for_display((e.paper_id for e in card.evidence), card_texts(card))
         if panel is not None:
             await panel.gate2(card, request.assessment, cite)
-        await sink.suspend(lambda: show_card(card, developer, cite))
+        if cards is not None:
+            cards.set_gate(GateKind.EXPERIMENT)
+
+        async def show() -> None:
+            parent = await card_parent()
+            if parent is None:
+                await show_card(card, developer, cite)
+            else:
+                await show_card(card, developer, cite, parent)
+
+        await sink.suspend(show)
         decision = await ask_gate2(request, on_timeout, card)
         tracker.gate2_decided(
             str(decision.action), card.revision + 1, card.revision + card.revisions_left
@@ -321,6 +351,8 @@ async def handle_idea(idea: str) -> None:
         return
     finally:
         sink.completed = state is not None and state.get("status") == RunStatus.COMPLETED
+        if cards is not None:
+            cards.set_end(_card_end(state, failure, timeout["hit"], sink))
         await sink.close_all()
         if staged is not None and recording:  # replay mode never commits
             # Also reached on error, stop and cancellation (state is None then): discard.
@@ -388,3 +420,18 @@ async def end_panel(
         if tracker is not None:
             tracker.stop()
         await panel.stop(failure)
+
+
+def _card_end(state: Any, failure: StopReason | None, timed_out: bool, sink: Any) -> EndKind:
+    """How the last card ends: the same reason ``end_panel`` derives, never "done" for a run
+    that did not complete."""
+    if failure is None and state is None:
+        failure = StopReason.USER  # cancelled
+    if failure is None:
+        failure = stop_reason_for(
+            state.get("status", RunStatus.RUNNING),
+            state.get("status") == RunStatus.COMPLETED,
+            timed_out,
+            getattr(sink, "replay_miss_seen", False),
+        )
+    return end_kind_for(failure)
