@@ -632,3 +632,6 @@
 - Worktree D clean; stream-d fast-forwarded to main 21c8c71.
 - .chainlit/config.toml on main: exactly [UI] name, description, default_sidebar_state = "closed" (TOML parses; tests/app + architecture 375 passed). Old name no longer in config (fixes avatar '&' 400s).
 - Package 1 (spike app) spec specs/2026-12-17-stream-d-ui-spike.md (sections 3, 4, 9, 13 in full); delegated to stream-d.
+- stream-d 5ba6ae7 spike app (tests/app/manual/panel_spike_app.py, minimal ResearchPanel.jsx, rp- css; 2199 passed). Headless boot not verified (launch denied by auto mode). Start command + K1-K7 checklist sent to Chris; runs from worktree D (fake data only).
+- Machine load ~300 while the agent's test run and my headless replay baseline overlapped; baseline aborted (stuck in imports), rerun when no agent runs tests. Harness: scratchpad replay_check.py (real wiring, emitter faked, sockets blocked, auto gates).
+- P0 spec specs/2026-12-17-stream-d-ui-p0-wording.md (sections 7, 9, 13 in full; rulings R1-R5: no panel references in P0 gate texts, developer flag param, milestones in P1, chainlit.md, novel guard). Delegated to stream-d; reviewer on spike 5ba6ae7 in parallel.
