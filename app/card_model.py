@@ -230,6 +230,7 @@ class ComputeRow(_Frozen):
     basis: str | None
     warnings: tuple[str, ...]
     check: str = ""  # tag of C1 (estimate missing), e.g. "warn · C1"
+    check_plain: str = ""  # user view, e.g. "warn · budget"
 
 
 class QuoteView(_Frozen):
@@ -706,9 +707,9 @@ def build_card(request: Gate2Request) -> ExperimentCard:
                 "table": _rows_for(template),
             },
         )
-        c1 = _field_tag(
-            ((CheckName.BUDGET, ("C1",)),), {"check_status": check_status, "row_status": row_status}
-        )
+        c1_ctx = {"check_status": check_status, "row_status": row_status}
+        c1 = _field_tag(((CheckName.BUDGET, ("C1",)),), c1_ctx)
+        c1_plain = _field_tag(((CheckName.BUDGET, ("C1",)),), c1_ctx, plain=True)
         est = design.estimate
         if est is None or not type(config).RUNNABLE:
             compute = ComputeRow(
@@ -718,6 +719,7 @@ def build_card(request: Gate2Request) -> ExperimentCard:
                 basis=est.basis if est is not None else None,
                 warnings=tuple(est.warnings) if est is not None else (),
                 check=c1,
+                check_plain=c1_plain,
             )
         else:
             compute = ComputeRow(
@@ -727,6 +729,7 @@ def build_card(request: Gate2Request) -> ExperimentCard:
                 basis=est.basis,
                 warnings=tuple(est.warnings),
                 check=c1,
+                check_plain=c1_plain,
             )
 
     actions = [ActionKind.APPROVE]

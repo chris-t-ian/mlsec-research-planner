@@ -118,7 +118,8 @@ def _designer_table(card: ExperimentCard, rows: list[ParamRow], developer: bool)
         )
     value = compute_value(card)
     if value is not None and card.compute is not None:
-        lines.append(f"| compute | {cell(value)} |  |  | {cell(card.compute.check)} |")
+        tag = card.compute.check if developer else card.compute.check_plain
+        lines.append(f"| compute | {cell(value)} |  |  | {cell(tag)} |")
     return lines
 
 
