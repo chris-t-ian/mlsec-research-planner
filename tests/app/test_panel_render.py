@@ -469,3 +469,34 @@ def test_props_carry_the_stepper_json_safe_and_under_the_cap() -> None:
         "key": "plan", "label": "Plan", "status": "running", "note": "refinement 1 of 2",
     }  # fmt: skip
     assert len(json.dumps(props).encode()) < MAX_PROPS_BYTES
+
+
+async def test_no_stepper_flush_sends_after_the_run_ended_or_the_panel_closed() -> None:
+    from panel_model import StopReason
+
+    for end in ("finish", "stop", "close"):
+        layer, clock, stepper = FakeLayer(), StepClock(), Stepper()
+        loop = asyncio.get_running_loop()
+        c = controller(
+            layer, _threaded_run(loop), min_gap_s=1.2, clock=clock, sleep=clock.sleep,
+            phases=stepper,
+        )  # fmt: skip
+        await c.start("idea")
+        stepper.n = 1
+        await asyncio.to_thread(c.phases_changed)  # a flush is waiting for the gap
+        assert c._phase_pending
+        if end == "finish":
+            c._ended = True  # as finish() sets it first thing, before its own gap wait
+            await c.finish()
+        elif end == "stop":
+            c._ended = True
+            await c.stop(StopReason.USER)
+        else:
+            await c.close()
+        await _settle()
+        shown = len(layer.shown)
+        stepper.n = 2
+        await asyncio.to_thread(c.phases_changed)  # after the end: not even scheduled
+        await _settle()
+        assert len(layer.shown) == shown, end
+        assert all(v.phases[0].note != "round 2" for _, v in layer.shown), end

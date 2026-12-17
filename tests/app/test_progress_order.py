@@ -458,13 +458,17 @@ async def test_gate_message_is_the_last_row_below_the_waiting_status(
 
 
 def without_stepper_only_updates(shown: list[tuple[str, Any]]) -> list[tuple[str, Any]]:
-    """Drop the updates that changed only the live stepper (P2): what is left are the updates
-    of spec section 8 rows 2, 4, 5, 8, 10, 11, 12 to 14 that this test pins."""
+    """Drop the updates that changed only the live stepper (P2). An entry is dropped only when
+    it equals its predecessor in everything but rev, select_rev and phases AND its phases differ:
+    an identical duplicate (a double send) is kept and still fails the tests that pin the list."""
     ignore = {"rev": 0, "phases": (), "select_rev": 0}
     kept: list[tuple[str, Any]] = []
     for key, view in shown:
-        if kept and kept[-1][1].model_copy(update=ignore) == view.model_copy(update=ignore):
-            continue
+        if kept:
+            prev = kept[-1][1]
+            same = prev.model_copy(update=ignore) == view.model_copy(update=ignore)
+            if same and prev.phases != view.phases:
+                continue
         kept.append((key, view))
     return kept
 

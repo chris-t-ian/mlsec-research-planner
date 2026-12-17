@@ -280,3 +280,8 @@ Decisions:
 - Tab choice: a stepper-only update would remount the Tabs (`key={rev}`) and drop the user's tab. New prop `select_rev` (rev of the last change of plan, verdict, experiment or selected tab) is the Tabs key; banner and stepper updates keep it (spec section 8: tab changes only with a new artefact).
 - Changed assertions (pinned old behaviour "panel updated only at gates"): `test_panel_is_updated_only_at_start_gates_and_end` and `test_decision_updates_the_panel_once_with_a_fixed_banner` (via `_panel_after`) now ignore updates that changed only rev, phases or select_rev (`without_stepper_only_updates`); the key sequence is still checked on all updates.
 - JSX: `Stepper` renders label, status word and typed note as text; classes `rp-stepper`, `rp-phase*` in `public/custom.css`.
+
+## 2026-12-17 UI P2 item 1 review fixes
+- `without_stepper_only_updates` (test helper) drops an update only if it equals its predecessor except rev, select_rev and phases AND its phases differ; identical duplicates are kept, so a double send fails the pinned lists.
+- "round r of m" from round 1: `PhaseTracker.seed_max_rounds` is fed in `handle_idea` from the typed `settings.planner.max_lit_rounds` (read only; `getattr` because test settings stand-ins have no `planner`); `max_rounds` of a finished round still overrides it.
+- `PanelController._ended` (set first in finish, stop, close): `phases_changed` schedules nothing and a waiting `_flush_phases` returns without sending after it.

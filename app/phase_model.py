@@ -86,9 +86,17 @@ class PhaseTracker:
         self._status: dict[str, PhaseStatus] = dict.fromkeys(_ORDER, "pending")
         self._note: dict[str, str | None] = dict.fromkeys(_ORDER, None)
         self._rounds = 0
+        self._seed_rounds: int | None = None  # typed setting, known before the first round ends
         self._max_rounds: int | None = None
         self._papers: int | None = None
         self._revision: tuple[int, int] | None = None  # (n, total) while a revision runs
+
+    def seed_max_rounds(self, value: Any) -> None:
+        """The configured number of literature rounds (typed setting): the note is "round r of m"
+        from round 1 on; the ``max_rounds`` of a finished round overrides it."""
+        with self._lock:
+            self._seed_rounds = _count(value, 1, 9)
+            self._max_rounds = self._seed_rounds
 
     # -- reading
 
@@ -177,7 +185,9 @@ class PhaseTracker:
             self._status[phase] = "running"
 
     def _new_plan(self, pivot: int) -> None:
-        self._rounds, self._max_rounds, self._papers, self._revision = 0, None, None, None
+        self._rounds, self._max_rounds, self._papers, self._revision = (
+            0, self._seed_rounds, None, None,
+        )  # fmt: skip
         for key in _ORDER:
             self._status[key] = "pending"
             self._note[key] = None

@@ -109,6 +109,7 @@ class PanelController:
         self._developer = developer
         self._phases = phases  # the live stepper of this run (PhaseTracker.snapshot)
         self._phase_pending = False  # a coalesced stepper update is already scheduled
+        self._ended = False  # finish, stop or close ran: no stepper flush may send after it
         self._flush_task: asyncio.Task[None] | None = None
         self._state = threading.Lock()  # view and rev
         self._send: asyncio.Lock | None = None  # keeps sends in rev order
@@ -147,10 +148,12 @@ class PanelController:
             await self.apply(lambda old: decided(old, banner, restart_idea))
 
     async def finish(self) -> None:
+        self._ended = True
         if self._view is not None:
             await self.apply(finished)
 
     async def stop(self, reason: StopReason) -> None:
+        self._ended = True
         if self._view is not None:
             if self._view.state == "stopped" and self._view.banner == STOP_LINES[reason]:
                 return  # the decision update already showed this line: no second remount
@@ -166,6 +169,7 @@ class PanelController:
 
     async def close(self) -> None:
         """Setup failed before the run: take the panel away again (it stays closed otherwise)."""
+        self._ended = True
         if not self._opened:
             return
         try:
@@ -236,7 +240,7 @@ class PanelController:
         the NEWEST stepper when it is sent, so changes during the gap are never queued one by
         one. It waits for the gap OUTSIDE the send lock, so a gate update is never held back
         behind it, and it sends nothing when a gate update already carried the same stepper."""
-        if self._run is None or self._phases is None:
+        if self._run is None or self._phases is None or self._ended:
             return
         with self._state:
             if self._phase_pending:
@@ -259,6 +263,8 @@ class PanelController:
                 if self._send is None:
                     self._send = asyncio.Lock()
                 async with self._send:
+                    if self._ended:
+                        return  # the run ended or the panel was closed: never re-show it
                     if self._gap_left() > 0:
                         continue  # a gate update sent while we slept: wait for the new gap
                     with self._state:

@@ -267,3 +267,27 @@ def test_snapshots_are_json_safe_and_labels_are_the_fixed_ones() -> None:
     data = [p.model_dump(mode="json") for p in t.snapshot()]
     assert json.loads(json.dumps(data)) == data
     assert [d["label"] for d in data] == [lb for _, lb in PHASES]
+
+
+def test_a_seeded_max_rounds_gives_round_r_of_m_from_round_one() -> None:
+    t = PhaseTracker()
+    t.seed_max_rounds(3)  # the typed setting, known before any round ends
+    start(t, "planner", {"pivot": 0})
+    t.gate1_open(False)
+    t.gate1_decided("continue")
+    start(t, "literature_worker:q1")
+    assert "search:running(round 1 of 3)" in show(t)
+    t.gate1_decided("refine")  # a new plan keeps the seed
+    start(t, "planner", {"pivot": 1})
+    start(t, "literature_worker:q1")
+    assert "search:running(round 1 of 3)" in show(t)
+    t.seed_max_rounds("junk")  # not a typed int: no note value from it
+    start(t, "literature_worker:q2")
+    assert "of" not in (t.snapshot()[1].note or "")
+
+
+def test_handle_idea_seeds_the_rounds_from_the_typed_setting() -> None:
+    from pathlib import Path
+
+    source = (Path(__file__).resolve().parents[2] / "app" / "planner_chat.py").read_text()
+    assert "tracker.seed_max_rounds(" in source and "max_lit_rounds" in source

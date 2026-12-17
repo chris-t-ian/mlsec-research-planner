@@ -268,6 +268,8 @@ async def handle_idea(idea: str) -> None:
     failure: StopReason | None = None
     try:
         settings = get_settings()
+        # typed setting (read only); a settings stand-in without it just gives no seed
+        tracker.seed_max_rounds(getattr(getattr(settings, "planner", None), "max_lit_rounds", None))
         checked = check_idea(idea, settings)  # the one place the idea is prepared
         if not checked.ok:
             await cl.Message(content=checked.message or INVALID_IDEA).send()
