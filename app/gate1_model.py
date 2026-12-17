@@ -157,6 +157,12 @@ def gate1_markdown(view: Gate1View, developer: bool = False) -> str:
     return "\n".join(lines)
 
 
+def verdict_head(label: str) -> str:
+    """The verdict label without its "(sources: ...)" tail, escaped, first letter upper case."""
+    head = escape_md(label.split(" (sources:")[0].rstrip("."))
+    return head[:1].upper() + head[1:]
+
+
 def actions_text(view: Gate1View) -> str:
     can_refine = Gate1Action.REFINE in view.actions
     if not view.design_anyway:
@@ -169,8 +175,7 @@ def actions_text(view: Gate1View) -> str:
             "Your research plan is ready. Start the search with this plan or stop. "
             + REFINE_UNAVAILABLE
         )
-    head = escape_md((view.verdict_label or "").split(" (sources:")[0].rstrip("."))
-    head = head[:1].upper() + head[1:]
+    head = verdict_head(view.verdict_label or "")
     if can_refine:
         return (
             f"Verdict: {head}. You can design the experiment anyway as a replication, "

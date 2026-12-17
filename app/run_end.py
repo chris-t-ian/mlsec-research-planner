@@ -19,6 +19,10 @@ STATUS_LINES = {
     RunStatus.RUNNING: "The run ended without a final status.",
 }
 TIMEOUT_STOP_LINE = "The run was stopped because no answer arrived in time. Nothing more was done."
+SETUP_ERROR = (
+    "The planner is not configured correctly, so it cannot start. "
+    "Please check config/settings.yaml and the API keys in .env."
+)
 RUN_FAILED = "The planner run failed before it finished. Details are in the server log."
 
 

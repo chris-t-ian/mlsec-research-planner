@@ -19,7 +19,7 @@ from idea_check import check_idea
 from placement import detach_from_run_step
 from planner_run import run_planner
 from progress_render import ChainlitLayer, ChainlitStatus, ProgressSink
-from run_end import RUN_FAILED, run_end_markdown
+from run_end import RUN_FAILED, SETUP_ERROR, run_end_markdown
 
 from mlsec_planner.agent.planner.wiring import Wiring, build_graph_deps
 from mlsec_planner.config import ConfigError, Settings, get_settings
@@ -44,10 +44,6 @@ WELCOME = (
     "experiment plan before it is final. Nothing is executed."
 )
 INVALID_IDEA = "Please enter your research idea as text."
-SETUP_ERROR = (
-    "The planner is not configured correctly, so it cannot start. "
-    "Please check config/settings.yaml and the API keys in .env."
-)
 
 
 RECORD_COMMIT_ERROR = (

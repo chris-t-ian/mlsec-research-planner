@@ -1,0 +1,561 @@
+"""View model of the research workspace panel (pure: no chainlit, no plotly).
+
+``PanelView`` is a frozen Pydantic model built only from typed view models (``Gate1View``,
+``ExperimentCard``) and fixed strings. ``to_props()`` gives the JSON-safe props of the
+``ResearchPanel`` element (``"v": 1``). Rules (spec section 9):
+
+- S1 every free-text string passes ``panel_text``: control, bidi and zero-width characters are
+  removed and the length is capped per field. No Markdown escaping: React shows text literally.
+- S4 banners are fixed strings selected by a state or a stop reason; exception text never
+  enters a view. ``request.error`` passes ``panel_text``.
+- S6 at most 10 evidence entries and 5 quotes each, props below 200 KB; beyond that a fixed
+  "more in the report" marker.
+- S7 the verdict head is ``NoveltyAssessment.label`` (via the Gate 1 view / the card).
+
+The panel is updated only at run start, at the gates and at the run end (a new element key
+remounts it), so a view is a snapshot: the builders return a new view and never mutate.
+"""
+
+from __future__ import annotations
+
+import json
+import unicodedata
+from enum import StrEnum
+from typing import Any, Literal
+
+from card_markdown import _DESIGN_FIELDS, _ID_PREFIX, PARAM_INTRO, compute_value
+from card_model import STATUS_WORD, ExperimentCard, FindingView, check_label, topic_label
+from demo_mode import REPLAY_MISS_LINE
+from gate1_model import Gate1View, question_label
+from pydantic import BaseModel, ConfigDict
+from run_end import SETUP_ERROR, STATUS_LINES, TIMEOUT_STOP_LINE
+
+from mlsec_planner.contracts import NoveltyAssessment, RunStatus
+
+PANEL_VERSION = 1
+MAX_PROPS_BYTES = 200_000
+MAX_EVIDENCE = 10
+MAX_QUOTES = 5
+MAX_FINDINGS = 30
+
+# caps per field (characters)
+CAP_IDEA = 1000
+CAP_TEXT = 800
+CAP_SHORT = 200
+CAP_ID = 200
+CAP_QUOTE = 400
+CAP_ERROR = 500
+
+BANNER_PLANNING = "Planning the research"
+BANNER_WAITING = "Waiting for your decision"
+BANNER_FINISHED = "Finished"
+MORE_IN_REPORT = "More entries are in the report."
+REFINE_NOTE = "You can refine the idea {n} more {times} after a verdict."
+DESIGN_ANYWAY_NOTE = (
+    "Design anyway: the verdict is already done; you chose to design it as a replication."
+)
+
+VERDICT_HELP = {
+    "already_done": (
+        "Prior work already covers the main claim. You can still design the experiment "
+        "as a replication."
+    ),
+    "partially_done": "Prior work covers part of the idea. What it leaves open is listed below.",
+    "no_prior_work_found": (
+        "No closest work was found among the papers judged. This does not prove that "
+        "nothing exists."
+    ),
+}
+
+State = Literal["running", "waiting", "done", "stopped"]
+Tab = Literal["plan", "verdict", "experiment"]
+
+
+class StopReason(StrEnum):
+    """Why a run ended without a report; each maps to the same fixed line the chat shows."""
+
+    USER = "user"
+    TIMEOUT = "timeout"
+    BUDGET = "budget"
+    FAILED = "failed"
+    REPLAY_MISS = "replay_miss"
+    SETUP = "setup"
+
+
+STOP_LINES: dict[StopReason, str] = {
+    StopReason.USER: STATUS_LINES[RunStatus.STOPPED_BY_USER],
+    StopReason.TIMEOUT: TIMEOUT_STOP_LINE,
+    StopReason.BUDGET: STATUS_LINES[RunStatus.BUDGET_EXHAUSTED],
+    StopReason.FAILED: STATUS_LINES[RunStatus.FAILED],
+    StopReason.REPLAY_MISS: REPLAY_MISS_LINE,
+    StopReason.SETUP: SETUP_ERROR,
+}
+
+
+# --------------------------------------------------------------------------- panel_text
+
+
+def panel_text(text: Any, limit: int = CAP_TEXT) -> str:
+    """Free text made safe for a React text child: control characters (Cc), format characters
+    (Cf: bidi overrides, zero-width, BOM) and lone surrogates are removed; tabs and line breaks
+    become spaces; the length is capped. No escaping is added."""
+    if not isinstance(text, str) or limit <= 0:
+        return ""
+    out: list[str] = []
+    for ch in text:
+        cat = unicodedata.category(ch)
+        if ch in "\t\n\r" or cat in ("Zl", "Zp"):
+            out.append(" ")
+        elif cat in ("Cc", "Cf", "Cs"):
+            continue
+        else:
+            out.append(ch)
+    cleaned = "".join(out).strip()
+    if len(cleaned) > limit:
+        return cleaned[: max(limit - 1, 0)].rstrip() + "…"
+    return cleaned
+
+
+def _t(text: Any, limit: int = CAP_TEXT) -> str:
+    return panel_text(text, limit)
+
+
+def _opt(text: Any, limit: int = CAP_TEXT) -> str | None:
+    shown = panel_text(text, limit)
+    return shown or None
+
+
+# --------------------------------------------------------------------------- sections
+
+
+class _Frozen(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+
+class QuestionItem(_Frozen):
+    label: str
+    question: str
+    queries: tuple[str, ...]
+    why: str
+
+
+class PlanSection(_Frozen):
+    idea: str
+    restated: str | None = None
+    topic: str | None = None
+    key_terms: tuple[str, ...] = ()
+    questions: tuple[QuestionItem, ...] = ()
+    assumptions: tuple[str, ...] = ()
+    avoided: tuple[str, ...] = ()
+    refine_note: str | None = None
+
+
+class QuoteItem(_Frozen):
+    passage_id: str
+    text: str
+    verified: bool
+
+
+class EvidenceItem(_Frozen):
+    paper_id: str
+    overlap: str
+    difference: str
+    quotes: tuple[QuoteItem, ...]
+
+
+class VerdictSection(_Frozen):
+    head: str  # NoveltyAssessment.label
+    confidence: str | None
+    help: str | None
+    evidence: tuple[EvidenceItem, ...] = ()
+    no_evidence: bool = False
+    more: str | None = None
+
+
+class FindingItem(_Frozen):
+    severity: str
+    check: str
+    message: str
+
+
+class CheckItem(_Frozen):
+    label: str
+    status: str
+
+
+class ParamItem(_Frozen):
+    label: str
+    value: str
+    range: str = ""
+    why: str = ""
+    check: str = ""
+
+
+class DesignItem(_Frozen):
+    title: str
+    body: tuple[str, ...]
+    findings: tuple[FindingItem, ...] = ()
+
+
+class TechnicalSection(_Frozen):
+    experiment_id: str | None
+    template: str
+    revision: int
+    check_rows: tuple[str, ...]
+    fields: tuple[ParamItem, ...]  # label = field name, value, range = schema bound, why = set by
+
+
+class ExperimentSection(_Frozen):
+    breadcrumb: str
+    title: str
+    lead: str | None
+    banner: str
+    verdict_line: str
+    design_note: str | None
+    passed: int
+    warnings: int
+    blockers: int
+    run_grid: str | None
+    quote_blockers: tuple[FindingItem, ...]
+    checks: tuple[CheckItem, ...]
+    findings: tuple[FindingItem, ...]
+    params_intro: str | None
+    designer_params: tuple[ParamItem, ...]
+    fixed_params: tuple[ParamItem, ...]
+    compute: str | None
+    template_notice: str | None
+    design: tuple[DesignItem, ...]
+    technical: TechnicalSection | None
+    more: str | None = None
+
+
+class PanelView(_Frozen):
+    demo: bool = False
+    state: State = "running"
+    banner: str = BANNER_PLANNING
+    selected: Tab = "plan"
+    rev: int = 0
+    error: str | None = None
+    plan: PlanSection | None = None
+    verdict: VerdictSection | None = None
+    experiment: ExperimentSection | None = None
+
+    def to_props(self) -> dict[str, Any]:
+        """JSON-safe props; ``"v": 1``; below ``MAX_PROPS_BYTES`` (see ``_fit``)."""
+        return _fit(self)
+
+
+# --------------------------------------------------------------------------- props size
+
+
+def _props(view: PanelView) -> dict[str, Any]:
+    return {"v": PANEL_VERSION, **view.model_dump(mode="json")}
+
+
+def _size(props: dict[str, Any]) -> int:
+    return len(json.dumps(props, ensure_ascii=False).encode("utf-8"))
+
+
+def _without_evidence(view: PanelView) -> PanelView:
+    if view.verdict is None:
+        return view
+    return view.model_copy(
+        update={"verdict": view.verdict.model_copy(update={"evidence": (), "more": MORE_IN_REPORT})}
+    )
+
+
+def _without_findings(view: PanelView) -> PanelView:
+    exp = view.experiment
+    if exp is None:
+        return view
+    design = tuple(d.model_copy(update={"findings": ()}) for d in exp.design)
+    return view.model_copy(
+        update={
+            "experiment": exp.model_copy(
+                update={"findings": (), "design": design, "more": MORE_IN_REPORT}
+            )
+        }
+    )
+
+
+def _without_experiment_detail(view: PanelView) -> PanelView:
+    exp = view.experiment
+    if exp is None:
+        return view
+    return view.model_copy(
+        update={
+            "experiment": exp.model_copy(
+                update={
+                    "designer_params": (),
+                    "fixed_params": (),
+                    "design": (),
+                    "technical": None,
+                    "more": MORE_IN_REPORT,
+                }
+            )
+        }
+    )
+
+
+def _minimal(view: PanelView) -> PanelView:
+    return PanelView(
+        demo=view.demo,
+        state=view.state,
+        banner=view.banner,
+        selected="plan",
+        rev=view.rev,
+        plan=PlanSection(idea=view.plan.idea) if view.plan is not None else None,
+    )
+
+
+def _fit(view: PanelView) -> dict[str, Any]:
+    """Props under the size cap: drop the bulkiest parts in a fixed order, never raise."""
+    props = _props(view)
+    for reduce in (_without_evidence, _without_findings, _without_experiment_detail, _minimal):
+        if _size(props) <= MAX_PROPS_BYTES:
+            return props
+        view = reduce(view)
+        props = _props(view)
+    return props
+
+
+# --------------------------------------------------------------------------- builders
+
+
+def verdict_kind(label: str) -> str | None:
+    """Verdict type from the fixed forms of ``NoveltyAssessment.label``."""
+    if label.startswith("No prior work found"):
+        return "no_prior_work_found"
+    if label.startswith("Already done"):
+        return "already_done"
+    if label.startswith("Partially done"):
+        return "partially_done"
+    return None
+
+
+def _evidence(evidence: Any) -> tuple[tuple[EvidenceItem, ...], str | None]:
+    items = []
+    for e in list(evidence)[:MAX_EVIDENCE]:
+        quotes = tuple(
+            QuoteItem(
+                passage_id=_t(q.passage_id, CAP_ID), text=_t(q.text, CAP_QUOTE), verified=q.verified
+            )
+            for q in e.quotes[:MAX_QUOTES]
+        )
+        items.append(
+            EvidenceItem(
+                paper_id=_t(e.paper_id, CAP_ID),
+                overlap=_t(e.overlap, CAP_QUOTE),
+                difference=_t(e.difference, CAP_QUOTE),
+                quotes=quotes,
+            )
+        )
+    cut = len(evidence) > MAX_EVIDENCE or any(len(e.quotes) > MAX_QUOTES for e in evidence)
+    return tuple(items), (MORE_IN_REPORT if cut else None)
+
+
+def verdict_section(label: str, confidence: str | None, evidence: Any) -> VerdictSection:
+    items, more = _evidence(evidence)
+    kind = verdict_kind(label)
+    return VerdictSection(
+        head=_t(label, CAP_TEXT),
+        confidence=_opt(confidence, CAP_SHORT),
+        help=VERDICT_HELP.get(kind) if kind else None,
+        evidence=items,
+        no_evidence=not evidence,
+        more=more,
+    )
+
+
+def verdict_from_assessment(assessment: NoveltyAssessment) -> VerdictSection:
+    from card_model import evidence_views
+
+    return verdict_section(assessment.label, assessment.confidence, evidence_views(assessment))
+
+
+def start_view(idea: str, demo: bool = False) -> PanelView:
+    """Row 2: the panel opens with the idea and the banner "Planning the research"."""
+    return PanelView(
+        demo=demo, state="running", banner=BANNER_PLANNING, selected="plan",
+        plan=PlanSection(idea=_t(idea, CAP_IDEA)),
+    )  # fmt: skip
+
+
+def plan_section(view: Gate1View) -> PlanSection:
+    note = None
+    if view.verdict_label is None and view.pivots_left > 0:
+        n = view.pivots_left
+        note = REFINE_NOTE.format(n=n, times="time" if n == 1 else "times")
+    return PlanSection(
+        idea=_t(view.idea, CAP_IDEA),
+        restated=_opt(view.restated_idea, CAP_TEXT),
+        topic=topic_label(view.topic) if view.topic else None,
+        key_terms=tuple(_t(k, CAP_SHORT) for k in view.key_terms[:12]),
+        questions=tuple(
+            QuestionItem(
+                label=question_label(q.id, i),
+                question=_t(q.question, CAP_TEXT),
+                queries=tuple(_t(s, CAP_SHORT) for s in q.search_queries[:6]),
+                why=_t(q.rationale, CAP_TEXT),
+            )
+            for i, q in enumerate(view.sub_questions[:8])
+        ),
+        assumptions=tuple(_t(a, CAP_TEXT) for a in view.assumptions[:10]),
+        avoided=tuple(_t(p, CAP_ID) for p in view.avoid_paper_ids[:20]),
+        refine_note=note,
+    )
+
+
+def with_gate1(view: PanelView, gate: Gate1View) -> PanelView:
+    """Rows 4 and 8: plan filled; with a verdict the Verdict tab is complete and selected. A
+    Gate 1 without a verdict starts a new plan, so verdict and experiment are cleared."""
+    verdict = None
+    if gate.verdict_label is not None:
+        verdict = verdict_section(gate.verdict_label, gate.confidence, gate.evidence)
+    return view.model_copy(
+        update={
+            "state": "waiting",
+            "banner": BANNER_WAITING,
+            "selected": "verdict" if verdict is not None else "plan",
+            "error": _opt(gate.error, CAP_ERROR),
+            "plan": plan_section(gate),
+            "verdict": verdict,
+            "experiment": None,
+        }
+    )
+
+
+def _finding(f: FindingView, developer: bool) -> FindingItem:
+    message = f.message if developer else _ID_PREFIX.sub("", f.message)
+    row = f"{f.row_id} " if developer and f.row_id else ""
+    return FindingItem(
+        severity=STATUS_WORD.get(f.severity, "warn"),
+        check=row + check_label(f.check),
+        message=_t(message, CAP_ERROR),
+    )
+
+
+def _design_items(card: ExperimentCard, developer: bool) -> tuple[DesignItem, ...]:
+    by_field: dict[str, list[FindingItem]] = {}
+    llm: list[FindingItem] = []
+    for f in card.findings:
+        if f.check == "overclaiming" and f.origin == "deterministic" and f.ref in _DESIGN_FIELDS:
+            by_field.setdefault(f.ref or "", []).append(_finding(f, developer))
+        elif f.check == "overclaiming" and f.origin == "llm":
+            llm.append(_finding(f, developer))
+
+    def item(title: str, field: str, body: tuple[str, ...]) -> DesignItem:
+        return DesignItem(title=title, body=body, findings=tuple(by_field.get(field, [])))
+
+    items = [
+        item("Rationale", "rationale", (_t(card.rationale),)),
+        item("Expected outcome", "expected_outcome", (_t(card.expected_outcome),)),
+        item("Falsified if", "falsified_if", (_t(card.falsified_if),)),
+        item(
+            "Threats to validity",
+            "threats_to_validity",
+            tuple(_t(t) for t in card.threats_to_validity[:10]),
+        ),
+    ]
+    if llm:
+        items.append(DesignItem(title="Overclaiming (model check)", body=(), findings=tuple(llm)))
+    return tuple(items)
+
+
+def _technical(card: ExperimentCard) -> TechnicalSection:
+    ids = tuple(rid for r in card.checks for rid in r.row_ids)
+    return TechnicalSection(
+        experiment_id=_opt(card.config.experiment_id, CAP_SHORT) if card.config else None,
+        template=_t(card.template or "none", CAP_SHORT),
+        revision=card.revision,
+        check_rows=ids,
+        fields=tuple(
+            ParamItem(
+                label=_t(p.name, CAP_SHORT),
+                value=_t(p.value, CAP_SHORT),
+                range=_t(p.bound, CAP_SHORT),
+                why=_t(p.set_by, CAP_SHORT),
+            )
+            for p in card.params[:40]
+        ),
+    )
+
+
+def experiment_section(card: ExperimentCard, developer: bool = False) -> ExperimentSection:
+    designer = tuple(
+        ParamItem(
+            label=_t(p.label, CAP_SHORT),
+            value=_t(p.value, CAP_SHORT),
+            range=_t(p.range_text, CAP_SHORT),
+            why=_t(p.rationale, CAP_SHORT),
+            check=_t(p.check if developer else p.check_plain, CAP_SHORT),
+        )
+        for p in card.params
+        if p.group == "designer"
+    )[:40]
+    fixed = tuple(
+        ParamItem(label=_t(p.label, CAP_SHORT), value=_t(p.value, CAP_SHORT))
+        for p in card.params
+        if p.group == "fixed"
+    )[:40]
+    c = card.counts
+    return ExperimentSection(
+        breadcrumb=_t(card.technical_breadcrumb if developer else card.breadcrumb, CAP_SHORT),
+        title=_t(card.title, CAP_TEXT),
+        lead=_opt(card.lead, CAP_TEXT),
+        banner=_t(card.banner, CAP_SHORT),
+        verdict_line=_t(card.verdict_line, CAP_TEXT),
+        design_note=DESIGN_ANYWAY_NOTE if card.design_anyway else None,
+        passed=c.passed,
+        warnings=c.warnings,
+        blockers=c.blockers,
+        run_grid=_opt(card.run_grid, CAP_SHORT),
+        quote_blockers=tuple(_finding(f, developer) for f in card.quote_blockers[:MAX_FINDINGS]),
+        checks=tuple(
+            CheckItem(
+                label=_t(
+                    r.label if developer else (r.plain_label or check_label(r.key)), CAP_SHORT
+                ),
+                status=_t(r.detail or STATUS_WORD[r.status], CAP_SHORT),
+            )
+            for r in card.checks[:20]
+        ),
+        findings=tuple(_finding(f, developer) for f in card.findings[:MAX_FINDINGS]),
+        params_intro=None if card.template_notice else PARAM_INTRO,
+        designer_params=designer,
+        fixed_params=fixed,
+        compute=_opt(compute_value(card), CAP_TEXT),
+        template_notice=_opt(card.template_notice, CAP_TEXT),
+        design=_design_items(card, developer),
+        technical=_technical(card) if developer else None,
+        more=MORE_IN_REPORT if len(card.findings) > MAX_FINDINGS else None,
+    )
+
+
+def with_gate2(
+    view: PanelView,
+    card: ExperimentCard,
+    assessment: NoveltyAssessment,
+    developer: bool = False,
+) -> PanelView:
+    """Row 10: Experiment tab complete and selected, Verdict tab from the request's assessment."""
+    return view.model_copy(
+        update={
+            "state": "waiting",
+            "banner": BANNER_WAITING,
+            "selected": "experiment",
+            "error": _opt(card.error, CAP_ERROR),
+            "verdict": verdict_from_assessment(assessment),
+            "experiment": experiment_section(card, developer),
+        }
+    )
+
+
+def finished(view: PanelView) -> PanelView:
+    """Row 12 in P1: only the banner changes (the report is in the chat)."""
+    return view.model_copy(update={"state": "done", "banner": BANNER_FINISHED, "error": None})
+
+
+def stopped(view: PanelView, reason: StopReason) -> PanelView:
+    """Rows 13 and 14: the banner is the fixed line of the reason, the same as in the chat."""
+    return view.model_copy(update={"state": "stopped", "banner": STOP_LINES[reason], "error": None})

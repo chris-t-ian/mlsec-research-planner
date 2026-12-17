@@ -87,7 +87,7 @@ def checks_block(card: ExperimentCard, developer: bool = False) -> str:
     return "\n".join(lines)
 
 
-def _compute_value(card: ExperimentCard) -> str | None:
+def compute_value(card: ExperimentCard) -> str | None:
     comp = card.compute
     if comp is None:
         return None
@@ -116,7 +116,7 @@ def _designer_table(card: ExperimentCard, rows: list[ParamRow], developer: bool)
             f"| {cell(p.label)} | {cell(p.value)} | {cell(p.range_text)} "
             f"| {cell(p.rationale)} | {cell(check)} |"
         )
-    value = _compute_value(card)
+    value = compute_value(card)
     if value is not None and card.compute is not None:
         lines.append(f"| compute | {cell(value)} |  |  | {cell(card.compute.check)} |")
     return lines
