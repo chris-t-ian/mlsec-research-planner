@@ -18,7 +18,7 @@ dev-03 it is 3 raw ids. The run ends on that report, so readers see two differen
     LaTeX cleanup.
 - Callers: `app/run_end.py:48` (the chat at run end) and `scripts/run_planner_e2e.py:368`
   (writes the report file for e2e runs; it keeps today's output when `citations` is not passed).
-  The chat caller That module runs at run end, where the
+  The chat caller runs at run end, where the
   app already holds the paper data (the per-run `CitationStore`, filled from
   `judge_context.papers` / `literature.papers`).
 - `ResearchReport` (contracts.py:886) has no `PaperRef` data, and it does not need any for this
