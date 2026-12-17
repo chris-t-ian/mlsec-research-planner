@@ -16,6 +16,10 @@ from mlsec_planner.contracts import RunStatus
 AVATAR = re.compile(r"^[a-zA-Z0-9_ .-]+$")  # chainlit server.get_avatar
 
 
+class StoppedAtGate(Exception):
+    """The scripted run's user stopped at a gate."""
+
+
 class Wire:
     """What the emitter saw, in order: one entry per send / update / delete."""
 
@@ -107,7 +111,10 @@ def _run_scripted(
         async def send(self) -> dict[str, Any]:
             await cl.Message(content="GATE " + self.content).send()
             default = "continue" if "Gate1" in wire.phase else "approve"
-            return {"payload": {"action": wire.choices.get(wire.phase, default)}}
+            action = wire.choices.get(wire.phase, default)
+            if action == "timeout":
+                return None  # the ask ran into its timeout
+            return {"payload": {"action": action}}
 
     class Reply:
         def __init__(self, *a: Any, **k: Any) -> None: ...
@@ -142,7 +149,7 @@ def _run_scripted(
     monkeypatch.setattr(chat, "wiring_factory", lambda s, p, sink, staged=None: sinks.append(sink))
     monkeypatch.setattr(chat, "run_end_markdown", lambda *_a: "REPORT")
 
-    async def fake_run(settings: Any, idea: str, *, wiring_factory: Any, **kw: Any) -> Any:
+    async def scripted_run(settings: Any, idea: str, *, wiring_factory: Any, **kw: Any) -> Any:
         wire.loop = asyncio.get_running_loop()
         wiring_factory(settings, None)
         sink = sinks[0]
@@ -153,7 +160,9 @@ def _run_scripted(
         async def gate1() -> None:
             wire.phase = "Gate1"
             await emit(sink.step_started, "gate1", "Gate 1", {"pivots_left": 2})
-            await kw["ask_gate1"](gate1_request())
+            decision = await kw["ask_gate1"](gate1_request())
+            if decision.action == "stop":
+                raise StoppedAtGate
             await emit(sink.step_finished, "gate1", {"action": "continue"})
 
         await emit(sink.step_started, "planner", "Planner", None)
@@ -189,11 +198,22 @@ def _run_scripted(
         await emit(sink.step_finished, "critic", {"n_findings": 0, "blocked": False}, {})
         wire.phase = "Gate2"
         await emit(sink.step_started, "gate2", "Gate 2", {"revisions_left": 2})
-        await kw["ask_gate2"](gate2_request())
+        decision2 = await kw["ask_gate2"](gate2_request())
+        if decision2.action == "stop":
+            raise StoppedAtGate
         await emit(sink.step_finished, "gate2", {"action": "approve"})
         await emit(sink.step_started, "writer", "x", None)
         await emit(sink.step_finished, "writer", {"status": "completed"}, {})
         return {"status": RunStatus.COMPLETED}
+
+    async def fake_run(settings: Any, idea: str, **kw: Any) -> Any:
+        try:
+            return await scripted_run(settings, idea, **kw)
+        except StoppedAtGate:  # like the real graph: the writer still runs for a stopped run
+            sink = sinks[0]
+            await asyncio.to_thread(sink.step_started, "writer", "x", None)
+            await asyncio.to_thread(sink.step_finished, "writer", {"status": "stopped"}, {})
+            return {"status": RunStatus.STOPPED_BY_USER}
 
     monkeypatch.setattr(chat, "run_planner", fake_run)
 
@@ -525,7 +545,7 @@ async def test_decision_updates_the_panel_once_with_a_fixed_banner(
 
     FakePanelLayer.shown = []
     views = await _panel_after(monkeypatch, wire, {"Gate2": "stop"})
-    stop = views[-2]
+    stop = views[-1]
     assert stop.state == "stopped" and stop.banner.startswith("The run was stopped")
     assert stop.experiment is not None
 
@@ -550,3 +570,34 @@ async def test_design_anyway_banner_after_a_verdict_gate(
     await chat.handle_idea("An idea about adversarial robustness of probes")
     banners = [v.banner for _, v in FakePanelLayer.shown]
     assert "Designing the experiment" in banners and "Searching the literature" not in banners
+
+
+STOP_USER = "The run was stopped at your request. Nothing more was done."
+STOP_TIMEOUT = "The run was stopped because no answer arrived in time. Nothing more was done."
+
+
+@pytest.mark.parametrize(
+    ("choices", "line"),
+    [
+        ({"Gate1": "stop"}, STOP_USER),
+        ({"Gate2": "stop"}, STOP_USER),
+        ({"Gate1": "timeout"}, STOP_TIMEOUT),
+        ({"Gate2": "timeout"}, STOP_TIMEOUT),
+    ],
+)
+async def test_stop_and_timeout_end_with_the_fixed_line_not_finished(
+    monkeypatch: pytest.MonkeyPatch, wire: Wire, choices: dict[str, str], line: str
+) -> None:
+    import planner_chat as chat
+
+    _run_scripted(monkeypatch, wire, developer=False)
+    wire.choices = choices
+    await chat.handle_idea("An idea about adversarial robustness of probes")
+    views = [v for _, v in FakePanelLayer.shown]
+    last = views[-1]
+    assert last.state == "stopped" and last.banner == line
+    assert "Finished" not in [v.banner for v in views]
+    assert [v.banner for v in views].count(line) == 1  # the run end does not remount it again
+    status = [d for k, d in wire.events if d["name"] == "Status" and k != "delete"]
+    assert status[-1]["output"] == "Stopped before it finished." and status[-1]["isError"]
+    assert "Finished." not in [d["output"] for d in status]

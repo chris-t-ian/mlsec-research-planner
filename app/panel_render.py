@@ -21,6 +21,7 @@ import chainlit as cl
 from card_model import ExperimentCard
 from gate1_model import Gate1View
 from panel_model import (
+    STOP_LINES,
     PanelView,
     StopReason,
     decided,
@@ -118,6 +119,8 @@ class PanelController:
 
     async def stop(self, reason: StopReason) -> None:
         if self._view is not None:
+            if self._view.state == "stopped" and self._view.banner == STOP_LINES[reason]:
+                return  # the decision update already showed this line: no second remount
             await self.apply(lambda old: stopped(old, reason))
 
     async def close(self) -> None:
