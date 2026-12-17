@@ -19,13 +19,14 @@ class FakeCard:
         self.id = f"card{FakeCard.count}"
         self.log = log
         self.fail = fail
+        self.dropped = False
 
     @property
     def card_id(self) -> str | None:
         return self.id
 
     async def drop_action(self) -> None:
-        self.log.append((self.id, CardView("dropped", "", False)))
+        self.dropped = True
 
     async def show(self, view: CardView) -> None:
         if self.fail:

@@ -774,11 +774,14 @@ async def test_show_panel_rides_on_the_newest_card_only(
     import chainlit as cl
     import planner_chat as chat
 
-    sent: list[tuple[str, str]] = []  # (event, for_id)
+    added: list[tuple[str, str]] = []  # (action id, for_id)
+    removed: list[str] = []
 
     async def emit(self: Any, event: str, data: Any) -> None:
-        if event in ("action", "remove_action"):
-            sent.append((event, data["forId"] if event == "action" else data["id"]))
+        if event == "action":
+            added.append((data["id"], data["forId"]))
+        elif event == "remove_action":
+            removed.append(data["id"])
 
     from chainlit.emitter import BaseChainlitEmitter
 
@@ -786,7 +789,10 @@ async def test_show_panel_rides_on_the_newest_card_only(
     _run_scripted(monkeypatch, wire, developer=False)
     await chat.handle_idea("An idea about adversarial robustness of probes")
     card_ids = [r["id"] for r in wire.roots() if r["type"] == "tool"]
-    on_cards = [i for e, i in sent if e == "action" and i in card_ids]
-    assert on_cards == card_ids  # one button per card, attached to the card
-    assert len([1 for e, _ in sent if e == "remove_action"]) >= len(card_ids) - 1  # older ones go
+    on_cards = [(a, f) for a, f in added if f in card_ids]
+    assert [f for _, f in on_cards] == card_ids  # one button per card, attached to the card
+    assert {a for a, _ in on_cards} <= set(removed)  # every card button is removed again
+    # at the run end exactly one "Show panel" is left: the one on the run-end message
+    live = [(a, f) for a, f in added if a not in removed]
+    assert len(live) == 1 and live[0][1] not in card_ids
     assert cl is not None

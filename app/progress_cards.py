@@ -176,6 +176,9 @@ class CardController:
                 end = EndKind.COMPLETED if state == DONE_STATE else self._end
                 await self._close(self._model.end_view(end))
                 self._finished = True
+                if self._previous is not None:  # the run-end message carries the button now
+                    await self._previous.drop_action()
+                    self._previous = None
 
     async def notify(self, text: str) -> None:
         if self._finished:
