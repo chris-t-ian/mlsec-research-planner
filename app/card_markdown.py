@@ -87,7 +87,7 @@ def checks_block(card: ExperimentCard, developer: bool = False) -> str:
     return "\n".join(lines)
 
 
-def _compute_value(card: ExperimentCard) -> str | None:
+def compute_value(card: ExperimentCard) -> str | None:
     comp = card.compute
     if comp is None:
         return None
@@ -116,7 +116,7 @@ def _designer_table(card: ExperimentCard, rows: list[ParamRow], developer: bool)
             f"| {cell(p.label)} | {cell(p.value)} | {cell(p.range_text)} "
             f"| {cell(p.rationale)} | {cell(check)} |"
         )
-    value = _compute_value(card)
+    value = compute_value(card)
     if value is not None and card.compute is not None:
         lines.append(f"| compute | {cell(value)} |  |  | {cell(card.compute.check)} |")
     return lines
@@ -224,14 +224,15 @@ def evidence_block(card: ExperimentCard) -> str:
 def actions_text(card: ExperimentCard) -> str:
     c = card.counts
     text = (
-        f"The experiment plan is ready for your review: {c.passed} checks passed, "
-        f"{c.warnings} warnings, {c.blockers} blockers. Nothing was executed."
+        f"The experiment plan is ready for your review (tab Experiment): {c.passed} checks "
+        f"passed, {c.warnings} warnings, {c.blockers} blockers. Nothing was executed."
     )
     if card.revisions_left > 0:
         n = card.revisions_left
         text += f" You can send it back to the designer {n} more {'time' if n == 1 else 'times'}."
-        return text
-    return f"{text} {card.revise_note}" if card.revise_note else text
+    elif card.revise_note:
+        text += f" {card.revise_note}"
+    return f"{error_block(card)}\n\n{text}" if card.error else text
 
 
 def card_markdown(card: ExperimentCard, developer: bool = False) -> str:

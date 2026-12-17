@@ -282,3 +282,108 @@ def test_closest_work_quotes_are_autolink_safe() -> None:
     assert_safe(md)
     req = mia_request(assessment=assessment_with(EVIL, EVIL, EVIL))
     assert_safe(card_markdown(build_card(req)))
+
+
+# ------------------------------------------------- P1: developer view, milestones, gate messages,
+# ------------------------------------------------- text copies
+
+
+def _evil_gate1_view() -> Any:
+    a = assessment_with(EVIL, EVIL, EVIL)
+    plan = research_plan(
+        idea=EVIL,
+        plan=plan_out(restated_idea=f"{EVIL} padding text", key_terms=[EVIL], assumptions=[EVIL]),
+    )
+    view = build_gate1_view(gate1_request(plan=plan, assessment=a, error=EVIL))
+    q = view.sub_questions[0].model_copy(
+        update={"question": EVIL, "search_queries": [EVIL], "rationale": EVIL}
+    )
+    return view.model_copy(
+        update={
+            "sub_questions": [q],
+            "avoid_paper_ids": [EVIL],
+            "verdict_label": EVIL,
+            "confidence": EVIL,
+        }
+    )
+
+
+def test_gate1_developer_view_is_autolink_safe() -> None:
+    md = gate1_markdown(_evil_gate1_view(), developer=True)
+    assert "evil.example" in md
+    assert_safe(md)
+
+
+def test_card_developer_view_is_autolink_safe() -> None:
+    card = build_card(mia_request(assessment=assessment_with(EVIL, EVIL, EVIL)))
+    row = card.params[0].model_copy(
+        update={
+            k: EVIL for k in ("name", "label", "value", "bound", "range_text", "set_by", "check")
+        }
+        | {"group": "designer"}
+    )
+    card = card.model_copy(update={"title": EVIL, "lead": EVIL, "params": [row], "error": EVIL})
+    md = card_markdown(card, developer=True)
+    assert "evil.example" in md
+    assert_safe(md)
+    for line in md.splitlines():
+        if "evil" in line:
+            assert_safe(line)
+
+
+def test_gate_messages_with_a_hostile_error_are_autolink_safe() -> None:
+    from card_markdown import actions_text as card_actions_text
+    from gate1_model import actions_text as gate1_actions_text
+
+    assert_safe(gate1_actions_text(_evil_gate1_view()))
+    card = build_card(mia_request()).model_copy(update={"error": EVIL})
+    text = card_actions_text(card)
+    assert "evil.example" in text
+    assert_safe(text)
+
+
+def test_milestones_are_autolink_safe() -> None:
+    import milestones
+    from gate1_model import verdict_head
+
+    head = verdict_head(EVIL)
+    for line in (
+        milestones.verdict_line(head),
+        milestones.search_finished(3, 27),
+        milestones.sent_back(1, 2),
+        milestones.PLAN_APPROVED,
+        milestones.IDEA_REFINED,
+        milestones.DESIGN_ANYWAY,
+        milestones.EXPERIMENT_APPROVED,
+    ):
+        assert_safe(line)
+    assert "evil.example" in milestones.verdict_line(head)  # shown as literal text
+
+
+async def test_text_copies_reach_the_step_autolink_safe(monkeypatch: pytest.MonkeyPatch) -> None:
+    import card_render
+    import chainlit as cl
+    import gate1_render
+
+    sent: list[tuple[str, str]] = []
+
+    class FakeStep:
+        def __init__(self, name: str = "", **_k: Any) -> None:
+            self.name = name
+            self.output = ""
+
+        async def send(self) -> None:
+            sent.append((self.name, self.output))
+
+    monkeypatch.setattr(cl, "Step", FakeStep)
+    monkeypatch.setattr(card_render, "card_elements", lambda card: [])
+    await gate1_render.send_plan_copy(_evil_gate1_view(), developer=False)
+    card = build_card(mia_request(assessment=assessment_with(EVIL, EVIL, EVIL)))
+    await card_render.show_card(card.model_copy(update={"title": EVIL, "lead": EVIL}))
+    assert [n for n, _ in sent] == [
+        "Research plan and verdict - text copy",
+        "Experiment plan - text copy",
+    ]
+    for _, md in sent:
+        assert "evil.example" in md
+        assert_safe(md)

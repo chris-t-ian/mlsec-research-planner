@@ -288,3 +288,111 @@ def test_chainlit_layer_sets_parent_and_output(monkeypatch: pytest.MonkeyPatch) 
     assert child.parent_id == group.id and group.parent_id is None
     assert child.output == "- papers: 1\n- done" and child.is_error
     assert child.events == ["send", "update"] and group.events == ["send", "update"]
+
+
+# ------------------------------------------------------------------ milestones, quiet layer
+
+
+class MilestoneLog:
+    def __init__(self) -> None:
+        self.texts: list[str] = []
+        self.status: list[tuple[str, str, bool]] = []
+
+    async def notify(self, text: str) -> None:
+        self.texts.append(text)
+
+    async def show(self, text: str, state: str, move: bool) -> None:
+        self.status.append((text, state, move))
+
+
+def milestone_sink() -> tuple[Any, MilestoneLog]:
+    log = MilestoneLog()
+    return pr().ProgressSink(pr().QuietLayer(), run_inline, log, log.notify), log
+
+
+def test_search_finished_milestone_with_typed_counts_and_status_moves_below() -> None:
+    sink, log = milestone_sink()
+    sink.step_started("literature_worker:q1", "x", None)
+    sink.step_finished("merge", {"papers": 27, "passages": 3}, {})
+    sink.step_finished(
+        "literature_round",
+        {"another_round": True, "reason": "continue"},
+        {"max_rounds": 3},
+    )
+    assert log.texts == []  # another round follows: not finished yet
+    sink.step_finished("literature_round", {"another_round": False, "reason": "saturated"}, {})
+    assert log.texts == ["Search finished: 2 rounds, 27 papers."]
+    assert log.status[-1][2] is True and log.status[-1][1] == "running"  # moved below it
+
+
+def test_verdict_milestone_once_at_designer_start_and_not_again_from_the_handler() -> None:
+    sink, log = milestone_sink()
+    sink.step_finished("judge", "Partially done", {})
+    sink.step_started("designer", "x", None)
+    sink.step_started("designer", "x", None)  # a revision: not said twice
+    assert log.texts == ["Verdict: Partially done."]
+    run_inline(sink.say_verdict("Partially done"))
+    assert log.texts == ["Verdict: Partially done."]
+
+
+def test_verdict_milestone_from_the_handler_blocks_the_designer_one() -> None:
+    sink, log = milestone_sink()
+    run_inline(sink.say_verdict("Already done"))
+    sink.step_finished("judge", "Already done", {})
+    sink.step_started("designer", "x", None)
+    assert log.texts == ["Verdict: Already done."]
+
+
+def test_a_junk_judge_output_gives_no_milestone() -> None:
+    sink, log = milestone_sink()
+    sink.step_finished("judge", "Novel idea! <script>", {})
+    sink.step_started("designer", "x", None)
+    assert log.texts == []
+
+
+def test_no_notify_means_no_milestones_and_a_failing_notify_is_contained() -> None:
+    sink, _layer = sink_and_layer()
+    sink.step_finished("literature_round", {"another_round": False}, {})
+    run_inline(sink.say("x"))  # no notify: nothing happens
+
+    async def boom(text: str) -> None:
+        raise RuntimeError("down")
+
+    failing = pr().ProgressSink(pr().QuietLayer(), run_inline, None, boom)
+    run_inline(failing.say("x"))  # logged, not raised
+    failing.step_finished("literature_round", {"another_round": False}, {})
+
+
+def test_quiet_layer_shows_no_rows_but_keeps_status_counters_and_replay_miss() -> None:
+    from mlsec_planner.events import FAILURE_KEY, FAILURE_REPLAY_MISS
+
+    sink, log = milestone_sink()
+    sink.step_started("literature_worker:q1", "x", None)
+    sink.tool_result("search_arxiv", {"query": "q"}, {"papers": 1})
+    sink.step_finished("literature_worker:q1", {"papers": 1}, {})
+    sink.step_started("judge", "x", None)
+    assert [s[0] for s in log.status][-1] == "Judging novelty"
+    sink.step_finished("judge", None, {FAILURE_KEY: FAILURE_REPLAY_MISS})
+    assert sink.replay_miss_seen and sink.replay_miss_step == "judge"
+    run_inline(sink.close_all())
+    assert log.status[-1][0] == "Stopped before it finished."
+
+
+def test_suspend_runs_before_then_shows_waiting_below_it() -> None:
+    sink, log = milestone_sink()
+    sink.step_started("planner", "x", None)
+    order: list[str] = []
+
+    async def before() -> None:
+        order.append(f"before (status calls so far: {len(log.status)})")
+
+    n = len(log.status)
+    run_inline(sink.suspend(before))
+    assert order == [f"before (status calls so far: {n})"]
+    assert log.status[-1] == ("Waiting for your decision.", "waiting", True)
+
+    async def failing() -> None:
+        raise RuntimeError("copy failed")
+
+    run_inline(sink.suspend(failing))  # contained: the gate must still be asked
+    assert log.status[-1][1] == "waiting"

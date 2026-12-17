@@ -26,7 +26,8 @@ K_HELP = (
     "Press *Toggle title canvas* to switch between 40 % and 50 %.\n"
     "- **K5** press *Start K5*, then press *Open panel* on the new message while the question "
     "is pending.\n"
-    "- **K6** press *Long collapsed step*, then reload the thread from history.\n"
+    "- **K6** is checked in the real app (reopen a completed thread from the history); "
+    "this spike has no data layer or login, so it cannot show it.\n"
     "- **K7** you see this welcome message and two starters on an empty chat."
 )
 
@@ -43,7 +44,7 @@ def _fake_props(counter: int, label: str) -> dict:
 def _panel(counter: int, label: str) -> cl.CustomElement:
     return cl.CustomElement(
         id=PANEL_ID,
-        name="ResearchPanel",
+        name="SpikePanel",
         props=_fake_props(counter, label),
         display="inline",
     )
@@ -168,7 +169,7 @@ async def long_step(action: cl.Action) -> None:
             f"- fake line {i:03d}: some **markdown** text" for i in range(1, 201)
         )
     await cl.Message(
-        content="K6 step sent, collapsed. Reload the thread from history and look."
+        content="K6 step sent. K6 is checked in the real app (reopen a completed thread)."
     ).send()
 
 

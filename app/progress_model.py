@@ -427,6 +427,11 @@ def finish_lines(step_id: str, output: Any, metadata: Mapping[str, Any] | None) 
     return lines
 
 
+def judge_head(output: Any) -> str | None:
+    """The verdict head of a finished judge step (whitelisted form), else None."""
+    return _value("verdict", output)
+
+
 def _verdict_of(summary: Any) -> str | None:
     """Verdict head. No prior work found needs a valid ``n_papers_judged`` (wording as
     ``NoveltyAssessment.label``) and is never "(unverified)", as in ``verified``. Already or

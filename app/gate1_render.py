@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 
 import chainlit as cl
+from chainlit.utils import utc_now
 from gate1_model import (
     BUTTON_DESIGN_ANYWAY,
     BUTTON_REFINE,
@@ -24,6 +25,23 @@ from pydantic import ValidationError
 from mlsec_planner.config import get_settings
 from mlsec_planner.contracts import Gate1Decision, Gate1Request
 
+PLAN_COPY = "Research plan - text copy"
+PLAN_VERDICT_COPY = "Research plan and verdict - text copy"
+
+
+async def send_text_copy(name: str, markdown: str) -> None:
+    """The full Markdown of a gate as one collapsed step (readable in a reopened chat and with
+    the panel closed). ``markdown`` comes from the escaping renderers."""
+    step = cl.Step(name=name, type="tool", show_input=False, default_open=False)
+    step.output = markdown
+    step.start = step.end = utc_now()
+    await step.send()
+
+
+async def send_plan_copy(view: Gate1View, developer: bool = False) -> None:
+    name = PLAN_VERDICT_COPY if view.verdict_label is not None else PLAN_COPY
+    await send_text_copy(name, gate1_markdown(view, developer=developer))
+
 
 async def timed_out(on_timeout: Callable[[], None] | None) -> None:
     """A gate question ran into its timeout: tell the user, tell the caller."""
@@ -41,9 +59,9 @@ def button_label(action: Gate1Action, design_anyway: bool) -> str:
 async def ask_gate1(
     request: Gate1Request, on_timeout: Callable[[], None] | None = None
 ) -> Gate1Decision:
-    """Show Gate 1 and return the user's decision. Never returns None."""
+    """Ask Gate 1 (the plan itself is in the panel and in the text copy the caller sent) and
+    return the user's decision. Never returns None."""
     view: Gate1View = build_gate1_view(request)
-    await cl.Message(content=gate1_markdown(view, developer=False)).send()
     while True:
         actions = [
             cl.Action(

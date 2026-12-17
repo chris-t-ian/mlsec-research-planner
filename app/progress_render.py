@@ -22,6 +22,7 @@ from typing import Any, Protocol
 import chainlit as cl
 from chainlit.utils import utc_now
 from demo_mode import STEP_MISS_LINE
+from milestones import search_finished, verdict_line
 from progress_model import (
     GATE_DECIDED,
     GROUP_LITERATURE,
@@ -29,6 +30,7 @@ from progress_model import (
     activity_text,
     avatar_safe,
     finish_lines,
+    judge_head,
     literature_summary,
     start_lines,
     step_info,
@@ -50,6 +52,8 @@ DONE_STATE = "done"
 STOPPED_STATE = "stopped"
 
 Run = Callable[[Coroutine[Any, Any, None]], Any]
+Notify = Callable[[str], Coroutine[Any, Any, None]]
+Before = Callable[[], Coroutine[Any, Any, None]]
 
 
 class StepLayer(Protocol):
@@ -130,6 +134,19 @@ class ChainlitLayer:
         await step.update()
 
 
+class QuietLayer:
+    """User view: no step rows. The sink keeps its bookkeeping, the live status row and the
+    milestones; the steps themselves are only shown in the developer view."""
+
+    async def open(self, key: str, name: str, parent: str | None, lines: list[str]) -> None:
+        return None
+
+    async def close(
+        self, key: str, lines: list[str], error: bool = False, title: str | None = None
+    ) -> None:
+        return None
+
+
 @dataclass
 class _Open:
     step_id: str
@@ -140,10 +157,19 @@ class _Open:
 class ProgressSink:
     """EventSink for one run; no state is shared with other runs or sessions."""
 
-    def __init__(self, layer: StepLayer, run: Run, status: StatusLayer | None = None) -> None:
+    def __init__(
+        self,
+        layer: StepLayer,
+        run: Run,
+        status: StatusLayer | None = None,
+        notify: Notify | None = None,
+    ) -> None:
         self._layer = layer
         self._run = run
         self._status = status
+        self._notify = notify  # sends one milestone line to the chat
+        self._verdict_head: str | None = None  # from the judge step (typed, whitelisted)
+        self._verdict_said = False
         self._status_text = ""
         self._status_state = RUNNING_STATE
         self._rounds_done = 0
@@ -187,6 +213,8 @@ class ProgressSink:
                 self._status_text, self._status_state = text, RUNNING_STATE
             self._send(self._layer.open(key, avatar_safe(info.name), parent, lines))
             self._status_after(parent)
+            if info.key == "designer" and self._verdict_head:
+                self._milestone_verdict(self._verdict_head)
         if info.key == "literature_worker":
             self._worker.set(key)
 
@@ -225,6 +253,7 @@ class ProgressSink:
                 self._worker.set(None)
             if info.key == "literature_round" and not _another_round(output):
                 self._close_group()
+                self._milestone(search_finished(self._rounds_done, self._papers))
 
     def tool_result(self, name: str, args: dict[str, Any], result: Any) -> None:
         view = tool_view(name, args, result)
@@ -243,10 +272,34 @@ class ProgressSink:
 
     # -- loop side (async, called from the chat handler)
 
-    async def suspend(self) -> None:
-        """Close every open step before a gate UI is shown (the gate step is complete)."""
+    async def suspend(self, before: Before | None = None) -> None:
+        """Close every open step before a gate UI is shown (the gate step is complete).
+        ``before`` shows what belongs above the status row (the text copies); the status row
+        then moves below it, so the gate message is directly under "Waiting"."""
         await self._close_all(WAITING)
+        if before is not None:
+            try:
+                await before()
+            except Exception:
+                logger.exception("Showing the gate content failed")
         await self._show(WAITING, WAITING_STATE, move=True)
+
+    async def say(self, text: str) -> None:
+        """One milestone line from the handler side (after a gate decision, at the end)."""
+        if self._notify is None:
+            return
+        try:
+            await self._notify(text)
+        except Exception:
+            logger.exception("Sending a milestone failed")
+
+    async def say_verdict(self, head: str) -> None:
+        """The verdict milestone, once per run: ``head`` comes from the assessment label."""
+        with self._lock:
+            if self._verdict_said:
+                return
+            self._verdict_said = True
+        await self.say(verdict_line(head))
 
     async def close_all(self) -> None:
         """End of the run: whatever is still open did not finish."""
@@ -279,8 +332,26 @@ class ProgressSink:
             n = output.get("papers")
             if isinstance(n, int) and not isinstance(n, bool) and n >= 0:
                 self._papers = n
+        elif kind == "judge":
+            self._verdict_head = judge_head(output) or self._verdict_head
         elif kind == "writer":
             self._wrote = True
+
+    def _milestone(self, text: str) -> None:
+        """A milestone from an event thread (under the send lock): the message, then the live
+        status row moves below it again."""
+        if self._notify is None or self._closed:
+            return
+        self._send(self._notify(text))
+        if self._shown and self._status is not None:
+            self._send(self._status.show(self._status_text, self._status_state, True))
+
+    def _milestone_verdict(self, head: str) -> None:
+        with self._lock:
+            if self._verdict_said:
+                return
+            self._verdict_said = True
+        self._milestone(verdict_line(head))
 
     def _tool_parent(self) -> str | None:
         """The worker of this thread; else the only open worker; else the literature group."""
