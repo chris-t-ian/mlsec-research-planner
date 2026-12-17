@@ -313,7 +313,8 @@ a.element-link:focus-visible {
 .rp-diagram {
   box-sizing: border-box;
   max-width: 100%;
-  overflow: auto;
+  overflow-x: hidden;
+  overflow-y: auto;
   border: 1px solid hsl(var(--border));
   border-radius: 6px;
   padding: 0.25rem;

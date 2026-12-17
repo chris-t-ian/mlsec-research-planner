@@ -16,7 +16,7 @@ import milestones
 from card_model import ActionKind, build_card
 from card_render import ask_gate2, show_card
 from citations import CitationStore
-from demo_mode import REPLAY_MISS_LINE, badge, recording_problem, welcome_lines
+from demo_mode import REPLAY_MISS_LINE, badge, chat_start, recording_problem
 from gate1_model import Gate1Action, build_gate1_view, verdict_head
 from gate1_render import ask_gate1, send_plan_copy
 from idea_check import check_idea
@@ -168,23 +168,23 @@ async def offload(fn: Callable[..., Any], *args: Any) -> Any:
     return await cl.make_async(fn)(*args)
 
 
-def _mode_values() -> tuple[str, bool]:
-    settings = get_settings()
-    return settings.llm.replay_mode, settings.sources.demo_mode
-
-
 async def welcome() -> None:
-    await cl.Message(content=WELCOME).send()
+    """Chat start messages, decided by demo_mode.chat_start (replay with a good recording sends
+    none, so the Chainlit welcome screen with the starters stays visible)."""
     try:
-        lines = welcome_lines(*_mode_values())
+        settings = get_settings()
+        replay_mode, sources_demo = settings.llm.replay_mode, settings.sources.demo_mode
+        problem = recording_problem(replay_mode, settings.paths.resolve().cache_dir)
     except ConfigError:
-        return  # the run reports the setup error
-    if lines:
-        await cl.Message(content="\n\n".join(lines)).send()
-    settings = get_settings()
-    problem = recording_problem(settings.llm.replay_mode, settings.paths.resolve().cache_dir)
-    if problem:
-        await cl.Message(content=problem).send()
+        await cl.Message(content=WELCOME).send()  # the run reports the setup error
+        return
+    start = chat_start(replay_mode, sources_demo, problem)
+    if start.welcome:
+        await cl.Message(content=WELCOME).send()
+    if start.notice:
+        await cl.Message(content="\n\n".join(start.notice)).send()
+    if start.problem:
+        await cl.Message(content=start.problem).send()
 
 
 async def handle_idea(idea: str) -> None:
