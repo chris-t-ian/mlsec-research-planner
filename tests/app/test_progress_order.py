@@ -475,6 +475,8 @@ async def test_gate_message_is_the_last_row_below_the_waiting_status(
         _run_scripted(monkeypatch, wire, developer=developer)
         await chat.handle_idea("An idea about adversarial robustness of probes")
         roots = wire.roots()
+        shown = [r["output"] for r in roots if r["type"] == "assistant_message"]
+        assert shown.count("Diagrams") == (1 if developer else 0)  # Plotly message: developer only
         gates = [i for i, r in enumerate(roots) if r["output"].startswith("GATE")]
         assert len(gates) == 3
         for g in gates:

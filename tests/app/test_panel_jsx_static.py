@@ -229,8 +229,9 @@ def test_the_diagram_is_svg_react_elements_of_typed_props_only() -> None:
     text = JSX.read_text()
     assert "function Diagram(" in text and "<svg" in text
     used = set(re.findall(r"<(svg|g|rect|text|line|path)\b", text))
-    assert used == {"svg", "g", "rect", "text", "line", "path"}
-    for field in ("d.title", "d.width", "d.height", "b.label", "e.label", "e.head", "l.t"):
+    assert used == {"svg", "g", "rect", "text", "path"}
+    assert 'width="100%"' in text and "viewBox=" in text  # scales to its box
+    for field in ("d.title", "d.width", "d.height", "b.label", "e.label", "e.head", "e.d", "l.t"):
         assert field in text
     assert "n.tag.text" in text and "d.truncated" in text and "exp.diagram_note" in text
     assert "<Diagram " in text
@@ -250,6 +251,6 @@ def test_the_diagram_scrolls_inside_its_own_box_with_theme_colours() -> None:
     assert svg_rules
     for selector, body in svg_rules.items():
         for value in re.findall(r"(?:fill|stroke):\s*([^;]+);", body):
-            assert "var(--" in value, (selector, value)
+            assert "var(--" in value or value.strip() == "none", (selector, value)
         assert not re.search(r"#[0-9a-fA-F]{3,8}\b|rgb\(", body), selector
     assert "url(" not in (ROOT / "public" / "custom.css").read_text()

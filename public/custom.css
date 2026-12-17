@@ -305,8 +305,8 @@ a.element-link:focus-visible {
   margin-top: 0.2rem;
 }
 
-/* Experiment diagrams (SVG in Workspace.jsx). The drawing keeps its size and scrolls inside its
-   own box; colours come from theme variables so it reads in light and dark mode. */
+/* Experiment diagrams (SVG in Workspace.jsx). The drawing scales to the width of its box and scrolls inside its
+   own box (a safety net: the view box is laid out for the panel width); colours come from theme variables so it reads in light and dark mode. */
 .rp-diagram-block {
   margin: 0.5rem 0 0.9rem;
 }
@@ -321,7 +321,9 @@ a.element-link:focus-visible {
 }
 .rp-svg {
   display: block;
-  max-width: none;
+  width: 100%;
+  height: auto;
+  max-width: 100%;
   font-size: 12px;
   overflow-wrap: normal;
   word-break: normal;
@@ -338,6 +340,7 @@ a.element-link:focus-visible {
   stroke-dasharray: 4 3;
 }
 .rp-svg-edge {
+  fill: none;
   stroke: hsl(var(--foreground));
   stroke-width: 1.5;
 }

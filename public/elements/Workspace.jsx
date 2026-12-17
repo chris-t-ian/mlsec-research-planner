@@ -252,14 +252,10 @@ const TAG_CLASS = {
   not_run: "rp-svg-tag rp-svg-muted",
 }
 
-// Squeeze long text into its box (SVG textLength) instead of letting it run over the border.
-function fitProps(fit) {
-  return fit ? { textLength: fit, lengthAdjust: "spacingAndGlyphs" } : {}
-}
-
 // One experiment diagram as SVG built from React elements only. Props come from the typed
 // DiagramSpec (app/diagram_model.py): positions, text and arrowhead paths are data; the colours
-// are rp-svg classes (theme variables). It keeps its drawn size and scrolls inside its own box.
+// are rp-svg classes (theme variables). It is laid out for the panel width (viewBox 420 wide) and
+// scales to its box, so it never scrolls sideways.
 function Diagram({ d }) {
   return (
     <div className="rp-diagram-block">
@@ -269,8 +265,7 @@ function Diagram({ d }) {
           className="rp-svg"
           role="img"
           aria-label={d.title}
-          width={d.width}
-          height={d.height}
+          width="100%"
           viewBox={"0 0 " + d.width + " " + d.height}
         >
           {(d.bands || []).map((b) => (
@@ -283,7 +278,7 @@ function Diagram({ d }) {
           ))}
           {(d.edges || []).map((e, i) => (
             <g key={i}>
-              <line className="rp-svg-edge" x1={e.x1} y1={e.y1} x2={e.x2} y2={e.y2} />
+              <path className="rp-svg-edge" d={e.d} />
               <path className="rp-svg-head" d={e.head} />
               {e.label ? (
                 <text className="rp-svg-muted-text" x={e.lx} y={e.ly} textAnchor={e.anchor}>
@@ -296,7 +291,7 @@ function Diagram({ d }) {
             <g key={n.id}>
               <rect className="rp-svg-node" x={n.x} y={n.y} width={n.w} height={n.h} rx="6" />
               {n.lines.map((l, i) => (
-                <text key={i} className="rp-svg-text" x={l.x} y={l.y} textAnchor="middle" {...fitProps(l.fit)}>
+                <text key={i} className="rp-svg-text" x={l.x} y={l.y} textAnchor="middle">
                   {l.t}
                 </text>
               ))}
@@ -317,10 +312,14 @@ function Diagram({ d }) {
               ) : null}
             </g>
           ))}
-          {(d.labels || []).map((l, i) => (
-            <text key={i} className="rp-svg-text" x={l.x} y={l.y}>
-              {l.text}
-            </text>
+          {(d.labels || []).map((lb, i) => (
+            <g key={i}>
+              {lb.lines.map((l, j) => (
+                <text key={j} className="rp-svg-text" x={l.x} y={l.y}>
+                  {l.t}
+                </text>
+              ))}
+            </g>
           ))}
         </svg>
       </div>

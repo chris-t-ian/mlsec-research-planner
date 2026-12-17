@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import itertools
 import json
 import re
 
@@ -13,11 +14,15 @@ from card_model import build_card
 from contract_factories import design, mia_config
 from diagram_model import (
     CAP_LINE,
+    LABEL_CHARS,
     MAX_EDGES,
     MAX_NODES,
+    NODE_CHARS,
     TRUNCATED_NOTE,
+    VIEW_W,
     card_diagrams,
     diagram_view,
+    wrap,
 )
 from panel_model import experiment_section, panel_text
 
@@ -54,23 +59,17 @@ def test_view_has_the_nodes_edges_tags_and_labels_of_the_spec(idx: int, develope
     views, note = card_diagrams(card, _clean, developer)
     assert note is None and [v.kind for v in views] == ["pipeline", "threat"]
     for spec, view in zip(specs, views, strict=True):
-        assert (view.width, view.height) == (spec.width, spec.height)
-        assert [(n.id, n.x, n.y, n.w, n.h) for n in view.nodes] == [
-            (n.id, n.x, n.y, n.w, n.h) for n in spec.nodes
-        ]
+        assert view.kind == spec.kind
+        assert [n.id for n in view.nodes] == [n.id for n in spec.nodes]
         assert [tuple(t.t for t in n.lines) for n in view.nodes] == [n.lines for n in spec.nodes]
         assert [(n.tag.status, n.tag.text) if n.tag else None for n in view.nodes] == [
             (n.tag.status, n.tag.text) if n.tag else None for n in spec.nodes
         ]
-        assert [(e.src, e.dst, e.label, e.x1, e.y1, e.x2, e.y2) for e in view.edges] == [
-            (e.src, e.dst, e.label, e.x1, e.y1, e.x2, e.y2) for e in spec.edges
+        assert [(e.src, e.dst, e.label) for e in view.edges] == [
+            (e.src, e.dst, e.label) for e in spec.edges
         ]
-        assert [(b.id, b.x, b.y, b.w, b.h, b.label) for b in view.bands] == [
-            (b.id, b.x, b.y, b.w, b.h, b.label) for b in spec.bands
-        ]
-        assert [(lb.x, lb.y, lb.text) for lb in view.labels] == [
-            (lb.x, lb.y, lb.text) for lb in spec.labels
-        ]
+        assert [(b.id, b.label) for b in view.bands] == [(b.id, b.label) for b in spec.bands]
+        assert [lb.text for lb in view.labels] == [lb.text for lb in spec.labels]
         assert view.truncated is None
 
 
@@ -80,23 +79,71 @@ def test_no_diagrams_for_prose_and_stub_only_the_fixed_note() -> None:
         assert views == () and note == "No threat-model sketch for this template."
 
 
-def test_arrowheads_point_along_the_edge_with_the_tip_on_the_end() -> None:
+def test_the_view_box_fits_the_panel_and_everything_stays_inside_it() -> None:
+    for card in _cards():
+        for view in card_diagrams(card, _clean)[0]:
+            assert view.width <= VIEW_W and view.height > 0
+            for n in view.nodes:
+                assert n.x >= 0 and n.x + n.w <= view.width and n.y + n.h <= view.height
+                for t in n.lines:
+                    assert len(t.t) <= NODE_CHARS and n.y <= t.y <= n.y + n.h
+                if n.tag:
+                    assert n.tag.x + n.tag.w <= view.width
+            for e in view.edges:
+                nums = [int(x) for x in re.findall(r"-?\d+", e.d + " " + e.head)]
+                xs, ys = nums[0::2], nums[1::2]
+                assert max(xs) <= view.width and min(xs) >= 0
+                assert max(ys) <= view.height and min(ys) >= 0
+            for lb in view.labels:
+                assert all(len(t.t) <= LABEL_CHARS for t in lb.lines)
+            nodes = sorted(view.nodes, key=lambda n: n.y)  # no node overlaps another
+            for a, b in itertools.pairwise(nodes):
+                assert a.y + a.h < b.y
+
+
+def test_arrowheads_have_a_triangle_with_the_tip_on_the_connector_end() -> None:
     view = card_diagrams(_cards()[0], _clean)[0][0]
+    assert view.edges
     for e in view.edges:
-        nums = [int(x) for x in re.findall(r"-?\d+", e.head)]
-        assert len(nums) == 6 and (nums[0], nums[1]) == (e.x2, e.y2)
+        head = [int(x) for x in re.findall(r"-?\d+", e.head)]
+        end = [int(x) for x in re.findall(r"-?\d+", e.d)][-2:]
+        assert len(head) == 6 and head[:2] == end
         assert e.head.startswith("M") and e.head.endswith("Z")
-        for x, y in ((nums[2], nums[3]), (nums[4], nums[5])):  # base points lie behind the tip
-            assert abs(x - e.x1) + abs(y - e.y1) < abs(e.x2 - e.x1) + abs(e.y2 - e.y1)
 
 
-def test_long_text_is_squeezed_and_short_text_is_not() -> None:
-    view = card_diagrams(_cards()[0], _clean)[0][0]
-    short = next(n for n in view.nodes if n.id == "dataset")
-    assert all(t.fit is None for t in short.lines)
-    node = Node(id="a", x=0, y=0, w=192, h=88, lines=("x" * 60,))
+def test_long_text_is_wrapped_to_at_most_two_lines_per_source_line() -> None:
+    node = Node(id="a", x=0, y=0, w=192, h=88, lines=("word " * 40, "x" * 200))
     spec = DiagramSpec(kind="pipeline", width=200, height=100, nodes=(node,), edges=())
-    assert diagram_view(spec, _clean).nodes[0].lines[0].fit == 180
+    texts = [t.t for t in diagram_view(spec, _clean).nodes[0].lines]
+    assert 1 < len(texts) <= 4 and all(len(t) <= NODE_CHARS for t in texts)
+    assert wrap("", 10, 2) == [] and wrap("ab cd", 10, 2) == ["ab cd"]
+    assert wrap("a" * 25, 10, 2) == ["a" * 10, "a" * 9 + "…"]
+
+
+def test_empty_cyclic_zero_length_and_self_edges_do_not_break_the_view() -> None:
+    empty = diagram_view(
+        DiagramSpec(kind="pipeline", width=1, height=1, nodes=(), edges=()), _clean
+    )
+    assert empty.nodes == () and empty.edges == () and empty.height > 0 and empty.truncated is None
+    a = Node(id="a", x=0, y=0, w=10, h=10, lines=("a",))
+    b = Node(id="b", x=0, y=20, w=10, h=10, lines=("b",))
+
+    def e(s: str, d: str) -> Edge:
+        return Edge(src=s, dst=d, label=None, x1=5, y1=5, x2=5, y2=5)  # zero-length in the spec
+
+    spec = DiagramSpec(
+        kind="pipeline",
+        width=1,
+        height=1,
+        nodes=(a, b),
+        edges=(e("a", "b"), e("b", "a"), e("a", "a")),
+    )
+    view = diagram_view(spec, _clean)
+    assert [(x.src, x.dst) for x in view.edges] == [("a", "b"), ("b", "a"), ("a", "a")]
+    assert all(x.d.startswith("M") and x.head.endswith("Z") for x in view.edges)
+    unknown = DiagramSpec(kind="pipeline", width=1, height=1, nodes=(a,), edges=(e("a", "zz"),))
+    cut = diagram_view(unknown, _clean)
+    assert cut.edges == () and cut.truncated == TRUNCATED_NOTE  # one note covers both cuts
 
 
 def test_text_is_cleaned_and_capped() -> None:
