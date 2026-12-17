@@ -178,6 +178,9 @@ class ProgressSink:
         self._shown = False  # a status row was sent (nothing to finalise otherwise)
         self._closed = False  # close_all ran: the status is final and never runs again
         self._wrote = False  # the writer step finished: the run reached its end
+        # Set by the handler from the final state's status: only COMPLETED is "Finished." (the
+        # writer also runs for a run stopped at a gate). None: fall back to the writer step.
+        self.completed: bool | None = None
         self._lock = threading.Lock()  # bookkeeping only, never held while waiting for the UI
         self._send_lock = threading.Lock()  # keeps parent-before-child order across threads
         self._open: list[_Open] = []
@@ -307,7 +310,8 @@ class ProgressSink:
         self._closed = True
         if not self._shown:  # the run never started (rejected idea, setup error)
             return
-        done = self._wrote and not self._replay_miss
+        finished = self._wrote if self.completed is None else self.completed
+        done = finished and not self._replay_miss
         await self._show(FINISHED if done else STOPPED, DONE_STATE if done else STOPPED_STATE, True)
 
     async def _close_all(self, note: str) -> None:

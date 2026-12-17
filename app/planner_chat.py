@@ -244,6 +244,7 @@ async def handle_idea(idea: str) -> None:
         await cl.Message(content=RUN_FAILED).send()
         return
     finally:
+        sink.completed = state is not None and state.get("status") == RunStatus.COMPLETED
         await sink.close_all()
         if staged is not None and recording:  # replay mode never commits
             # Also reached on error, stop and cancellation (state is None then): discard.
@@ -286,7 +287,7 @@ async def end_panel(
     if failure is None and state is None:  # cancelled (the stop button): stopped by the user
         failure = StopReason.USER
     if failure is None:
-        completed = state.get("report") is not None or state.get("status") == RunStatus.COMPLETED
+        completed = state.get("status") == RunStatus.COMPLETED  # the status decides, not a report
         failure = stop_reason_for(
             state.get("status", RunStatus.RUNNING),
             completed,

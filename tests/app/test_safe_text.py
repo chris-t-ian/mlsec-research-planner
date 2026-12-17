@@ -376,7 +376,7 @@ async def test_text_copies_reach_the_step_autolink_safe(monkeypatch: pytest.Monk
             sent.append((self.name, self.output))
 
     monkeypatch.setattr(cl, "Step", FakeStep)
-    monkeypatch.setattr(card_render, "card_elements", lambda card: [])
+    monkeypatch.setattr(card_render, "card_elements", lambda card, developer=False: [])
     await gate1_render.send_plan_copy(_evil_gate1_view(), developer=False)
     card = build_card(mia_request(assessment=assessment_with(EVIL, EVIL, EVIL)))
     await card_render.show_card(card.model_copy(update={"title": EVIL, "lead": EVIL}))

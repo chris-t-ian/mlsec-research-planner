@@ -398,3 +398,37 @@ def test_gate2_text_counts_and_revisions() -> None:
     none = actions_text(build_card(mia_request(revisions_left=0)))
     assert none.endswith("Sending it back to the designer is no longer possible.")
     assert "Revisions left" not in two
+
+
+def test_no_check_row_id_in_user_view_markdown_or_panel_props() -> None:
+    """Check ids (C1, T1, N3, O2 ...) are developer details: not in the user text copy and not
+    in the panel props (mia and stub fixtures); the developer view still has them."""
+    import json
+    import re
+
+    from card_fixtures import stub_request
+    from card_markdown import card_markdown
+    from panel_model import experiment_section
+
+    row_id = re.compile(r"\b[CTO]\d{1,2}\b|\b[A-Z]\d\b")
+    for make in (mia_request, stub_request):
+        card = build_card(make())
+        md = card_markdown(card, developer=False)
+        props = json.dumps(experiment_section(card, developer=False).model_dump(mode="json"))
+        assert not row_id.search(md), row_id.search(md)
+        assert not row_id.search(props), row_id.search(props)
+    from card_fixtures import finding, t1_finding
+
+    from mlsec_planner.contracts import CheckName
+
+    card = build_card(mia_request([t1_finding(), finding(CheckName.BUDGET, "C1")]))
+    assert "warn · C1" in card_markdown(card, developer=True)
+    user = card_markdown(card, developer=False)
+    assert "| compute | not estimated" in user and "warn · budget |" in user
+    assert not row_id.search(user)
+    from card_diagram import pipeline_spec
+
+    spec = pipeline_spec(card)  # the mia card with a C1 finding
+    tags = [n.tag.text for n in spec.nodes if n.tag]
+    assert tags and not row_id.search(" ".join(tags)), tags
+    assert pipeline_spec(build_card(stub_request())) is None  # a stub has no diagram

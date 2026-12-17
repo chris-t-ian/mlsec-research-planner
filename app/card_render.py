@@ -28,9 +28,9 @@ _LABELS = {
 }
 
 
-def card_elements(card: ExperimentCard) -> list[cl.Plotly]:
+def card_elements(card: ExperimentCard, developer: bool = False) -> list[cl.Plotly]:
     elements: list[cl.Plotly] = []
-    pipe = pipeline_spec(card)
+    pipe = pipeline_spec(card, developer)
     if pipe is not None:
         elements.append(
             cl.Plotly(
@@ -61,7 +61,7 @@ async def show_card(card: ExperimentCard, developer: bool = False) -> None:
     if threat_spec(card) is None:
         body += f"\n\n{THREAT_NO_SKETCH}"
     await send_text_copy(CARD_COPY, body)
-    elements = card_elements(card)
+    elements = card_elements(card, developer)
     if elements:
         await cl.Message(content=DIAGRAMS_TITLE, elements=elements).send()
 
