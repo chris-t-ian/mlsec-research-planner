@@ -23,11 +23,21 @@ def prose(text: str, cite: Citations | None = None) -> str:
     return cite.apply(text) if cite else text
 
 
-def md_text(text: str, cite: Citations | None = None) -> str:
-    """Chat Markdown of free text: ids replaced, LaTeX cleaned, every piece through
-    ``escape_md``; the emphasis markers (``*x*`` italic, ``**x**`` bold) are added by code
-    around escaped text, never taken from the input."""
-    segs = latex_segments(prose(text, cite))
+_PARAGRAPH = re.compile(r"\n[ \t]*\n\s*")
+
+
+def _paragraphs(segs: tuple[tuple[str, str], ...]) -> list[list[tuple[str, str]]]:
+    """The segments split at blank lines (a single line break is just a blank)."""
+    paras: list[list[tuple[str, str]]] = [[]]
+    for style, t in segs:
+        first, *rest = _PARAGRAPH.split(t)
+        paras[-1].append((style, first))
+        for piece in rest:
+            paras.append([(style, piece)])
+    return [p for p in paras if any(t.strip() for _, t in p)]
+
+
+def _md_paragraph(segs: list[tuple[str, str]]) -> str:
     if all(style == "" for style, _ in segs):
         return escape_md("".join(t for _, t in segs))
     out: list[str] = []
@@ -41,3 +51,15 @@ def md_text(text: str, cite: Citations | None = None) -> str:
         mark = _MARKER.get(style, "")
         out.append(f"{lead}{mark}{escape_md(core)}{mark}{trail}")
     return _BLANKS.sub(" ", "".join(out)).strip()
+
+
+def md_text(text: str, cite: Citations | None = None) -> str:
+    """Chat Markdown of free text: ids replaced, LaTeX cleaned, every piece through
+    ``escape_md``; the emphasis markers (``*x*`` italic, ``**x**`` bold) are added by code
+    around escaped text, never taken from the input. Blank lines between paragraphs are kept
+    (each paragraph is escaped on its own, so none can start a heading or list of its own);
+    a single line break is a blank."""
+    paras = _paragraphs(latex_segments(prose(text, cite)))
+    if not paras:
+        return ""
+    return "\n\n".join(_md_paragraph(p) for p in paras)

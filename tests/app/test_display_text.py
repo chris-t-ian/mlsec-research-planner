@@ -362,3 +362,62 @@ def test_display_modules_are_pure(module: str) -> None:
         elif isinstance(node, ast.ImportFrom) and node.module:
             roots.add(node.module.split(".")[0])
     assert not roots & {"chainlit", "plotly", "card_figure", "card_render", "gate1_render"}
+
+
+# --------------------------------------------------------------------------- review fixes
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        (r"see \cite{foo and the rest of a long quote", "see {foo and the rest of a long quote"),
+        (r"a \ref{x and b", "a {x and b"),
+        (r"a \label{x and b", "a {x and b"),
+        (r"a \cite[p. 3]{x and b", "a [p. 3]{x and b"),
+    ],
+)
+def test_unclosed_cite_keeps_the_text(text: str, expected: str) -> None:
+    out = latex_plain(text)
+    assert "and" in out and "\\" not in out
+    assert out.replace("{", "") == expected.replace("{", "")
+
+
+def test_a_far_closing_brace_does_not_swallow_the_text() -> None:
+    text = r"see \cite{" + "word " * 200 + "} end"
+    assert "word" in latex_plain(text)  # the brace is beyond the window: the text is kept
+
+
+@pytest.mark.parametrize("filler", ["$ ", "$", r"\cite{ ", r"\(", "$$ ", r"\cite[ ", "{ $ "])
+def test_hostile_50k_input_is_scanned_in_bounded_time(filler: str) -> None:
+    text = filler * (50_000 // len(filler))
+    start = time.monotonic()
+    out = latex_plain(text)
+    assert time.monotonic() - start < 1.0
+    assert "\\" not in out
+
+
+def test_paragraph_breaks_survive_in_the_chat_text_and_a_single_break_is_a_blank() -> None:
+    assert md_text("first para\n\nsecond para\nsame para") == "first para\n\nsecond para same para"
+    assert md_text("a\r\n\r\n- b") == "a\n\n\\- b"  # each paragraph is escaped on its own
+    assert md_text("a \\emph{b\n\nc} d") == "a *b*\n\n*c* d"
+    assert md_text("\n\n") == ""
+    assert latex_plain("a\n\nb") == "a  b"  # plain text (panel, labels): blanks
+
+
+def test_panel_text_is_single_line() -> None:
+    plain, _ = rich("a\n\nb \\emph{c}")
+    assert "\n" not in plain
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        (r"C:\Users\x", "C:Usersx"),
+        (r"the \Users folder", "the Users folder"),
+        (r"\unknowncmd{kept} text", "kept text"),
+        (r"\item first", "first"),
+        (r"\bfseries bold", "bold"),
+    ],
+)
+def test_a_literal_backslash_keeps_the_word(text: str, expected: str) -> None:
+    assert latex_plain(text) == expected
