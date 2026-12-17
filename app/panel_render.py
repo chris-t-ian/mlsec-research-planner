@@ -38,7 +38,7 @@ from mlsec_planner.contracts import NoveltyAssessment
 logger = logging.getLogger("app.panel")
 
 PANEL_TITLE = "Research workspace"
-ELEMENT_NAME = "ResearchPanel"
+ELEMENT_NAME = "Workspace"
 PANEL_ELEMENT_ID = "research-panel"  # one side element per session, shared by every run
 
 # Minimum time between two consecutive ``set_elements`` calls of one run. Every call closes and

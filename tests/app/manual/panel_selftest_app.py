@@ -3,7 +3,7 @@
 Start (from the repo root):
     uv run chainlit run tests/app/manual/panel_selftest_app.py -w --port 8766
 
-No graph, no LLM, no network, no login. It opens the real ``ResearchPanel`` element through the
+No graph, no LLM, no network, no login. It opens the real ``Workspace`` element through the
 real ``PanelController`` with hostile text (injection fixture) in every free-text field. Not a
 test: the file name does not match test_*.py.
 

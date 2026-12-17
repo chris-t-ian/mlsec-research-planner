@@ -1,4 +1,4 @@
-"""Static scan of public/elements/ResearchPanel.jsx (spec section 9, S2): strings are rendered
+"""Static scan of public/elements/Workspace.jsx (spec section 9, S2): strings are rendered
 only as React text children, nothing is clickable as a link, no network or storage access, no
 callback into the app, only allowed imports, no Tailwind utility classes, no local state."""
 
@@ -10,7 +10,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 ELEMENTS = ROOT / "public" / "elements"
-JSX = ELEMENTS / "ResearchPanel.jsx"
+JSX = ELEMENTS / "Workspace.jsx"
 
 
 def all_jsx() -> list[Path]:

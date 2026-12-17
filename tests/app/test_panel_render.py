@@ -185,7 +185,7 @@ async def test_chainlit_panel_uses_one_element_id_and_a_new_key_each_time(
     assert [s["key"] for s in elements] == ["r:1", "r:2", "r:close"]
     shown = [e for s in elements for e in s["elements"]]
     assert {e.kw["id"] for e in shown} == {"panel-1"}  # one element id per run
-    assert all(e.kw["name"] == "ResearchPanel" == pr().ELEMENT_NAME for e in shown)
+    assert all(e.kw["name"] == "Workspace" == pr().ELEMENT_NAME for e in shown)
     assert shown[0].kw["props"] == start_view("idea").model_copy(update={"rev": 1}).to_props()
     assert {s["title"] for s in sent if "title" in s} == {"Research workspace"}
 
