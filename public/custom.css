@@ -60,3 +60,36 @@ a.element-link:focus-visible {
   border: 1px solid hsl(var(--border));
   border-radius: 0.5rem;
 }
+
+/* Research panel spike (K2): rp- rules use theme variables, no Tailwind utilities. */
+.rp-box {
+  border: 1px solid hsl(var(--border));
+  padding: 0.5rem;
+  border-radius: 6px;
+  margin-bottom: 0.5rem;
+}
+.rp-themed {
+  border: 3px solid hsl(var(--border));
+  background-color: hsl(var(--primary) / 0.1);
+  color: hsl(var(--foreground));
+  padding: 0.5rem;
+  border-radius: 6px;
+  margin: 0.5rem 0;
+}
+.rp-btn {
+  border: 1px solid hsl(var(--border));
+  border-radius: 4px;
+  padding: 0 0.5rem;
+  margin-top: 0.25rem;
+}
+.rp-scroll {
+  max-height: 260px;
+  overflow-y: auto;
+  border: 1px solid hsl(var(--border));
+  margin-top: 0.5rem;
+}
+.rp-row {
+  padding: 0.15rem 0.5rem;
+  border-bottom: 1px solid hsl(var(--border));
+  font-size: 0.8rem;
+}

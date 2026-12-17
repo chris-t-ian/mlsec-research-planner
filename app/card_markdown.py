@@ -9,7 +9,14 @@ from __future__ import annotations
 
 import re
 
-from card_model import STATUS_WORD, EvidenceView, ExperimentCard, FindingView
+from card_model import (
+    STATUS_WORD,
+    EvidenceView,
+    ExperimentCard,
+    FindingView,
+    ParamRow,
+    check_label,
+)
 
 from mlsec_planner.agent.planner.report_markdown import escape_md
 
@@ -27,28 +34,40 @@ def cell(text: str) -> str:
     )
 
 
-def _finding_line(f: FindingView) -> str:
+_ID_PREFIX = re.compile(r"^[A-Z]\d:\s*")
+
+PARAM_INTRO = (
+    "The designer model proposes the values. Code checks every value against the allowed "
+    "range of the template before you see it; values outside the range are rejected."
+)
+
+
+def _finding_line(f: FindingView, developer: bool = False) -> str:
     word = STATUS_WORD.get(f.severity, "warn")
-    rid = f"{f.row_id} " if f.row_id else ""
-    return f"- **{word}** {rid}({f.check}, {f.origin}): {escape_md(f.message)}"
+    if developer:
+        rid = f"{f.row_id} " if f.row_id else ""
+        return f"- **{word}** {rid}({f.check}, {f.origin}): {escape_md(f.message)}"
+    message = _ID_PREFIX.sub("", f.message)  # the check row id is a developer detail
+    return f"- **{word}** ({check_label(f.check)}): {escape_md(message)}"
 
 
 def error_block(card: ExperimentCard) -> str:
     return f"**Error:** {escape_md(card.error)}" if card.error else ""
 
 
-def header_block(card: ExperimentCard) -> str:
-    lines = [f"_{escape_md(card.breadcrumb)}_", "", f"## {escape_md(card.title)}"]
+def header_block(card: ExperimentCard, developer: bool = False) -> str:
+    crumb = card.technical_breadcrumb if developer else card.breadcrumb
+    lines = [f"_{escape_md(crumb)}_", "", f"## {escape_md(card.title)}"]
     if card.lead:
         lines += ["", escape_md(card.lead)]
     lines += ["", f"**{escape_md(card.banner)}**", "", f"Verdict: {escape_md(card.verdict_line)}"]
     if card.design_anyway:
         lines += [
             "",
-            "Design anyway: the verdict is already done; you chose to continue at Gate 1.",
+            "Design anyway: the verdict is already done; you chose to design it as a replication.",
         ]
     for f in card.quote_blockers:
-        lines += ["", _finding_line(f)]
+        lines += ["", _finding_line(f, developer)]
     c = card.counts
     lines += ["", f"{c.passed} passed · {c.warnings} warnings · {c.blockers} blockers"]
     if card.run_grid:
@@ -56,48 +75,91 @@ def header_block(card: ExperimentCard) -> str:
     return "\n".join(lines)
 
 
-def checks_block(card: ExperimentCard) -> str:
+def checks_block(card: ExperimentCard, developer: bool = False) -> str:
     lines = ["### Critic checks", "", "| Check | Status |", "| --- | --- |"]
     for r in card.checks:
         status = r.detail if r.detail else STATUS_WORD[r.status]
-        lines.append(f"| {cell(r.label)} | {cell(status)} |")
+        label = r.label if developer else (r.plain_label or check_label(r.key))
+        lines.append(f"| {cell(label)} | {cell(status)} |")
     if card.findings:
         lines += ["", "Findings:"]
-        lines += [_finding_line(f) for f in card.findings]
+        lines += [_finding_line(f, developer) for f in card.findings]
     return "\n".join(lines)
 
 
-def params_block(card: ExperimentCard) -> str:
+def _compute_value(card: ExperimentCard) -> str | None:
+    comp = card.compute
+    if comp is None:
+        return None
+    if not comp.estimated:
+        value = "not estimated"
+        if comp.basis:
+            value += f" ({comp.basis})"
+        return value
+    value = f"{comp.cpu_hours} CPU hours, runnable locally: {comp.runnable_locally}"
+    value += f" ({comp.basis})"
+    if comp.warnings:
+        value += "; warnings: " + "; ".join(comp.warnings)
+    return value
+
+
+def _designer_table(card: ExperimentCard, rows: list[ParamRow], developer: bool) -> list[str]:
+    lines = [
+        "**Chosen by the designer**",
+        "",
+        "| Parameter | Value | Allowed range | Why this range | Check |",
+        "| --- | --- | --- | --- | --- |",
+    ]
+    for p in rows:
+        check = p.check if developer else p.check_plain
+        lines.append(
+            f"| {cell(p.label)} | {cell(p.value)} | {cell(p.range_text)} "
+            f"| {cell(p.rationale)} | {cell(check)} |"
+        )
+    value = _compute_value(card)
+    if value is not None and card.compute is not None:
+        lines.append(f"| compute | {cell(value)} |  |  | {cell(card.compute.check)} |")
+    return lines
+
+
+def technical_block(card: ExperimentCard) -> str:
+    """Developer view: ids, field names, regex bounds."""
+    lines = ["### Technical details", ""]
+    if card.config is not None:
+        lines += [
+            f"- Experiment id: {escape_md(card.config.experiment_id)}",
+            f"- Template: {escape_md(card.template or 'none')}",
+        ]
+    lines += [f"- Revision: {card.revision}"]
+    ids = [rid for r in card.checks for rid in r.row_ids]
+    lines += [f"- Check rows: {', '.join(ids) if ids else 'none'}"]
+    if card.params:
+        lines += [
+            "",
+            "| Field | Value | Schema bound | Set by |",
+            "| --- | --- | --- | --- |",
+        ]
+        for p in card.params:
+            lines.append(
+                f"| {cell(p.name)} | {cell(p.value)} | {cell(p.bound)} | {cell(p.set_by)} |"
+            )
+    return "\n".join(lines)
+
+
+def params_block(card: ExperimentCard, developer: bool = False) -> str:
     if card.template_notice:
         return f"### Parameters\n\n{escape_md(card.template_notice)}"
-    lines = [
-        "### Parameters",
-        "",
-        "| Parameter | Value | Schema bound | Set by | Bound rationale | Check |",
-        "| --- | --- | --- | --- | --- | --- |",
-    ]
-    for p in card.params:
-        lines.append(
-            f"| {cell(p.name)} | {cell(p.value)} | {cell(p.bound)} | {cell(p.set_by)} "
-            f"| {cell(p.rationale)} | {cell(p.check)} |"
-        )
-    comp = card.compute
-    if comp is not None:
-        if not comp.estimated:
-            value = "not estimated"
-            if comp.basis:
-                value += f" ({comp.basis})"
-            lines.append(f"| compute | {cell(value)} |  |  |  | {cell(comp.check)} |")
-        else:
-            value = f"{comp.cpu_hours} CPU hours, runnable locally: {comp.runnable_locally}"
-            value += f" ({comp.basis})"
-            if comp.warnings:
-                value += "; warnings: " + "; ".join(comp.warnings)
-            lines.append(f"| compute | {cell(value)} |  |  |  | {cell(comp.check)} |")
+    lines = ["### Parameters", "", PARAM_INTRO, ""]
+    designer = [p for p in card.params if p.group == "designer"]
+    fixed = [p for p in card.params if p.group == "fixed"]
+    lines += _designer_table(card, designer, developer)
+    if fixed:
+        lines += ["", "**Fixed by the template**", "", "| Parameter | Value |", "| --- | --- |"]
+        lines += [f"| {cell(p.label)} | {cell(p.value)} |" for p in fixed]
     return "\n".join(lines)
 
 
-def design_block(card: ExperimentCard) -> str:
+def design_block(card: ExperimentCard, developer: bool = False) -> str:
     by_field: dict[str, list[FindingView]] = {}
     llm: list[FindingView] = []
     for f in card.findings:
@@ -108,7 +170,7 @@ def design_block(card: ExperimentCard) -> str:
 
     def with_findings(field: str, body: str) -> list[str]:
         out = [body]
-        out += [_finding_line(f) for f in by_field.get(field, [])]
+        out += [_finding_line(f, developer) for f in by_field.get(field, [])]
         return out
 
     lines = ["### Design", "", "**Rationale**", ""]
@@ -119,10 +181,10 @@ def design_block(card: ExperimentCard) -> str:
     lines += with_findings("falsified_if", escape_md(card.falsified_if))
     lines += ["", "**Threats to validity**", ""]
     lines += [f"- {escape_md(t)}" for t in card.threats_to_validity]
-    lines += [_finding_line(f) for f in by_field.get("threats_to_validity", [])]
+    lines += [_finding_line(f, developer) for f in by_field.get("threats_to_validity", [])]
     if llm:
         lines += ["", "**Overclaiming (LLM check)**", ""]
-        lines += [_finding_line(f) for f in llm]
+        lines += [_finding_line(f, developer) for f in llm]
     return "\n".join(lines)
 
 
@@ -160,18 +222,27 @@ def evidence_block(card: ExperimentCard) -> str:
 
 
 def actions_text(card: ExperimentCard) -> str:
-    text = f"Revisions left: {card.revisions_left}"
-    return f"{text}\n\n{card.revise_note}" if card.revise_note else text
+    c = card.counts
+    text = (
+        f"The experiment plan is ready for your review: {c.passed} checks passed, "
+        f"{c.warnings} warnings, {c.blockers} blockers. Nothing was executed."
+    )
+    if card.revisions_left > 0:
+        n = card.revisions_left
+        text += f" You can send it back to the designer {n} more {'time' if n == 1 else 'times'}."
+        return text
+    return f"{text} {card.revise_note}" if card.revise_note else text
 
 
-def card_markdown(card: ExperimentCard) -> str:
-    """Whole card as Markdown, diagrams excluded."""
+def card_markdown(card: ExperimentCard, developer: bool = False) -> str:
+    """Whole card as Markdown, diagrams excluded. ``developer`` adds the technical detail."""
     blocks = [
         error_block(card),
-        header_block(card),
-        checks_block(card),
-        params_block(card),
-        design_block(card),
+        header_block(card, developer),
+        checks_block(card, developer),
+        params_block(card, developer),
+        design_block(card, developer),
         evidence_block(card),
+        technical_block(card) if developer else "",
     ]
     return "\n\n".join(b for b in blocks if b)

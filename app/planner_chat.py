@@ -39,9 +39,9 @@ logger = logging.getLogger("app.planner")
 
 WELCOME = (
     "Describe an ML security research idea. I map prior work, give a quote-backed verdict "
-    "(already done, partially done, or among N papers judged) and design an experiment plan. "
-    "You confirm the plan before the search (Gate 1) and the design card (Gate 2). "
-    "Nothing is executed."
+    "(already done, partially done, or no prior work found among N papers judged) and design "
+    "an experiment plan. You confirm the research plan before the search and review the "
+    "experiment plan before it is final. Nothing is executed."
 )
 INVALID_IDEA = "Please enter your research idea as text."
 SETUP_ERROR = (
