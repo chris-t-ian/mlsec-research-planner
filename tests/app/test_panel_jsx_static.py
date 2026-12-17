@@ -118,3 +118,30 @@ def test_defined_css_classes_cover_every_class_the_file_uses() -> None:
 
 def test_wording_no_novel_in_the_file() -> None:
     assert not re.search(r"\bnovel\b", JSX.read_text(), re.IGNORECASE)
+
+
+def _css_rules() -> dict[str, str]:
+    css = re.sub(r"/\*.*?\*/", "", (ROOT / "public" / "custom.css").read_text(), flags=re.S)
+    return {sel.strip(): body for sel, body in re.findall(r"([^{}]+)\{([^{}]*)\}", css)}
+
+
+def test_no_wide_layout_no_page_level_horizontal_scroll() -> None:
+    text = JSX.read_text()
+    for tag in ("<table", "<th", "<td", "<pre", "rp-table"):  # rows are stacked, not a grid
+        assert tag not in text
+    rules = {s: b for s, b in _css_rules().items() if "rp-" in s}
+    assert rules
+    for selector, body in rules.items():
+        assert "overflow-x: auto" not in body and "overflow-x: scroll" not in body, selector
+        assert "white-space: nowrap" not in body and "white-space: pre" not in body, selector
+        assert not re.search(r"(?<![-\w])(min-)?width:\s*\d+(\.\d+)?(px|rem|em|vw)", body), selector
+        assert "display: grid" not in body and "display: table" not in body, selector
+    root = rules[".rp-root"]
+    assert "overflow-wrap: anywhere" in root
+    assert "max-width: 100%" in root and "overflow-x: hidden" in root
+
+
+def test_parameter_and_check_rows_are_stacked() -> None:
+    text = JSX.read_text()
+    for part in ("Allowed: ", "Why: ", "rp-row-label", "rp-row-badge", "function ParamRows"):
+        assert part in text

@@ -98,6 +98,12 @@ a.element-link:focus-visible {
    not applied inside custom elements (spike K2), so the panel uses rp- rules with the theme
    variables. No horizontal scrolling: long words wrap, tables scroll inside their own box. */
 .rp-root {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  overflow-x: hidden;
+  word-break: break-word;
   padding: 0.75rem;
   color: hsl(var(--foreground));
   font-size: 0.875rem;
@@ -180,22 +186,25 @@ a.element-link:focus-visible {
 .rp-struck > span:first-child {
   text-decoration: line-through;
 }
-.rp-table-wrap {
-  max-width: 100%;
-  overflow-x: auto;
+.rp-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
   margin: 0.3rem 0 0.6rem;
 }
-.rp-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 0.8rem;
-}
-.rp-table th,
-.rp-table td {
+.rp-row {
   border-bottom: 1px solid hsl(var(--border));
-  padding: 0.25rem 0.4rem;
-  text-align: left;
-  vertical-align: top;
+  padding: 0.3rem 0;
+  min-width: 0;
+}
+.rp-row-label {
+  font-weight: 600;
+}
+.rp-row-value {
+  margin: 0.1rem 0;
+}
+.rp-row-badge {
+  margin-top: 0.25rem;
 }
 .rp-details {
   margin-top: 1rem;

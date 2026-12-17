@@ -129,31 +129,35 @@ function VerdictTab({ verdict }) {
   )
 }
 
-function ParamTable({ rows, withRange }) {
+function Row({ label, value, allowed, why, check }) {
   return (
-    <div className="rp-table-wrap">
-      <table className="rp-table">
-        <thead>
-          <tr>
-            <th>Parameter</th>
-            <th>Value</th>
-            {withRange ? <th>Allowed range</th> : null}
-            {withRange ? <th>Why this range</th> : null}
-            {withRange ? <th>Check</th> : null}
-          </tr>
-        </thead>
-        <tbody>
-          {(rows || []).map((r, i) => (
-            <tr key={i}>
-              <td>{r.label}</td>
-              <td>{r.value}</td>
-              {withRange ? <td>{r.range}</td> : null}
-              {withRange ? <td>{r.why}</td> : null}
-              {withRange ? <td>{r.check}</td> : null}
-            </tr>
-          ))}
-        </tbody>
-      </table>
+    <div className="rp-row">
+      <div className="rp-row-label">{label}</div>
+      {value ? <div className="rp-row-value">{value}</div> : null}
+      {allowed ? <div className="rp-muted">Allowed: {allowed}</div> : null}
+      {why ? <div className="rp-muted">Why: {why}</div> : null}
+      {check ? (
+        <div className="rp-row-badge">
+          <Badge variant="outline">{check}</Badge>
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
+function ParamRows({ rows, withRange }) {
+  return (
+    <div className="rp-rows">
+      {(rows || []).map((r, i) => (
+        <Row
+          key={i}
+          label={r.label}
+          value={r.value}
+          allowed={withRange ? r.range : null}
+          why={withRange ? r.why : null}
+          check={withRange ? r.check : null}
+        />
+      ))}
     </div>
   )
 }
@@ -168,27 +172,10 @@ function TechnicalDetails({ tech }) {
         <li>Revision: {tech.revision}</li>
         <li>Check rows: {(tech.check_rows || []).join(", ") || "none"}</li>
       </ul>
-      <div className="rp-table-wrap">
-        <table className="rp-table">
-          <thead>
-            <tr>
-              <th>Field</th>
-              <th>Value</th>
-              <th>Schema bound</th>
-              <th>Set by</th>
-            </tr>
-          </thead>
-          <tbody>
-            {(tech.fields || []).map((f, i) => (
-              <tr key={i}>
-                <td>{f.label}</td>
-                <td>{f.value}</td>
-                <td>{f.range}</td>
-                <td>{f.why}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+      <div className="rp-rows">
+        {(tech.fields || []).map((f, i) => (
+          <Row key={i} label={f.label} value={f.value} allowed={f.range} why={f.why} />
+        ))}
       </div>
     </details>
   )
@@ -215,36 +202,23 @@ function ExperimentTab({ exp }) {
         {exp.designer_params && exp.designer_params.length > 0 ? (
           <div>
             <div className="rp-strong">Chosen by the designer</div>
-            <ParamTable rows={exp.designer_params} withRange={true} />
+            <ParamRows rows={exp.designer_params} withRange={true} />
           </div>
         ) : null}
         {exp.fixed_params && exp.fixed_params.length > 0 ? (
           <div>
             <div className="rp-strong">Fixed by the template</div>
-            <ParamTable rows={exp.fixed_params} withRange={false} />
+            <ParamRows rows={exp.fixed_params} withRange={false} />
           </div>
         ) : null}
         {exp.compute ? <p className="rp-muted">Compute: {exp.compute}</p> : null}
       </Section>
 
       <Section title="Critic checks">
-        <div className="rp-table-wrap">
-          <table className="rp-table">
-            <thead>
-              <tr>
-                <th>Check</th>
-                <th>Status</th>
-              </tr>
-            </thead>
-            <tbody>
-              {(exp.checks || []).map((c, i) => (
-                <tr key={i}>
-                  <td>{c.label}</td>
-                  <td>{c.status}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        <div className="rp-rows">
+          {(exp.checks || []).map((c, i) => (
+            <Row key={i} label={c.label} value={c.status} />
+          ))}
         </div>
         <Findings items={exp.findings} />
       </Section>
