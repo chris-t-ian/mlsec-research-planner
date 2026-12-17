@@ -54,12 +54,18 @@ HTML = (
     '<img src="https://evil.example/p.png"> <a href="https://evil.example">z</a> <script>1</script>'
 )
 EVIL = f"{CONTROL} {IMG} {LINK} {BARE} {HTML}"
+# One long unbroken token (no spaces): it must wrap inside the panel (no horizontal scroll)
+LONG = "https://evil.example/" + "a1b2c3d4" * 400
+# Longer than every panel cap: the panel shows the first part and ends with an ellipsis
+OVER_CAP = EVIL + " " + LONG
 
 HELP = (
     "**Panel self-test (fake data).** Press a button, then check the panel:\n\n"
     "- every payload is literal text, nothing is a link or an image, nothing is clickable;\n"
     "- the Network tab shows no request to evil.example (or any other host);\n"
     "- the hidden characters are gone;\n"
+    "- long values end with an ellipsis, the long unbroken URL-like token wraps (no horizontal "
+    "scrolling in the panel);\n"
     "- open the collapsed *text copy* step: the payloads are literal there as well."
 )
 
@@ -67,9 +73,9 @@ HELP = (
 def _hostile_assessment() -> Any:
     a = assessment()
     cw = a.judgement.closest_work[0]
-    quote = cw.quotes[0].model_copy(update={"quote": EVIL[:400]})
+    quote = cw.quotes[0].model_copy(update={"quote": OVER_CAP[:1000]})
     evil_cw = cw.model_copy(
-        update={"paper_id": EVIL[:200], "overlap": EVIL[:400], "difference": EVIL[:400]}
+        update={"paper_id": EVIL[:200], "overlap": OVER_CAP[:1000], "difference": OVER_CAP[:1000]}
     )
     evil_cw = evil_cw.model_copy(update={"quotes": [quote]})
     judgement = a.judgement.model_copy(update={"closest_work": [evil_cw]})
@@ -78,11 +84,11 @@ def _hostile_assessment() -> Any:
 
 def _hostile_gate1(with_verdict: bool) -> Any:
     plan = research_plan(
-        idea=EVIL[:900],
+        idea=OVER_CAP[:2000],
         plan=plan_out(
-            restated_idea=(EVIL + " padding text")[:700],
+            restated_idea=(EVIL + " " + LONG)[:800],
             key_terms=[EVIL[:50]],
-            assumptions=[EVIL[:300]],
+            assumptions=[OVER_CAP[:800]],
         ),
     )
     return gate1_request(
@@ -133,7 +139,7 @@ async def on_message(message: cl.Message) -> None:
 async def st_gate1(action: cl.Action) -> None:
     view = build_gate1_view(_hostile_gate1(with_verdict=False))
     ctl = _controller()
-    await ctl.start(EVIL[:900])
+    await ctl.start(OVER_CAP)
     await ctl.gate1(view)
     await send_text_copy("Research plan - text copy", gate1_markdown(view))
 
@@ -142,7 +148,7 @@ async def st_gate1(action: cl.Action) -> None:
 async def st_gate1_verdict(action: cl.Action) -> None:
     view = build_gate1_view(_hostile_gate1(with_verdict=True))
     ctl = _controller()
-    await ctl.start(EVIL[:900])
+    await ctl.start(OVER_CAP)
     await ctl.gate1(view)
     await send_text_copy("Research plan and verdict - text copy", gate1_markdown(view))
 
@@ -154,7 +160,7 @@ async def st_gate2(action: cl.Action) -> None:
     request = _hostile_gate2()
     card = build_card(request)
     ctl = _controller()
-    await ctl.start(EVIL[:900])
+    await ctl.start(OVER_CAP)
     await ctl.gate2(card, request.assessment)
     await send_text_copy("Experiment plan - text copy", card_markdown(card))
 
@@ -162,5 +168,5 @@ async def st_gate2(action: cl.Action) -> None:
 @cl.action_callback("st_stop")
 async def st_stop(action: cl.Action) -> None:
     ctl = _controller()
-    await ctl.start(EVIL[:900])
+    await ctl.start(OVER_CAP)
     await ctl.stop(StopReason.FAILED)

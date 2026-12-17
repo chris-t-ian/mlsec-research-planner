@@ -32,3 +32,14 @@ def test_the_fixture_arrives_as_literal_data_without_hidden_characters() -> None
     assert "evil.example" in text and "javascript:alert(1)" in text  # data, not removed
     assert not any(unicodedata.category(c) in ("Cc", "Cf", "Cs") for c in text.replace("\\", ""))
     assert props["plan"]["idea"].startswith("ctrl:")  # the control characters are gone
+
+
+def test_the_fixture_has_values_over_their_caps_and_one_long_unbroken_token() -> None:
+    app = load()
+    view = with_gate1(start_view(app.OVER_CAP), build_gate1_view(app._hostile_gate1(True)))
+    props = view.to_props()
+    assert props["plan"]["idea"].endswith("…") and len(props["plan"]["idea"]) == 1000
+    entry = props["verdict"]["evidence"][0]
+    assert entry["overlap"].endswith("…") and entry["quotes"][0]["text"].endswith("…")
+    longest = max(len(t) for t in props["plan"]["idea"].split(" "))
+    assert longest > 400  # the unbroken token survives (cut at the cap), so wrapping is testable
