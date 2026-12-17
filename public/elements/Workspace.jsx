@@ -7,6 +7,31 @@ import { Badge } from "@/components/ui/badge"
 
 const TAB_LABELS = { plan: "Plan", verdict: "Verdict", experiment: "Experiment" }
 
+const PHASE_CLASS = {
+  pending: "rp-phase rp-phase-pending",
+  running: "rp-phase rp-phase-running",
+  waiting: "rp-phase rp-phase-waiting",
+  done: "rp-phase rp-phase-done",
+  stopped: "rp-phase rp-phase-stopped",
+}
+const PHASE_WORD = { running: "running", waiting: "waiting", done: "done", stopped: "stopped" }
+
+// The live stepper: fixed phase labels and typed notes from props, plain text only.
+function Stepper({ phases }) {
+  if (!phases || phases.length === 0) return null
+  return (
+    <ol className="rp-stepper">
+      {phases.map((ph) => (
+        <li key={ph.key} className={PHASE_CLASS[ph.status] || PHASE_CLASS.pending}>
+          <span className="rp-phase-label">{ph.label}</span>
+          {PHASE_WORD[ph.status] ? <span className="rp-phase-word">{PHASE_WORD[ph.status]}</span> : null}
+          {ph.note ? <span className="rp-phase-note">{ph.note}</span> : null}
+        </li>
+      ))}
+    </ol>
+  )
+}
+
 function Section({ title, children }) {
   return (
     <div className="rp-section">
@@ -271,8 +296,9 @@ export default function Workspace() {
         {p.demo ? <Badge variant="secondary">Demo run</Badge> : null}
         <span className={statusClass}>{p.banner}</span>
       </div>
+      <Stepper phases={p.phases} />
       {p.error ? <div className="rp-error">{p.error}</div> : null}
-      <Tabs key={p.rev} defaultValue={selected}>
+      <Tabs key={p.select_rev} defaultValue={selected}>
         <TabsList>
           {Object.keys(TAB_LABELS).map((key) => (
             <TabsTrigger key={key} value={key} disabled={!content[key]}>

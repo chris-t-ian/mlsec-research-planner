@@ -54,6 +54,7 @@ STOPPED_STATE = "stopped"
 Run = Callable[[Coroutine[Any, Any, None]], Any]
 Notify = Callable[[str], Coroutine[Any, Any, None]]
 Before = Callable[[], Coroutine[Any, Any, None]]
+PhaseFeed = Callable[[str, str, Any, dict[str, Any] | None], None]
 
 
 class StepLayer(Protocol):
@@ -166,8 +167,10 @@ class ProgressSink:
         run: Run,
         status: StatusLayer | None = None,
         notify: Notify | None = None,
+        phase: PhaseFeed | None = None,
     ) -> None:
         self._layer = layer
+        self._phase = phase  # (event, step id, input or output, metadata) -> the live stepper
         self._run = run
         self._status = status
         self._notify = notify  # sends one milestone line to the chat
@@ -207,6 +210,7 @@ class ProgressSink:
     # -- EventSink (any thread)
 
     def step_started(self, step_id: str, name: str, input: Any) -> None:
+        self._feed_phase("started", step_id, input, None)
         info = step_info(step_id)
         with self._send_lock:
             parent = self._ensure_group(info.parent)
@@ -227,6 +231,7 @@ class ProgressSink:
     def step_finished(
         self, step_id: str, output: Any, metadata: dict[str, Any] | None = None
     ) -> None:
+        self._feed_phase("finished", step_id, output, metadata)
         info = step_info(step_id)
         lines = finish_lines(step_id, output, metadata)
         miss = isinstance(metadata, dict) and metadata.get(FAILURE_KEY) == FAILURE_REPLAY_MISS
@@ -260,6 +265,14 @@ class ProgressSink:
             if info.key == "literature_round" and not _another_round(output):
                 self._close_group()
                 self._milestone(search_finished(self._rounds_done, self._papers))
+
+    def _feed_phase(self, kind: str, step_id: str, payload: Any, meta: Any) -> None:
+        if self._phase is None:
+            return
+        try:
+            self._phase(kind, step_id, payload, meta if isinstance(meta, dict) else None)
+        except Exception:  # the stepper never breaks the run
+            logger.exception("Updating the stepper failed")
 
     def tool_result(self, name: str, args: dict[str, Any], result: Any) -> None:
         view = tool_view(name, args, result)

@@ -3,8 +3,10 @@
 ``PanelLayer`` is what the controller needs from the UI (``ChainlitPanel`` in the app, a fake
 in tests). ``PanelController`` holds the current ``PanelView`` of one run, replaces it atomically
 under a lock and sends every update with a NEW element key (``f"{run_id}:{rev}"``) and the SAME
-element id: a new key reopens the sidebar, and every update remounts the element (spike K1), so
-the controller is only called at run start, at the gates and at the run end.
+element id; the frontend replaces the element in place. Updates come at run start, at the gates
+and at the run end, plus the live stepper (``phases_changed``, any thread): stepper updates
+COALESCE (one scheduled send that reads the newest stepper after the minimum gap, never a queue)
+and never hold the send lock while they wait, so a gate update is not delayed behind them.
 
 A render failure is logged (no content) and never breaks the run or a gate.
 """
@@ -32,6 +34,7 @@ from panel_model import (
     with_gate1,
     with_gate2,
 )
+from phase_model import PhaseItem
 
 from mlsec_planner.contracts import NoveltyAssessment
 
@@ -50,6 +53,7 @@ PANEL_MIN_GAP_S = 1.2
 
 Run = Callable[[Coroutine[Any, Any, None]], Any]
 Change = Callable[[PanelView], PanelView]
+Phases = Callable[[], tuple[PhaseItem, ...]]
 
 
 class PanelLayer(Protocol):
@@ -93,6 +97,7 @@ class PanelController:
         *,
         demo: bool = False,
         developer: bool = False,
+        phases: Phases | None = None,
         min_gap_s: float | None = None,
         clock: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], Coroutine[Any, Any, None]] = asyncio.sleep,
@@ -102,6 +107,10 @@ class PanelController:
         self._run = run  # hands a coroutine to the event loop from a worker thread
         self._demo = demo
         self._developer = developer
+        self._phases = phases  # the live stepper of this run (PhaseTracker.snapshot)
+        self._phase_pending = False  # a coalesced stepper update is already scheduled
+        self._ended = False  # finish, stop or close ran: no stepper flush may send after it
+        self._flush_task: asyncio.Task[None] | None = None
         self._state = threading.Lock()  # view and rev
         self._send: asyncio.Lock | None = None  # keeps sends in rev order
         self._view: PanelView | None = None
@@ -139,10 +148,12 @@ class PanelController:
             await self.apply(lambda old: decided(old, banner, restart_idea))
 
     async def finish(self) -> None:
+        self._ended = True
         if self._view is not None:
             await self.apply(finished)
 
     async def stop(self, reason: StopReason) -> None:
+        self._ended = True
         if self._view is not None:
             if self._view.state == "stopped" and self._view.banner == STOP_LINES[reason]:
                 return  # the decision update already showed this line: no second remount
@@ -158,6 +169,7 @@ class PanelController:
 
     async def close(self) -> None:
         """Setup failed before the run: take the panel away again (it stays closed otherwise)."""
+        self._ended = True
         if not self._opened:
             return
         try:
@@ -177,28 +189,95 @@ class PanelController:
         try:
             async with self._send:
                 await self._respect_gap()
-                with self._state:
-                    new = change(self._view)  # type: ignore[arg-type]
-                    self._rev += 1
-                    new = new.model_copy(update={"rev": self._rev})
-                    self._view = new
-                    key = f"{self._run_id}:{self._rev}"
-                try:
-                    await self._layer.show(new, key)
-                    self._opened = True
-                finally:
-                    self._last_send = self._clock()
+                await self._send_locked(change)
         except Exception:  # rendering must never break the run or a gate
             logger.exception("Updating the panel failed")
+
+    def _stamp(self, new: PanelView, old: PanelView | None) -> PanelView:
+        """Under the state lock: rev, the newest stepper, and ``select_rev`` (the Tabs key of the
+        element). The key changes only when an artefact or the selected tab changed, so a stepper
+        or banner update never throws the user's tab choice away."""
+        update: dict[str, Any] = {"rev": self._rev}
+        if self._phases is not None:
+            update["phases"] = self._phases()
+        if old is None:
+            update["select_rev"] = new.select_rev
+        elif (new.plan, new.verdict, new.experiment, new.selected) != (
+            old.plan, old.verdict, old.experiment, old.selected
+        ):  # fmt: skip
+            update["select_rev"] = self._rev
+        else:
+            update["select_rev"] = old.select_rev
+        return new.model_copy(update=update)
+
+    async def _send_locked(self, change: Change) -> None:
+        with self._state:
+            new = change(self._view)  # type: ignore[arg-type]
+            self._rev += 1
+            new = self._stamp(new, self._view)
+            self._view = new
+            key = f"{self._run_id}:{self._rev}"
+        try:
+            await self._layer.show(new, key)
+            self._opened = True
+        finally:
+            self._last_send = self._clock()
+
+    def _gap_left(self) -> float:
+        if self._last_send is None:
+            return 0.0
+        return self._min_gap - (self._clock() - self._last_send)
 
     async def _respect_gap(self) -> None:
         """Inside the send lock: wait until ``PANEL_MIN_GAP_S`` has passed since the last send.
         The view is built AFTER the wait, so a queued change always sends the newest state."""
-        if self._last_send is None:
-            return
-        wait = self._min_gap - (self._clock() - self._last_send)
+        wait = self._gap_left()
         if wait > 0:
             await self._sleep(wait)
+
+    def phases_changed(self) -> None:
+        """The stepper changed (any thread). Coalesces: at most one send is scheduled; it reads
+        the NEWEST stepper when it is sent, so changes during the gap are never queued one by
+        one. It waits for the gap OUTSIDE the send lock, so a gate update is never held back
+        behind it, and it sends nothing when a gate update already carried the same stepper."""
+        if self._run is None or self._phases is None or self._ended:
+            return
+        with self._state:
+            if self._phase_pending:
+                return
+            self._phase_pending = True
+        try:
+            self._run(self._schedule_flush())  # returns at once: the worker never waits for a gap
+        except Exception:
+            with self._state:
+                self._phase_pending = False
+            logger.exception("Updating the panel failed")
+
+    async def _schedule_flush(self) -> None:
+        self._flush_task = asyncio.get_running_loop().create_task(self._flush_phases())
+
+    async def _flush_phases(self) -> None:
+        try:
+            while True:
+                await self._respect_gap()  # no lock held
+                if self._send is None:
+                    self._send = asyncio.Lock()
+                async with self._send:
+                    if self._ended:
+                        return  # the run ended or the panel was closed: never re-show it
+                    if self._gap_left() > 0:
+                        continue  # a gate update sent while we slept: wait for the new gap
+                    with self._state:
+                        self._phase_pending = False  # changes from now on schedule a new send
+                        old = self._view
+                    if old is None or self._phases is None or old.phases == self._phases():
+                        return
+                    await self._send_locked(lambda view: view)
+                    return
+        except Exception:
+            with self._state:
+                self._phase_pending = False
+            logger.exception("Updating the panel failed")
 
     def apply_from_thread(self, change: Change) -> None:
         """Same as ``apply``, from a worker thread (through the injected ``run``)."""

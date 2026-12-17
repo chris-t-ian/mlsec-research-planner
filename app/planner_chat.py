@@ -29,6 +29,7 @@ from panel_model import (
     stop_reason_for,
 )
 from panel_render import PANEL_ELEMENT_ID, ChainlitPanel, PanelController
+from phase_model import PhaseTracker
 from placement import detach_from_run_step
 from planner_run import new_run_id, run_planner
 from progress_render import ChainlitLayer, ChainlitStatus, ProgressSink, QuietLayer
@@ -188,8 +189,16 @@ async def handle_idea(idea: str) -> None:
     detach_from_run_step()  # messages and progress rows are siblings: time order
     developer = developer_view()
     layer = ChainlitLayer() if developer else QuietLayer()  # user view: no step rows
-    sink = ProgressSink(layer, cl.run_sync, ChainlitStatus(), send_milestone)  # one per run
     panel: PanelController | None = None
+    tracker = PhaseTracker()  # the live stepper of this run
+
+    def on_phase(kind: str, step_id: str, payload: Any, meta: dict[str, Any] | None) -> None:
+        if tracker.feed(kind, step_id, payload, meta) and panel is not None:
+            panel.phases_changed()  # worker thread: coalesced, returns at once
+
+    sink = ProgressSink(  # one per run
+        layer, cl.run_sync, ChainlitStatus(), send_milestone, on_phase
+    )
 
     timeout = {"hit": False}
 
@@ -206,6 +215,7 @@ async def handle_idea(idea: str) -> None:
 
     async def gate1(request: Gate1Request) -> Gate1Decision:
         view = build_gate1_view(request)
+        tracker.gate1_open(view.verdict_label is not None)
         if panel is not None:
             await panel.gate1(view)
 
@@ -216,6 +226,7 @@ async def handle_idea(idea: str) -> None:
 
         await sink.suspend(show)  # close the open steps, then copy, status, gate message
         decision = await ask_gate1(request, on_timeout)
+        tracker.gate1_decided(decision.action)
         if decision.action == Gate1Action.CONTINUE:
             await sink.say(
                 milestones.DESIGN_ANYWAY if view.design_anyway else milestones.PLAN_APPROVED
@@ -230,10 +241,14 @@ async def handle_idea(idea: str) -> None:
 
     async def gate2(request: Gate2Request) -> Gate2Decision:
         card = build_card(request)
+        tracker.gate2_open()
         if panel is not None:
             await panel.gate2(card, request.assessment)
         await sink.suspend(lambda: show_card(card, developer))
         decision = await ask_gate2(request, on_timeout, card)
+        tracker.gate2_decided(
+            str(decision.action), card.revision + 1, card.revision + card.revisions_left
+        )
         if decision.action == ActionKind.APPROVE:
             await sink.say(milestones.EXPERIMENT_APPROVED)
             await decided(BANNER_WRITING)
@@ -253,6 +268,8 @@ async def handle_idea(idea: str) -> None:
     failure: StopReason | None = None
     try:
         settings = get_settings()
+        # typed setting (read only); a settings stand-in without it just gives no seed
+        tracker.seed_max_rounds(getattr(getattr(settings, "planner", None), "max_lit_rounds", None))
         checked = check_idea(idea, settings)  # the one place the idea is prepared
         if not checked.ok:
             await cl.Message(content=checked.message or INVALID_IDEA).send()
@@ -269,6 +286,7 @@ async def handle_idea(idea: str) -> None:
             cl.run_sync,
             demo=settings.llm.replay_mode == "replay",
             developer=developer,
+            phases=tracker.snapshot,
         )
         _remember_panel(panel)
         await panel.start(checked.text)
@@ -310,7 +328,7 @@ async def handle_idea(idea: str) -> None:
                 logger.error("Recorded answers could not be committed", exc_info=True)
                 commit_failed = True
         if panel is not None:
-            await end_panel(panel, state, failure, setup_failed, timeout["hit"], sink)
+            await end_panel(panel, state, failure, setup_failed, timeout["hit"], sink, tracker)
     if state.get("assessment") is not None:  # the verdict milestone, if no earlier trigger said it
         await sink.say_verdict(verdict_head(state["assessment"].label))
     end = run_end_markdown(
@@ -339,6 +357,7 @@ async def end_panel(
     setup_failed: bool,
     timed_out: bool,
     sink: Any,
+    tracker: PhaseTracker | None = None,
 ) -> None:
     """Rows 12 to 14: the banner of the panel at the end of a run (fixed lines only)."""
     if setup_failed:
@@ -356,6 +375,10 @@ async def end_panel(
             getattr(sink, "replay_miss_seen", False),
         )
     if failure is None:
+        if tracker is not None:
+            tracker.complete()
         await panel.finish()
     else:
+        if tracker is not None:
+            tracker.stop()
         await panel.stop(failure)

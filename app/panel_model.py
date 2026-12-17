@@ -35,6 +35,7 @@ from card_model import (
 )
 from demo_mode import REPLAY_MISS_LINE
 from gate1_model import Gate1View, question_label, strip_sources
+from phase_model import PhaseItem
 from pydantic import BaseModel, ConfigDict
 from run_end import RUN_FAILED, SETUP_ERROR, STATUS_LINES, TIMEOUT_STOP_LINE
 
@@ -270,6 +271,8 @@ class PanelView(_Frozen):
     banner: str = BANNER_PLANNING
     selected: Tab = "plan"
     rev: int = 0
+    select_rev: int = 0  # rev of the last change of an artefact or of the selected tab
+    phases: tuple[PhaseItem, ...] = ()  # the live stepper (phase_model)
     error: str | None = None
     plan: PlanSection | None = None
     verdict: VerdictSection | None = None
@@ -339,6 +342,8 @@ def _minimal(view: PanelView) -> PanelView:
         banner=view.banner,
         selected="plan",
         rev=view.rev,
+        select_rev=view.select_rev,
+        phases=view.phases,
         plan=PlanSection(idea=view.plan.idea) if view.plan is not None else None,
     )
 

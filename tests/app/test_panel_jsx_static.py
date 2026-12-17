@@ -160,3 +160,11 @@ def test_hierarchy_classes_are_used_and_styled() -> None:
         assert cls in text and f".{cls}" in rules, cls
     for heading in ("How I understood it", "Questions", "Assumptions", "Closest work"):
         assert f'"{heading}"' in text
+
+
+def test_the_stepper_is_plain_text_from_props_with_rp_classes() -> None:
+    text = JSX.read_text()
+    assert "function Stepper(" in text and "p.phases" in text
+    for part in ("ph.label", "ph.note", "ph.status"):
+        assert part in text  # label, typed note and status come from props
+    assert "key={p.select_rev}" in text  # a stepper-only update keeps the user's tab
