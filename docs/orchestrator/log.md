@@ -641,3 +641,5 @@
 - MERGED stream-d (spike + P0) as e16222e; spike K6 hint fix folded into P1. Main: 2211 passed, 2 failed (Chris's uncommitted benchmark move, unchanged), 3 skipped, 6 deselected, 1 xfailed.
 - Chris K3: after answering an AskActionMessage all old buttons grey out (also with the panel closed) -> retry via fresh echo message asked. K4: Safari measuring instructions sent.
 - Headless handle_idea replay check on main e16222e (real wiring, emitter faked, sockets blocked, auto gates): dev-01 COMPLETED, Gate1 x2 + Gate2, 24/24 hits, $0, 0 network attempts; dev-03 COMPLETED, Gate1 + Gate2, 18/18 hits, $0, 0 network attempts. Status + P0 look-list sent to Chris. P1 spec drafted (untracked), waiting for K3/K4.
+- Chris K3 YES (fresh echo message: closed panel reopens via set_elements), K4 445 px @1280x800 / 509 px @1440x900 -> default 40 %, no canvas, K5 YES, K7 YES, K6 history sidebar not available (asked which app; AC11 checked in click-through).
+- P1 spec specs/2026-12-17-stream-d-ui-p1-panel.md finalised (sections 5, 6, 8, 9, 13 in full; K1 rule: panel updates only at run start, gates, run end; rp- classes only; R1-R5). Delegated to stream-d.
