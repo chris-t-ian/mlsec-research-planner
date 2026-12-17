@@ -135,6 +135,58 @@ def topic_label(topic: str) -> str:
     return TOPIC_LABELS.get(topic) or humanize(topic)
 
 
+# Plain labels for the card (typed values only; unknown keys fall back to ``humanize``).
+TEMPLATE_LABELS: dict[str, str] = {
+    "mia_gen_lra": "Gen-LRA membership inference",
+    "sae_feature_suppression": "SAE feature suppression",
+    "backdoor_poisoning": "Backdoor poisoning",
+}
+ATTACK_LABELS: dict[str, str] = {"gen_lra": "Gen-LRA"}
+GENERATOR_LABELS: dict[str, str] = {"tvae": "TVAE", "ctgan": "CTGAN"}
+DATASET_LABELS: dict[str, str] = {"adult": "Adult"}
+CHECK_LABELS: dict[str, str] = {
+    "quote_match": "Quotes",
+    "baseline": "Baselines",
+    "seeds": "Seeds",
+    "sample_size": "Sample size",
+    "budget": "Budget",
+    "template_runnable": "Template",
+    "overclaiming": "Overclaiming",
+    "overclaiming_det": "Overclaiming (rules)",
+    "overclaiming_llm": "Overclaiming (model check)",
+}
+PARAM_LABELS: dict[str, dict[str, str]] = {
+    "mia_gen_lra": {
+        "generator": "Generator model",
+        "generator_epochs": "Generator training epochs",
+        "n_members": "Training records |T|",
+        "n_synthetic": "Synthetic records |S|",
+        "n_reference": "Reference records |R|",
+        "n_target_members": "Evaluated members",
+        "n_target_nonmembers": "Evaluated non-members",
+        "k": "Gen-LRA neighbourhood size k",
+        "baselines": "Baseline attacks",
+        "metrics": "Primary metrics",
+        "secondary_metrics": "Secondary metrics",
+        "seeds": "Random seeds",
+        "template": "Template",
+        "dataset": "Dataset",
+        "attack": "Attack",
+    },
+}
+# Fields that are not parameters in the user view: the id is a technical detail, the
+# hypothesis is the lead of the card.
+META_FIELDS = frozenset({"experiment_id", "hypothesis"})
+
+
+def check_label(key: str) -> str:
+    return CHECK_LABELS.get(key) or humanize(key)
+
+
+def _label(mapping: dict[str, str], key: str) -> str:
+    return mapping.get(key) or humanize(key)
+
+
 class _Frozen(BaseModel):
     model_config = ConfigDict(frozen=True)
 
@@ -155,15 +207,20 @@ class CheckRow(_Frozen):
     status: Status
     detail: str | None = None  # e.g. "not run: failed"
     row_ids: tuple[str, ...] = ()
+    plain_label: str = ""  # user view: no row ids
 
 
 class ParamRow(_Frozen):
     name: str
+    label: str
+    group: Literal["designer", "fixed", "meta"]
     value: str
-    bound: str
+    bound: str  # developer view: schema bound including a regex pattern
+    range_text: str  # user view: allowed range in words, never a regex
     set_by: str
     rationale: str
     check: str  # e.g. "warn · N3", or ""
+    check_plain: str = ""  # user view, e.g. "warn · sample size"
 
 
 class ComputeRow(_Frozen):
@@ -202,7 +259,9 @@ class ActionKind(StrEnum):
 
 class ExperimentCard(_Frozen):
     error: str | None
-    breadcrumb: str
+    breadcrumb: str  # user view: "Experiment plan", "Revision 1 of 2" only when revision > 0
+    technical_breadcrumb: str  # developer view: template, revision, gate
+    revision: int
     title: str
     lead: str | None
     verdict_line: str
@@ -308,6 +367,7 @@ def derive_checks(
                 CheckRow(
                     key="overclaiming_det",
                     label="overclaiming (O1, O2)",
+                    plain_label=check_label("overclaiming_det"),
                     status=det_status,
                     row_ids=("O1", "O2"),
                 )
@@ -323,6 +383,7 @@ def derive_checks(
                 CheckRow(
                     key="overclaiming_llm",
                     label="overclaiming (O3)",
+                    plain_label=check_label("overclaiming_llm"),
                     status=llm_status,
                     detail=detail,
                     row_ids=("O3",),
@@ -335,14 +396,28 @@ def derive_checks(
             continue
         if not applicable:
             rows.append(
-                CheckRow(key=check.value, label=check.value, status="not_applicable", row_ids=())
+                CheckRow(
+                    key=check.value,
+                    label=check.value,
+                    plain_label=check_label(check.value),
+                    status="not_applicable",
+                    row_ids=(),
+                )
             )
             check_status[check.value] = "not_applicable"
             continue
         assert ids is not None
         fs = by_check(check)
         status = _finding_status(fs)
-        rows.append(CheckRow(key=check.value, label=check.value, status=status, row_ids=ids))
+        rows.append(
+            CheckRow(
+                key=check.value,
+                label=check.value,
+                plain_label=check_label(check.value),
+                status=status,
+                row_ids=ids,
+            )
+        )
         check_status[check.value] = status
         for rid in ids:
             row_status[rid] = _finding_status([f for f in fs if f.row_id == rid])
@@ -433,6 +508,50 @@ def schema_bound(info: FieldInfo) -> str:
     return "; ".join(parts)
 
 
+def _plural(n: int, word: str) -> str:
+    return f"{n} {word}" if n == 1 else f"{n} {word}s"
+
+
+def range_in_words(info: FieldInfo) -> str:
+    """Allowed range in words from the field metadata: "10 to 2,000", "one of: tvae, ctgan",
+    "at least 3 values". A regex pattern is never part of it."""
+    ge = le = gt = lt = min_len = max_len = None
+    for meta in info.metadata:
+        ge = getattr(meta, "ge", ge)
+        le = getattr(meta, "le", le)
+        gt = getattr(meta, "gt", gt)
+        lt = getattr(meta, "lt", lt)
+        min_len = getattr(meta, "min_length", min_len)
+        max_len = getattr(meta, "max_length", max_len)
+
+    def num(x: Any) -> str:
+        return f"{x:,}" if isinstance(x, int) else str(x)
+
+    parts: list[str] = []
+    if ge is not None and le is not None:
+        parts.append(f"{num(ge)} to {num(le)}")
+    elif ge is not None:
+        parts.append(f"at least {num(ge)}")
+    elif le is not None:
+        parts.append(f"at most {num(le)}")
+    if gt is not None:
+        parts.append(f"more than {num(gt)}")
+    if lt is not None:
+        parts.append(f"less than {num(lt)}")
+    if min_len is not None and max_len is not None:
+        parts.append(f"{min_len} to {_plural(max_len, 'value')}")
+    elif min_len is not None:
+        parts.append(f"at least {_plural(min_len, 'value')}")
+    elif max_len is not None:
+        parts.append(f"at most {_plural(max_len, 'value')}")
+    options = _literal_options(info.annotation)
+    if options is not None:
+        listed = ", ".join(str(o) for o in options)
+        is_list = get_origin(_unwrap(info.annotation)) is list
+        parts.append(("each one of: " if is_list else "one of: ") + listed)
+    return "; ".join(parts)
+
+
 def _value_text(value: Any) -> str:
     if isinstance(value, list):
         return ", ".join(str(v) for v in value) if value else "(none)"
@@ -443,8 +562,11 @@ def _tag(status: Status, ids: str) -> str:
     return f"{STATUS_WORD[status]} · {ids}"
 
 
-def _field_tag(mapped: tuple[tuple[CheckName, tuple[str, ...]], ...], ctx: dict[str, Any]) -> str:
-    """Tag text of one parameter: worst mapped row, or "pass · <checks>"."""
+def _field_tag(
+    mapped: tuple[tuple[CheckName, tuple[str, ...]], ...], ctx: dict[str, Any], plain: bool = False
+) -> str:
+    """Tag text of one parameter: worst mapped row, or "pass · <checks>". ``plain`` names the
+    checks instead of the row ids (user view)."""
     mapped = tuple(m for m in mapped if ctx["check_status"].get(m[0].value) != "not_applicable")
     if not mapped:
         return ""
@@ -452,25 +574,37 @@ def _field_tag(mapped: tuple[tuple[CheckName, tuple[str, ...]], ...], ctx: dict[
     worst = _worst([ctx["row_status"].get(r, "pass") for r in row_ids])
     if worst == "pass":
         names = list(dict.fromkeys(c.value for c, _ in mapped))
-        return _tag("pass", ", ".join(names))
+        return _tag("pass", ", ".join(check_label(n).lower() if plain else n for n in names))
+    if plain:
+        hit = [c.value for c, ids in mapped if any(ctx["row_status"].get(r) == worst for r in ids)]
+        return _tag(worst, ", ".join(dict.fromkeys(check_label(n).lower() for n in hit)))
     return _tag(worst, ",".join(r for r in row_ids if ctx["row_status"].get(r) == worst))
 
 
 def param_rows(config: ExperimentConfigBase, findings_card: dict[str, Any]) -> tuple[ParamRow, ...]:
     """One row per config field, iterating ``model_fields`` (no hand-written row list)."""
     cls = type(config)
-    notes = PARAM_NOTES.get(getattr(config, "template", ""), {})
+    template = getattr(config, "template", "")
+    notes = PARAM_NOTES.get(template, {})
+    labels = PARAM_LABELS.get(template, {})
     rows: list[ParamRow] = []
     for name, info in cls.model_fields.items():
-        check_text = _field_tag(FIELD_CHECKS.get(name, ()), findings_card)
+        mapped = FIELD_CHECKS.get(name, ())
+        group: Literal["designer", "fixed", "meta"] = (
+            "meta" if name in META_FIELDS else "fixed" if name in cls.FIXED_FIELDS else "designer"
+        )
         rows.append(
             ParamRow(
                 name=name,
+                label=_label(labels, name),
+                group=group,
                 value=_value_text(getattr(config, name)),
                 bound=schema_bound(info),
+                range_text=range_in_words(info),
                 set_by="code" if name in cls.FIXED_FIELDS else "designer (LLM), schema-validated",
                 rationale=notes.get(name, ""),
-                check=check_text,
+                check=_field_tag(mapped, findings_card),
+                check_plain=_field_tag(mapped, findings_card, plain=True),
             )
         )
     return tuple(rows)
@@ -501,6 +635,23 @@ def evidence_views(assessment: NoveltyAssessment) -> tuple[EvidenceView, ...]:
     return tuple(out)
 
 
+def card_title(config: ExperimentConfigBase) -> str:
+    """Title from typed config values and label maps only (never from free text)."""
+    template = getattr(config, "template", "")
+    if template == "mia_gen_lra":
+        attack = _label(ATTACK_LABELS, str(getattr(config, "attack", "")))
+        generator = _label(GENERATOR_LABELS, str(getattr(config, "generator", "")))
+        dataset = _label(DATASET_LABELS, str(getattr(config, "dataset", "")))
+        return f"{attack} membership inference on {generator} synthetic data ({dataset})"
+    return _label(TEMPLATE_LABELS, str(template))
+
+
+def breadcrumb_text(revision: int, revisions_left: int) -> str:
+    if revision > 0:
+        return f"Experiment plan · Revision {revision} of {revision + revisions_left}"
+    return "Experiment plan"
+
+
 def build_card(request: Gate2Request) -> ExperimentCard:
     design = request.design
     config = design.config
@@ -524,7 +675,7 @@ def build_card(request: Gate2Request) -> ExperimentCard:
         breadcrumb_template = "prose-only"
     else:
         banner = BANNER_NOT_EXECUTED if type(config).RUNNABLE else BANNER_PLAN_ONLY
-        title = config.experiment_id
+        title = card_title(config)
         lead = config.hypothesis
         n = len(config.seeds)
         run_grid = f"{n} seeds x 1 generator = {n} runs" if template == "mia_gen_lra" else None
@@ -585,7 +736,9 @@ def build_card(request: Gate2Request) -> ExperimentCard:
 
     return ExperimentCard(
         error=request.error,
-        breadcrumb=f"{breadcrumb_template} · revision {design.revision} · Gate 2",
+        breadcrumb=breadcrumb_text(design.revision, request.revisions_left),
+        technical_breadcrumb=f"{breadcrumb_template} · revision {design.revision} · Gate 2",
+        revision=design.revision,
         title=title,
         lead=lead,
         verdict_line=request.assessment.label,

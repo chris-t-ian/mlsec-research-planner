@@ -227,7 +227,21 @@ def test_gate1_every_field_is_autolink_safe() -> None:
 def test_card_title_lead_and_parameter_cells_are_autolink_safe() -> None:
     card = build_card(mia_request())
     row = card.params[0].model_copy(
-        update={k: EVIL for k in ("name", "value", "bound", "set_by", "rationale", "check")}
+        update={
+            k: EVIL
+            for k in (
+                "name",
+                "label",
+                "value",
+                "bound",
+                "range_text",
+                "set_by",
+                "rationale",
+                "check",
+                "check_plain",
+            )
+        }
+        | {"group": "designer"}
     )
     card = card.model_copy(update={"title": EVIL, "lead": EVIL, "params": [row]})
     md = card_markdown(card)
@@ -239,7 +253,9 @@ def test_card_title_lead_and_parameter_cells_are_autolink_safe() -> None:
 
 def test_card_pipe_in_cell_is_autolink_safe() -> None:
     card = build_card(mia_request())
-    row = card.params[0].model_copy(update={"value": "a|https://evil.example/x|b@evil.example"})
+    row = card.params[0].model_copy(
+        update={"value": "a|https://evil.example/x|b@evil.example", "group": "designer"}
+    )
     md = card_markdown(card.model_copy(update={"params": [row]}))
     assert_safe(md)
 

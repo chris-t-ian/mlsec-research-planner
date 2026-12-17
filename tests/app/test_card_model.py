@@ -59,7 +59,7 @@ def test_mia_fixture_banner_and_t1_warning() -> None:
     card = build_card(mia_request())
     assert card.banner == BANNER_PLAN_ONLY
     assert _row(card, "template_runnable").status == "warning"
-    assert card.title == "mia-tvae-cpu"
+    assert card.title == "Gen-LRA membership inference on TVAE synthetic data (Adult)"
     assert card.run_grid == "5 seeds x 1 generator = 5 runs"
     assert card.counts.warnings == 1 and card.counts.blockers == 0
     assert card.compute is not None and not card.compute.estimated
@@ -149,7 +149,8 @@ def test_prose_only_card() -> None:
     for key in ("baseline", "seeds", "sample_size", "budget"):
         assert _row(card, key).status == "not_applicable"
     assert card.checks and _row(card, "template_runnable").row_ids == ("T2",)
-    assert card.breadcrumb.startswith("prose-only")
+    assert card.breadcrumb == "Experiment plan"
+    assert card.technical_breadcrumb.startswith("prose-only")
 
 
 def test_stub_template_has_notice_and_no_table() -> None:
@@ -339,3 +340,47 @@ def test_revise_unavailable_note() -> None:
     none_left = build_card(mia_request(revisions_left=0))
     assert none_left.revise_note == "Send back to designer: not available, no revisions left"
     assert build_card(mia_request()).revise_note is None
+
+
+def test_title_from_typed_values_and_stub_label() -> None:
+    from card_model import card_title
+
+    assert (
+        card_title(example_config())
+        == "Gen-LRA membership inference on TVAE synthetic data (Adult)"
+    )
+    ctgan = MIAGenLRAConfig.model_validate(example_config().model_dump() | {"generator": "ctgan"})
+    assert "CTGAN synthetic data" in card_title(ctgan)
+    assert build_card(stub_request()).title == "Backdoor poisoning"
+
+
+def test_breadcrumb_shows_revision_only_after_a_revision() -> None:
+    from card_model import breadcrumb_text
+
+    assert build_card(mia_request()).breadcrumb == "Experiment plan"
+    assert breadcrumb_text(1, 1) == "Experiment plan · Revision 1 of 2"
+    assert "pivot" not in build_card(mia_request()).breadcrumb
+
+
+def test_param_groups_labels_and_ranges() -> None:
+    card = build_card(mia_request())
+    rows = {p.name: p for p in card.params}
+    assert {n for n, p in rows.items() if p.group == "meta"} == {"experiment_id", "hypothesis"}
+    assert {n for n, p in rows.items() if p.group == "fixed"} == {"template", "dataset", "attack"}
+    assert rows["n_members"].label == "Training records |T|"
+    assert rows["n_members"].range_text == "250 to 40,000"
+    assert rows["generator"].range_text == "one of: tvae, ctgan"
+    assert rows["seeds"].range_text == "3 to 20 values"
+    assert rows["baselines"].range_text.startswith("at least 1 value; each one of: dcr")
+    assert all("pattern" not in p.range_text and "^" not in p.range_text for p in card.params)
+    assert rows["n_synthetic"].check_plain == "pass · sample size"
+
+
+def test_unknown_field_label_and_plain_check_tag() -> None:
+    from card_model import humanize
+
+    assert humanize("some_new_field") == "Some new field"
+    f = finding(CheckName.SAMPLE_SIZE, "N3", ref="n_synthetic")
+    rows = {p.name: p for p in build_card(mia_request(findings=[f])).params}
+    assert rows["n_synthetic"].check_plain == "warn · sample size"
+    assert "N3" not in rows["n_synthetic"].check_plain

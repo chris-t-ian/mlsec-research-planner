@@ -202,8 +202,14 @@ def test_hostile_hypothesis_with_leading_pipe_keeps_columns() -> None:
         example_config().model_dump() | {"hypothesis": "| injected | column | here ok"}
     )
     card = build_card(mia_request(design=design(config=cfg, estimate=None)))
-    row = next(r for r in params_block(card).splitlines() if r.startswith("| hypothesis"))
-    assert _live_pipes(row[1:-1]) == 5  # six columns
+    # the hypothesis is the lead in the user view; its table row is in the technical block
+    from card_markdown import technical_block
+
+    row = next(r for r in technical_block(card).splitlines() if r.startswith("| hypothesis"))
+    assert _live_pipes(row[1:-1]) == 3  # four columns
+    for line in params_block(card).splitlines():
+        if line.startswith("| ") and not line.startswith(("| Parameter", "| ---")):
+            assert "injected" not in line
 
 
 def test_markdown_has_banner_and_blocks() -> None:
@@ -258,3 +264,21 @@ def test_pure_modules_import_no_chainlit_or_plotly(module) -> None:
 def test_figure_json_is_valid() -> None:
     fig = figure_from_spec(pipeline_spec(build_card(mia_request())))
     assert json.loads(fig.to_json())["layout"]["width"] == 1152
+
+
+def test_user_view_has_groups_intro_and_no_ids_or_regex() -> None:
+    from card_markdown import PARAM_INTRO, technical_block
+
+    card = build_card(mia_request())
+    md = card_markdown(card)
+    assert PARAM_INTRO in md
+    assert "**Chosen by the designer**" in md and "**Fixed by the template**" in md
+    assert "| Parameter | Value | Allowed range | Why this range | Check |" in md
+    assert "Training records" in md
+    assert "Technical details" not in md and "experiment\\_id" not in md
+    assert "pattern" not in md and "T1" not in md and "mia-tvae-cpu" not in md
+    assert "|T|, generator training set" in md.replace("\\|", "|")
+    dev = card_markdown(card, developer=True)
+    assert "### Technical details" in dev and "mia-tvae-cpu" in dev
+    assert "T1" in dev and "pattern" in dev and "experiment\\_id" in dev
+    assert technical_block(card) in dev
