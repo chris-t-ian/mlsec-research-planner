@@ -211,3 +211,9 @@ Decisions:
 ## 2026-12-17 UI redesign package 1: panel spike app built; K answers pending from Chris
 - Built `tests/app/manual/panel_spike_app.py` (fake data, no core import, not collected by pytest), a minimal `public/elements/ResearchPanel.jsx` (props and React only, S2 tokens absent) and `rp-` rules in `public/custom.css`. Each K1 to K7 check is one button on the welcome message.
 - Choices: panel element has a fixed id and every update uses a new key (counter based); K4 toggle uses `ElementSidebar.set_title("canvas")`; K5 callback is a button on a normal message while an `AskActionMessage` is pending. No K answer is known yet; nothing else of spec section 13 touched.
+
+## 2026-12-17 UI redesign P0: section 7 wording in the chat UI (rulings R1 to R5)
+- R1: no panel yet; gate messages keep full content in the chat with the new headings, labels and button texts. Sentences pointing to the panel are left out (P1). Gate 1 verdict text names no panel; the head is the assessment label without its "(sources: ...)" tail, escaped, first letter upper case.
+- R2: `developer: bool = False` on `gate1_markdown`, card builders; call sites pass False. Developer view = today's detail (pivot header, topic key, question ids, revision breadcrumb, check ids, bounds, `experiment_id`) plus "Technical details".
+- R3: milestones not built (P1). Gate 1 "refine N more times" sentence is only in the after-verdict text, not on the first pass (refining counts as a pivot only after a verdict).
+- Label maps (TOPIC_LABELS, humanize fallback) live in card_model (pure); gate1_model imports them.

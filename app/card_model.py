@@ -106,6 +106,35 @@ REVISE_UNAVAILABLE = "Send back to designer: not available, no revisions left"
 BANNER_PROSE = "Prose design only."
 
 
+# Plain labels for the Gate 1 topic literal. Unknown keys: underscores to spaces, first letter
+# upper case (``topic_label``).
+TOPIC_LABELS: dict[str, str] = {
+    "membership_inference": "Membership inference",
+    "differential_privacy": "Differential privacy",
+    "model_inversion": "Model inversion",
+    "data_extraction": "Data extraction",
+    "prompt_injection": "Prompt injection",
+    "other": "Other",
+    "interpretability_robustness": "Interpretability robustness",
+    "latent_monitors": "Latent monitors",
+    "refusal_and_jailbreaks": "Refusals and jailbreaks",
+    "steering": "Steering",
+    "backdoors_hidden_objectives": "Backdoors and hidden objectives",
+    "unlearning": "Unlearning",
+    "mechinterp_foundations": "Mechanistic interpretability foundations",
+}
+
+
+def humanize(key: str) -> str:
+    """Fallback label: underscores to spaces, first letter upper case."""
+    text = key.replace("_", " ").strip()
+    return text[:1].upper() + text[1:]
+
+
+def topic_label(topic: str) -> str:
+    return TOPIC_LABELS.get(topic) or humanize(topic)
+
+
 class _Frozen(BaseModel):
     model_config = ConfigDict(frozen=True)
 

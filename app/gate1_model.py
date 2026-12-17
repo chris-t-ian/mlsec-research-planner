@@ -7,22 +7,21 @@ the topic literal) are shown as they are. The wording of the action lines is fix
 
 from __future__ import annotations
 
+import re
 from enum import StrEnum
 
 from card_markdown import evidence_entry_lines
-from card_model import EvidenceView, evidence_views
+from card_model import EvidenceView, evidence_views, topic_label
 from pydantic import BaseModel, ConfigDict
 
 from mlsec_planner.agent.planner.report_markdown import escape_md
 from mlsec_planner.contracts import Gate1Decision, Gate1Request
 
-REFINE_UNAVAILABLE = "Refine: not available, no pivots left."
-CONTINUE_FIRST = "Continue: search the literature with this plan."
-CONTINUE_DESIGN_ANYWAY = (
-    "Continue: design anyway. The verdict is already done; the design will be a replication."
-)
-REFINE_TEXT = "Refine: give a refined idea text; it counts as a pivot after a verdict."
-STOP_TEXT = "Stop: end the run here."
+REFINE_UNAVAILABLE = "Refining is no longer available."
+BUTTON_START = "Start the search"
+BUTTON_DESIGN_ANYWAY = "Design anyway"
+BUTTON_REFINE = "Refine idea"
+BUTTON_STOP = "Stop"
 TIMEOUT_NOTICE = "No answer arrived in time, so the run was stopped after inactivity."
 
 
@@ -98,27 +97,40 @@ def build_gate1_view(request: Gate1Request) -> Gate1View:
     )
 
 
-def gate1_markdown(view: Gate1View) -> str:
+_QUESTION_ID = re.compile(r"^q(\d+)$")
+
+
+def question_label(qid: str, index: int) -> str:
+    """ "q1" -> "Question 1"; any other id: its position in the list."""
+    m = _QUESTION_ID.match(qid)
+    return f"Question {m.group(1) if m else index + 1}"
+
+
+def gate1_markdown(view: Gate1View, developer: bool = False) -> str:
     lines: list[str] = []
     if view.error:
         lines += [f"**Error:** {escape_md(view.error)}", ""]
+    if developer:
+        lines += [f"_Gate 1 · pivot {view.pivot} · pivots left {view.pivots_left}_", ""]
+    topic = "unsure"
+    if view.topic:
+        topic = topic_label(view.topic) + (f" ({view.topic})" if developer else "")
     lines += [
-        f"_Gate 1 · pivot {view.pivot} · pivots left {view.pivots_left}_",
-        "",
         "## Research plan",
         "",
         f"**Idea:** {escape_md(view.idea)}",
         "",
         f"**Restated:** {escape_md(view.restated_idea)}",
         "",
-        f"**Topic:** {view.topic or 'unsure'}",
+        f"**Topic:** {topic}",
         "",
         "**Key terms:** " + (", ".join(escape_md(t) for t in view.key_terms) or "none"),
         "",
         "**Sub-questions**",
     ]
-    for q in view.sub_questions:
-        lines += ["", f"- **{q.id}** {escape_md(q.question)}"]
+    for i, q in enumerate(view.sub_questions):
+        name = question_label(q.id, i) + (f" ({q.id})" if developer else "")
+        lines += ["", f"- **{name}** {escape_md(q.question)}"]
         lines += [f"  - search: {escape_md(s)}" for s in q.search_queries]
         lines += [f"  - why: {escape_md(q.rationale)}"]
     if view.assumptions:
@@ -146,10 +158,28 @@ def gate1_markdown(view: Gate1View) -> str:
 
 
 def actions_text(view: Gate1View) -> str:
-    lines = [CONTINUE_DESIGN_ANYWAY if view.design_anyway else CONTINUE_FIRST]
-    lines.append(REFINE_TEXT if Gate1Action.REFINE in view.actions else REFINE_UNAVAILABLE)
-    lines.append(STOP_TEXT)
-    return "\n\n".join(lines)
+    can_refine = Gate1Action.REFINE in view.actions
+    if not view.design_anyway:
+        if can_refine:
+            return (
+                "Your research plan is ready. Start the search with this plan, "
+                "refine your idea, or stop."
+            )
+        return (
+            "Your research plan is ready. Start the search with this plan or stop. "
+            + REFINE_UNAVAILABLE
+        )
+    head = escape_md((view.verdict_label or "").split(" (sources:")[0].rstrip("."))
+    head = head[:1].upper() + head[1:]
+    if can_refine:
+        return (
+            f"Verdict: {head}. You can design the experiment anyway as a replication, "
+            f"refine your idea ({view.pivots_left} left), or stop."
+        )
+    return (
+        f"Verdict: {head}. You can design the experiment anyway as a replication or stop. "
+        + REFINE_UNAVAILABLE
+    )
 
 
 def decision_for_gate1(action: str, refined_idea: str | None, pivots_left: int) -> Gate1Decision:

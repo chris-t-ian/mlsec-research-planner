@@ -6,6 +6,10 @@ from collections.abc import Callable
 
 import chainlit as cl
 from gate1_model import (
+    BUTTON_DESIGN_ANYWAY,
+    BUTTON_REFINE,
+    BUTTON_START,
+    BUTTON_STOP,
     TIMEOUT_NOTICE,
     Gate1Action,
     Gate1View,
@@ -28,11 +32,10 @@ async def timed_out(on_timeout: Callable[[], None] | None) -> None:
     await cl.Message(content=TIMEOUT_NOTICE).send()
 
 
-_LABELS = {
-    Gate1Action.CONTINUE: "Continue",
-    Gate1Action.REFINE: "Refine idea",
-    Gate1Action.STOP: "Stop",
-}
+def button_label(action: Gate1Action, design_anyway: bool) -> str:
+    if action == Gate1Action.CONTINUE:
+        return BUTTON_DESIGN_ANYWAY if design_anyway else BUTTON_START
+    return BUTTON_REFINE if action == Gate1Action.REFINE else BUTTON_STOP
 
 
 async def ask_gate1(
@@ -40,10 +43,12 @@ async def ask_gate1(
 ) -> Gate1Decision:
     """Show Gate 1 and return the user's decision. Never returns None."""
     view: Gate1View = build_gate1_view(request)
-    await cl.Message(content=gate1_markdown(view)).send()
+    await cl.Message(content=gate1_markdown(view, developer=False)).send()
     while True:
         actions = [
-            cl.Action(name=a.value, payload={"action": a.value}, label=_LABELS[a])
+            cl.Action(
+                name=a.value, payload={"action": a.value}, label=button_label(a, view.design_anyway)
+            )
             for a in view.actions
         ]
         answer = await cl.AskActionMessage(
