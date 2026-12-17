@@ -93,7 +93,10 @@ class ChainlitStatus:
             step = self._step = None
         fresh = step is None
         if step is None:
-            step = self._step = cl.Step(name="Status", type="tool", show_input=False)
+            # default_open: the activity text (the step output) is readable without expanding
+            step = self._step = cl.Step(
+                name="Status", type="tool", show_input=False, default_open=True
+            )
             step.start = utc_now()
         step.output = text
         step.end = None if running else utc_now()

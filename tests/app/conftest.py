@@ -33,3 +33,12 @@ def env_guard() -> Iterator[None]:
     os.environ.clear()
     os.environ.update(before)
     assert not added, f"test left new environment variables: {added}"
+
+
+@pytest.fixture(autouse=True)
+def no_panel_gap(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Tests that build a PanelController without an explicit ``min_gap_s`` must not wait the
+    real minimum gap between updates (the gap itself is tested with a fake clock)."""
+    import panel_render
+
+    monkeypatch.setattr(panel_render, "PANEL_MIN_GAP_S", 0.0)

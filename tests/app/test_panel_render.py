@@ -197,3 +197,57 @@ async def test_decided_sends_one_update_with_the_fixed_banner_and_needs_a_view()
     key, view = layer.shown[-1]
     assert key == "run1:2" and view.banner == "Searching the literature"
     assert view.state == "running"
+
+
+class FakeClock:
+    """A clock that only moves when the fake sleep is called (no real waiting)."""
+
+    def __init__(self) -> None:
+        self.now = 100.0
+        self.sleeps: list[float] = []
+
+    def __call__(self) -> float:
+        return self.now
+
+    async def sleep(self, seconds: float) -> None:
+        self.sleeps.append(seconds)
+        self.now += seconds
+
+
+async def test_min_gap_delays_a_second_update_sent_too_soon() -> None:
+    layer = FakeLayer()
+    clock = FakeClock()
+    c = controller(layer, min_gap_s=1.2, clock=clock, sleep=clock.sleep)
+    await c.start("idea")
+    assert clock.sleeps == []  # the first update never waits
+    clock.now += 0.2
+    await c.finish()
+    assert clock.sleeps == [pytest.approx(1.0)]
+    assert [k for k, _ in layer.shown] == ["run1:1", "run1:2"]
+    clock.now += 5.0
+    await c.reshow()
+    assert len(clock.sleeps) == 1  # enough time had passed: no wait
+
+
+async def test_gate_update_completes_before_the_ask_and_after_the_gap() -> None:
+    layer = FakeLayer()
+    clock = FakeClock()
+    c = controller(layer, min_gap_s=1.2, clock=clock, sleep=clock.sleep)
+    order: list[str] = []
+    await c.start("idea")
+    await c.decided("Designing the experiment")
+    clock.now += 0.3
+    req = mia_request()
+    await c.gate2(build_card(req), req.assessment)  # as the handler does, before the ask
+    order.append("ask")
+    assert order == ["ask"] and layer.shown[-1][1].selected == "experiment"
+    assert len(layer.shown) == 3 and clock.sleeps[-1] == pytest.approx(0.9)
+
+
+async def test_gap_wait_then_failure_stays_isolated() -> None:
+    layer = FakeLayer(fail=True)
+    clock = FakeClock()
+    c = controller(layer, min_gap_s=1.2, clock=clock, sleep=clock.sleep)
+    await c.start("idea")  # fails, is logged, never raises
+    await c.finish()
+    assert layer.shown == [] and len(clock.sleeps) == 1
