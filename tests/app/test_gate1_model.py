@@ -20,7 +20,8 @@ from gate1_model import (
 from pydantic import ValidationError
 
 FIRST_PASS_TEXT = (
-    "Your research plan is ready. Start the search with this plan, refine your idea, or stop."
+    "Your research plan is ready. It is shown in the panel on the right. "
+    "Start the search with this plan, refine your idea, or stop."
 )
 EVIL = "<script>alert(1)</script> [x](javascript:1) **b** <img src=x onerror=1> | pipe"
 
@@ -78,7 +79,10 @@ def test_verdict_block_and_design_anyway() -> None:
     cw = a.judgement.closest_work[0]
     assert cw.quotes[0].quote.replace("\\", "") in md.replace("\\", "")
     assert "verified:" in md
-    assert actions_text(view).startswith("Verdict: Already done. You can design the experiment")
+    assert actions_text(view).startswith(
+        "Verdict: Already done. The closest work and the quotes are in the panel (tab Verdict). "
+        "You can design the experiment"
+    )
     assert "refine your idea (1 left), or stop." in actions_text(view)
 
 
@@ -144,3 +148,16 @@ def test_button_labels() -> None:
 
     assert (BUTTON_START, BUTTON_DESIGN_ANYWAY) == ("Start the search", "Design anyway")
     assert Gate1Action.CONTINUE.value == "continue"  # contract action unchanged
+
+
+def test_gate_message_without_refinements_and_with_an_error() -> None:
+    view = build_gate1_view(gate1_request(pivots_left=0))
+    assert actions_text(view) == (
+        "Your research plan is ready. It is shown in the panel on the right. "
+        "Start the search with this plan or stop. Refining is no longer available."
+    )
+    a = already_done_assessment()
+    done = actions_text(build_gate1_view(gate1_request(assessment=a, pivots_left=0)))
+    assert done.endswith("as a replication or stop. Refining is no longer available.")
+    err = actions_text(build_gate1_view(gate1_request(error="refine needs text")))
+    assert err.startswith("**Error:** refine needs text\n\nYour research plan is ready.")

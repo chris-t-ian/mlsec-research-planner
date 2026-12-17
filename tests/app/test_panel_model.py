@@ -323,3 +323,21 @@ def test_every_text_in_a_gate2_view_is_clean() -> None:
                 walk(v)
 
     walk(props)
+
+
+def test_stop_reason_follows_the_same_choice_as_the_chat_end() -> None:
+    from panel_model import stop_reason_for
+
+    from mlsec_planner.contracts import RunStatus
+
+    assert stop_reason_for(RunStatus.COMPLETED, True, False, False) is None
+    assert stop_reason_for(RunStatus.STOPPED_BY_USER, False, False, False) == StopReason.USER
+    assert stop_reason_for(RunStatus.STOPPED_BY_USER, False, True, False) == StopReason.TIMEOUT
+    assert stop_reason_for(RunStatus.BUDGET_EXHAUSTED, False, True, False) == StopReason.BUDGET
+    assert stop_reason_for(RunStatus.FAILED, False, False, True) == StopReason.REPLAY_MISS
+    assert stop_reason_for(RunStatus.FAILED, False, False, False) == StopReason.FAILED
+    assert stop_reason_for(RunStatus.RUNNING, False, False, False) == StopReason.ENDED
+    from run_end import RUN_FAILED, STATUS_LINES
+
+    assert STOP_LINES[StopReason.ERROR] == RUN_FAILED  # an exception: the chat line
+    assert STOP_LINES[StopReason.ENDED] == STATUS_LINES[RunStatus.RUNNING]

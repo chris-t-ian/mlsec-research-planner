@@ -164,27 +164,35 @@ def verdict_head(label: str) -> str:
 
 
 def actions_text(view: Gate1View) -> str:
+    """The short gate message (section 7 wording, with the panel references). The error of a
+    rejected resume value is shown above it, escaped."""
     can_refine = Gate1Action.REFINE in view.actions
     if not view.design_anyway:
         if can_refine:
-            return (
-                "Your research plan is ready. Start the search with this plan, "
-                "refine your idea, or stop."
+            text = (
+                "Your research plan is ready. It is shown in the panel on the right. "
+                "Start the search with this plan, refine your idea, or stop."
             )
-        return (
-            "Your research plan is ready. Start the search with this plan or stop. "
-            + REFINE_UNAVAILABLE
-        )
-    head = verdict_head(view.verdict_label or "")
-    if can_refine:
-        return (
-            f"Verdict: {head}. You can design the experiment anyway as a replication, "
-            f"refine your idea ({view.pivots_left} left), or stop."
-        )
-    return (
-        f"Verdict: {head}. You can design the experiment anyway as a replication or stop. "
-        + REFINE_UNAVAILABLE
-    )
+        else:
+            text = (
+                "Your research plan is ready. It is shown in the panel on the right. "
+                "Start the search with this plan or stop. " + REFINE_UNAVAILABLE
+            )
+    else:
+        head = verdict_head(view.verdict_label or "")
+        lead = f"Verdict: {head}. The closest work and the quotes are in the panel (tab Verdict). "
+        if can_refine:
+            text = (
+                lead + "You can design the experiment anyway as a replication, "
+                f"refine your idea ({view.pivots_left} left), or stop."
+            )
+        else:
+            text = (
+                lead
+                + "You can design the experiment anyway as a replication or stop. "
+                + REFINE_UNAVAILABLE
+            )
+    return f"**Error:** {escape_md(view.error)}\n\n{text}" if view.error else text
 
 
 def decision_for_gate1(action: str, refined_idea: str | None, pivots_left: int) -> Gate1Decision:

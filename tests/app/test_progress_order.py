@@ -6,7 +6,7 @@ from __future__ import annotations
 import asyncio
 import re
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, ClassVar
 
 import pytest
 from contract_factories import gate1_request, gate2_request
@@ -70,7 +70,25 @@ async def wire(monkeypatch: pytest.MonkeyPatch) -> Wire:
     return w
 
 
-def _run_scripted(monkeypatch: pytest.MonkeyPatch, wire: Wire) -> None:
+class FakePanelLayer:
+    """The panel layer of the app, recorded instead of sent."""
+
+    shown: ClassVar[list[tuple[str, Any]]] = []
+    closed: ClassVar[list[str]] = []
+
+    def __init__(self, element_id: str) -> None:
+        self.id = element_id
+
+    async def show(self, view: Any, key: str) -> None:
+        FakePanelLayer.shown.append((key, view))
+
+    async def close(self, key: str) -> None:
+        FakePanelLayer.closed.append(key)
+
+
+def _run_scripted(
+    monkeypatch: pytest.MonkeyPatch, wire: Wire, developer: bool = True
+) -> None:  # the step rows of these tests are the developer view
     import card_render
     import chainlit as cl
     import planner_chat as chat
@@ -95,6 +113,9 @@ def _run_scripted(monkeypatch: pytest.MonkeyPatch, wire: Wire) -> None:
 
     monkeypatch.setattr(cl, "AskActionMessage", Choose)
     monkeypatch.setattr(card_render, "send_card", fake_send_card)
+    monkeypatch.setattr(chat, "developer_view", lambda: developer)
+    monkeypatch.setattr(chat, "ChainlitPanel", FakePanelLayer)
+    FakePanelLayer.shown, FakePanelLayer.closed = [], []
     settings = SimpleNamespace(
         llm=SimpleNamespace(replay_mode="off"),
         sources=SimpleNamespace(demo_mode=False),
@@ -347,3 +368,117 @@ async def test_rejected_idea_and_setup_error_show_no_status_row(
     await _handle_without_run(monkeypatch, wire, reject=reject)
     assert not [d for _, d in wire.events if d["name"] == "Status"]
     assert [d["output"] for k, d in wire.events if k == "send"]  # the friendly message
+
+
+# ------------------------------------------------------------------ user view (quiet) and panel
+
+USER_ROWS = {"Status", "Research plan - text copy", "Experiment plan - text copy"}
+
+
+async def test_user_view_has_no_step_rows_and_shows_milestones(
+    monkeypatch: pytest.MonkeyPatch, wire: Wire
+) -> None:
+    import planner_chat as chat
+
+    _run_scripted(monkeypatch, wire, developer=False)
+    await chat.handle_idea("An idea about adversarial robustness of probes")
+    roots = wire.roots()
+    names = [r["name"] for r in roots if r["type"] == "tool"]
+    assert set(names) <= USER_ROWS, names  # no step rows, no pivot, no ids
+    assert names.count("Status") == 1  # one live status row, moved to the bottom
+    assert names.count("Research plan - text copy") == 2
+    assert names.count("Experiment plan - text copy") == 1
+    texts = [r["output"] for r in roots if r["type"] == "assistant_message"]
+    assert texts.count("Diagrams") == 1  # the one short message at Gate 2
+    milestones = [t for t in texts if not t.startswith(("GATE", "REPORT", "Diagrams"))]
+    assert milestones == [
+        "Plan approved. Searching the literature.",
+        "Search finished: 3 rounds, 27 papers.",
+        "Plan approved. Searching the literature.",
+        "Verdict: Partially done.",
+        "Experiment plan approved.",
+    ]
+    assert len(roots) <= 16  # AC2: at most 16 rows before the report
+    assert texts[-1] == "REPORT"
+    steps = " ".join(d["output"] for _, d in wire.events if d["type"] == "tool")
+    assert "pivot" not in steps.lower() and "regex" not in steps.lower()
+
+
+async def test_gate_message_is_the_last_row_below_the_waiting_status(
+    monkeypatch: pytest.MonkeyPatch, wire: Wire
+) -> None:
+    import planner_chat as chat
+
+    for developer in (False, True):
+        wire.events.clear()
+        _run_scripted(monkeypatch, wire, developer=developer)
+        await chat.handle_idea("An idea about adversarial robustness of probes")
+        roots = wire.roots()
+        gates = [i for i, r in enumerate(roots) if r["output"].startswith("GATE")]
+        assert len(gates) == 3
+        for g in gates:
+            above = wire.roots(before=roots[g]["id"])
+            assert above[-1]["name"] == "Status"  # directly under the waiting status
+            assert above[-1]["output"] == "Waiting for your decision."
+            copy = [r for r in above if r["name"].endswith("text copy")]
+            assert copy  # the text copy is above the status
+
+
+async def test_panel_is_updated_only_at_start_gates_and_end(
+    monkeypatch: pytest.MonkeyPatch, wire: Wire
+) -> None:
+    import planner_chat as chat
+
+    _run_scripted(monkeypatch, wire, developer=False)
+    await chat.handle_idea("An idea about adversarial robustness of probes")
+    views = FakePanelLayer.shown
+    keys = [k for k, _ in views]
+    assert len({k.split(":")[0] for k in keys}) == 1  # one run id
+    assert keys == [f"{keys[0].split(':')[0]}:{n}" for n in range(1, 6)]  # new key every time
+    assert [(v.state, v.banner, v.selected) for _, v in views] == [
+        ("running", "Planning the research", "plan"),  # row 2
+        ("waiting", "Waiting for your decision", "plan"),  # row 4
+        ("waiting", "Waiting for your decision", "plan"),  # Gate 1 again (fake request)
+        ("waiting", "Waiting for your decision", "experiment"),  # row 10
+        ("done", "Finished", "experiment"),  # row 12
+    ]
+    assert views[0][1].plan.idea == "An idea about adversarial robustness of probes"
+    assert FakePanelLayer.closed == []
+
+
+async def test_failed_run_stops_the_panel_with_the_fixed_line(
+    monkeypatch: pytest.MonkeyPatch, wire: Wire
+) -> None:
+    import planner_chat as chat
+    from run_end import RUN_FAILED
+
+    _run_scripted(monkeypatch, wire, developer=False)
+
+    async def failing(settings: Any, idea: str, **kw: Any) -> Any:
+        raise RuntimeError("boom: secret-content")
+
+    monkeypatch.setattr(chat, "run_planner", failing)
+    await chat.handle_idea("An idea about adversarial robustness of probes")
+    last = FakePanelLayer.shown[-1][1]
+    assert last.state == "stopped" and last.banner == RUN_FAILED
+    assert "secret-content" not in str(last.to_props())
+
+
+async def test_setup_error_closes_the_panel_and_invalid_idea_never_opens_it(
+    monkeypatch: pytest.MonkeyPatch, wire: Wire
+) -> None:
+    import planner_chat as chat
+
+    from mlsec_planner.config import ConfigError
+
+    async def setup_fails(settings: Any, idea: str, **kw: Any) -> Any:
+        raise ConfigError("bad")
+
+    _run_scripted(monkeypatch, wire, developer=False)
+    monkeypatch.setattr(chat, "run_planner", setup_fails)
+    await chat.handle_idea("An idea about adversarial robustness of probes")
+    assert FakePanelLayer.closed and FakePanelLayer.closed[0].endswith(":close")
+    assert [m for m in wire.events if m[1]["output"] == chat.SETUP_ERROR]
+    FakePanelLayer.shown, FakePanelLayer.closed = [], []
+    await _handle_without_run(monkeypatch, wire, reject=True)  # rejected idea
+    assert FakePanelLayer.shown == [] and FakePanelLayer.closed == []

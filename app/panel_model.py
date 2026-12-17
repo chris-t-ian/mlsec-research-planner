@@ -28,7 +28,7 @@ from card_model import STATUS_WORD, ExperimentCard, FindingView, check_label, to
 from demo_mode import REPLAY_MISS_LINE
 from gate1_model import Gate1View, question_label
 from pydantic import BaseModel, ConfigDict
-from run_end import SETUP_ERROR, STATUS_LINES, TIMEOUT_STOP_LINE
+from run_end import RUN_FAILED, SETUP_ERROR, STATUS_LINES, TIMEOUT_STOP_LINE
 
 from mlsec_planner.contracts import NoveltyAssessment, RunStatus
 
@@ -77,9 +77,11 @@ class StopReason(StrEnum):
     USER = "user"
     TIMEOUT = "timeout"
     BUDGET = "budget"
-    FAILED = "failed"
+    FAILED = "failed"  # the final state says failed
+    ERROR = "error"  # the run raised
     REPLAY_MISS = "replay_miss"
     SETUP = "setup"
+    ENDED = "ended"  # the run ended without a final status
 
 
 STOP_LINES: dict[StopReason, str] = {
@@ -87,9 +89,27 @@ STOP_LINES: dict[StopReason, str] = {
     StopReason.TIMEOUT: TIMEOUT_STOP_LINE,
     StopReason.BUDGET: STATUS_LINES[RunStatus.BUDGET_EXHAUSTED],
     StopReason.FAILED: STATUS_LINES[RunStatus.FAILED],
+    StopReason.ERROR: RUN_FAILED,
     StopReason.REPLAY_MISS: REPLAY_MISS_LINE,
     StopReason.SETUP: SETUP_ERROR,
+    StopReason.ENDED: STATUS_LINES[RunStatus.RUNNING],
 }
+
+
+def stop_reason_for(
+    status: Any, completed: bool, timed_out: bool, replay_miss: bool
+) -> StopReason | None:
+    """The reason of an ended run that has no report, same choice as ``run_end_markdown``;
+    None for a completed run."""
+    if completed:
+        return None
+    if status == RunStatus.STOPPED_BY_USER:
+        return StopReason.TIMEOUT if timed_out else StopReason.USER
+    if status == RunStatus.BUDGET_EXHAUSTED:
+        return StopReason.BUDGET
+    if status == RunStatus.FAILED:
+        return StopReason.REPLAY_MISS if replay_miss else StopReason.FAILED
+    return StopReason.ENDED
 
 
 # --------------------------------------------------------------------------- panel_text

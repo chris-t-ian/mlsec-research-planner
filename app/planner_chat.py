@@ -12,13 +12,18 @@ from pathlib import Path
 from typing import Any
 
 import chainlit as cl
-from card_render import ask_gate2
+import milestones
+from card_model import ActionKind, build_card
+from card_render import ask_gate2, show_card
 from demo_mode import REPLAY_MISS_LINE, badge, recording_problem, welcome_lines
-from gate1_render import ask_gate1
+from gate1_model import Gate1Action, build_gate1_view, verdict_head
+from gate1_render import ask_gate1, send_plan_copy
 from idea_check import check_idea
+from panel_model import StopReason, stop_reason_for
+from panel_render import ChainlitPanel, PanelController
 from placement import detach_from_run_step
-from planner_run import run_planner
-from progress_render import ChainlitLayer, ChainlitStatus, ProgressSink
+from planner_run import new_run_id, run_planner
+from progress_render import ChainlitLayer, ChainlitStatus, ProgressSink, QuietLayer
 from run_end import RUN_FAILED, SETUP_ERROR, run_end_markdown
 
 from mlsec_planner.agent.planner.wiring import Wiring, build_graph_deps
@@ -50,6 +55,40 @@ RECORD_COMMIT_ERROR = (
     "The run finished, but its recorded answers could not be saved for demo mode. "
     "The report above is unaffected."
 )
+
+
+DEVELOPER_KEY = "developer_view"
+
+
+def developer_view() -> bool:
+    """The "Developer view" switch of this chat session (off by default)."""
+    try:
+        return bool(cl.user_session.get(DEVELOPER_KEY))
+    except Exception:  # no session (tests, startup): the user view
+        return False
+
+
+def set_developer_view(value: Any) -> None:
+    cl.user_session.set(DEVELOPER_KEY, value is True)
+
+
+async def send_settings() -> None:
+    """The chat settings: one switch, "Developer view" (step rows, ids, technical details)."""
+    settings = await cl.ChatSettings(
+        [
+            cl.input_widget.Switch(
+                id=DEVELOPER_KEY,
+                label="Developer view",
+                initial=False,
+                description="Show every step of the run, check ids and technical details.",
+            )
+        ]
+    ).send()
+    set_developer_view(settings.get(DEVELOPER_KEY))
+
+
+async def send_milestone(text: str) -> None:
+    await cl.Message(content=text).send()
 
 
 def wiring_factory(
@@ -88,7 +127,10 @@ async def welcome() -> None:
 
 async def handle_idea(idea: str) -> None:
     detach_from_run_step()  # messages and progress rows are siblings: time order
-    sink = ProgressSink(ChainlitLayer(), cl.run_sync, ChainlitStatus())  # one sink per run
+    developer = developer_view()
+    layer = ChainlitLayer() if developer else QuietLayer()  # user view: no step rows
+    sink = ProgressSink(layer, cl.run_sync, ChainlitStatus(), send_milestone)  # one per run
+    panel: PanelController | None = None
 
     timeout = {"hit": False}
 
@@ -96,17 +138,44 @@ async def handle_idea(idea: str) -> None:
         timeout["hit"] = True
 
     async def gate1(request: Gate1Request) -> Gate1Decision:
-        await sink.suspend()  # close the open steps before the gate UI
-        return await ask_gate1(request, on_timeout)
+        view = build_gate1_view(request)
+        if panel is not None:
+            await panel.gate1(view)
+
+        async def show() -> None:
+            if view.verdict_label is not None:
+                await sink.say_verdict(verdict_head(view.verdict_label))
+            await send_plan_copy(view, developer)
+
+        await sink.suspend(show)  # close the open steps, then copy, status, gate message
+        decision = await ask_gate1(request, on_timeout)
+        if decision.action == Gate1Action.CONTINUE:
+            await sink.say(
+                milestones.DESIGN_ANYWAY if view.design_anyway else milestones.PLAN_APPROVED
+            )
+        elif decision.action == Gate1Action.REFINE:
+            await sink.say(milestones.IDEA_REFINED)
+        return decision
 
     async def gate2(request: Gate2Request) -> Gate2Decision:
-        await sink.suspend()
-        return await ask_gate2(request, on_timeout)
+        card = build_card(request)
+        if panel is not None:
+            await panel.gate2(card, request.assessment)
+        await sink.suspend(lambda: show_card(card, developer))
+        decision = await ask_gate2(request, on_timeout, card)
+        if decision.action == ActionKind.APPROVE:
+            await sink.say(milestones.EXPERIMENT_APPROVED)
+        elif decision.action == ActionKind.REVISE:
+            total = card.revision + card.revisions_left
+            await sink.say(milestones.sent_back(card.revision + 1, total))
+        return decision
 
     staged: RunReplayStore | None = None  # one per run (record and replay), None when off
     recording = False
     state: Any = None
     commit_failed = False
+    setup_failed = False
+    failure: StopReason | None = None
     try:
         settings = get_settings()
         checked = check_idea(idea, settings)  # the one place the idea is prepared
@@ -118,6 +187,15 @@ async def handle_idea(idea: str) -> None:
             await cl.Message(content=header).send()
         staged = open_run_store(settings)  # per-run occurrence keys; None when off
         recording = settings.llm.replay_mode == "record"
+        run_id = new_run_id()
+        panel = PanelController(
+            ChainlitPanel(f"research-panel-{run_id}"),
+            run_id,
+            cl.run_sync,
+            demo=settings.llm.replay_mode == "replay",
+            developer=developer,
+        )
+        await panel.start(checked.text)
         state = await run_planner(
             settings,
             checked.text,
@@ -128,14 +206,17 @@ async def handle_idea(idea: str) -> None:
         )
     except (ConfigError, LLMConfigError):
         logger.exception("Planner setup failed")
+        setup_failed = True
         await cl.Message(content=SETUP_ERROR).send()
         return
     except ReplayMissError:  # by type; GuardedReplayMissError is a subclass
         logger.warning("Planner run stopped: step not recorded for demo mode")
+        failure = StopReason.REPLAY_MISS
         await cl.Message(content=REPLAY_MISS_LINE).send()
         return
     except Exception:
         logger.exception("Planner run failed")
+        failure = StopReason.ERROR
         await cl.Message(content=RUN_FAILED).send()
         return
     finally:
@@ -151,6 +232,10 @@ async def handle_idea(idea: str) -> None:
             except Exception:  # ReplayStoreError, sqlite3 errors, OSError: never reach the UI
                 logger.error("Recorded answers could not be committed", exc_info=True)
                 commit_failed = True
+        if panel is not None:
+            await end_panel(panel, state, failure, setup_failed, timeout["hit"], sink)
+    if state.get("assessment") is not None:  # the verdict milestone, if no earlier trigger said it
+        await sink.say_verdict(verdict_head(state["assessment"].label))
     end = run_end_markdown(
         state,
         timeout["hit"],
@@ -160,3 +245,31 @@ async def handle_idea(idea: str) -> None:
     await cl.Message(content=end).send()
     if commit_failed:
         await cl.Message(content=RECORD_COMMIT_ERROR).send()
+
+
+async def end_panel(
+    panel: PanelController,
+    state: Any,
+    failure: StopReason | None,
+    setup_failed: bool,
+    timed_out: bool,
+    sink: Any,
+) -> None:
+    """Rows 12 to 14: the banner of the panel at the end of a run (fixed lines only)."""
+    if setup_failed:
+        await panel.close()  # setup errors before the run keep the panel closed
+        return
+    if failure is None and state is None:  # cancelled (the stop button): stopped by the user
+        failure = StopReason.USER
+    if failure is None:
+        completed = state.get("report") is not None or state.get("status") == RunStatus.COMPLETED
+        failure = stop_reason_for(
+            state.get("status", RunStatus.RUNNING),
+            completed,
+            timed_out,
+            getattr(sink, "replay_miss_seen", False),
+        )
+    if failure is None:
+        await panel.finish()
+    else:
+        await panel.stop(failure)

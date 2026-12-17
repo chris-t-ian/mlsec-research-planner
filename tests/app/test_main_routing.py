@@ -89,3 +89,26 @@ def test_app_imports_no_legacy_modules() -> None:
     assert not offenders, offenders
     assert not (APP_DIR / "render.py").exists()
     assert re.search(r"planner", (APP_DIR / "main.py").read_text())
+
+
+async def test_developer_switch_is_off_by_default_and_follows_the_setting(
+    main_module: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import planner_chat
+
+    store: dict[str, Any] = {}
+    monkeypatch.setattr(planner_chat.cl.user_session, "set", lambda k, v: store.__setitem__(k, v))
+    monkeypatch.setattr(planner_chat.cl.user_session, "get", lambda k, d=None: store.get(k, d))
+    assert planner_chat.developer_view() is False
+    await main_module.on_settings_update({"developer_view": True})
+    assert planner_chat.developer_view() is True
+    await main_module.on_settings_update({"developer_view": False})
+    assert planner_chat.developer_view() is False
+    await main_module.on_settings_update({"developer_view": "yes"})  # only a real True counts
+    assert planner_chat.developer_view() is False
+
+
+def test_developer_view_without_a_session_is_the_user_view() -> None:
+    import planner_chat
+
+    assert planner_chat.developer_view() is False

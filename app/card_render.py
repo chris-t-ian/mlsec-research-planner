@@ -14,7 +14,7 @@ from card_diagram import THREAT_NO_SKETCH, pipeline_spec, threat_spec
 from card_figure import figure_from_spec
 from card_markdown import actions_text, card_markdown
 from card_model import ActionKind, ExperimentCard, build_card, decision_for
-from gate1_render import timed_out
+from gate1_render import send_text_copy, timed_out
 from idea_check import check_idea
 from pydantic import ValidationError
 
@@ -50,20 +50,37 @@ def card_elements(card: ExperimentCard) -> list[cl.Plotly]:
     return elements
 
 
-async def send_card(request: Gate2Request) -> ExperimentCard:
-    card = build_card(request)
-    body = card_markdown(card, developer=False)
+CARD_COPY = "Experiment plan - text copy"
+DIAGRAMS_TITLE = "Diagrams"
+
+
+async def show_card(card: ExperimentCard, developer: bool = False) -> None:
+    """What the chat holds of the experiment plan: the collapsed text copy and one short
+    message with the diagrams (Plotly, typed config values only)."""
+    body = card_markdown(card, developer=developer)
     if threat_spec(card) is None:
         body += f"\n\n{THREAT_NO_SKETCH}"
-    await cl.Message(content=body, elements=card_elements(card)).send()
+    await send_text_copy(CARD_COPY, body)
+    elements = card_elements(card)
+    if elements:
+        await cl.Message(content=DIAGRAMS_TITLE, elements=elements).send()
+
+
+async def send_card(request: Gate2Request, developer: bool = False) -> ExperimentCard:
+    card = build_card(request)
+    await show_card(card, developer)
     return card
 
 
 async def ask_gate2(
-    request: Gate2Request, on_timeout: Callable[[], None] | None = None
+    request: Gate2Request,
+    on_timeout: Callable[[], None] | None = None,
+    card: ExperimentCard | None = None,
 ) -> Gate2Decision:
-    """Show the card and return the user's decision. Never returns None."""
-    card = await send_card(request)
+    """Ask Gate 2 and return the user's decision. Never returns None. ``card`` is the card the
+    caller already showed; without it the card is built and shown here."""
+    if card is None:
+        card = await send_card(request)
     while True:
         actions = [
             cl.Action(name=a.value, payload={"action": a.value}, label=_LABELS[a])

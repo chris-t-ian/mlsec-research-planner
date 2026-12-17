@@ -390,7 +390,7 @@ def test_gate2_text_counts_and_revisions() -> None:
     from card_markdown import actions_text
 
     two = actions_text(build_card(mia_request()))
-    assert two.startswith("The experiment plan is ready for your review: ")
+    assert two.startswith("The experiment plan is ready for your review (tab Experiment): ")
     assert "checks passed, 1 warnings, 0 blockers. Nothing was executed." in two
     assert two.endswith("You can send it back to the designer 2 more times.")
     one = actions_text(build_card(mia_request(revisions_left=1)))
