@@ -16,7 +16,9 @@ dev-03 it is 3 raw ids. The run ends on that report, so readers see two differen
   - quote lines use `_code(q.passage_id)` (line 92);
   - overlap, difference and all other free text are passed through `escape_md` without
     LaTeX cleanup.
-- The only production caller is `app/run_end.py:48`. That module runs at run end, where the
+- Callers: `app/run_end.py:48` (the chat at run end) and `scripts/run_planner_e2e.py:368`
+  (writes the report file for e2e runs; it keeps today's output when `citations` is not passed).
+  The chat caller That module runs at run end, where the
   app already holds the paper data (the per-run `CitationStore`, filled from
   `judge_context.papers` / `literature.papers`).
 - `ResearchReport` (contracts.py:886) has no `PaperRef` data, and it does not need any for this
@@ -71,8 +73,8 @@ dev-03 it is 3 raw ids. The run ends on that report, so readers see two differen
 - Estimate: half a day including review.
 - Risks:
   - report text that other tools read: eval, and anything that diffs report Markdown.
-    Check with `grep -rn render_report_markdown` before starting; today only app and tests
-    call it.
+    Today the callers are app, scripts/run_planner_e2e.py and tests; check again with
+    `grep -rn render_report_markdown` before starting.
   - id-to-label replacement inside prose that core escapes: apply the replacement to the
     raw text before escaping, never to escaped output.
 
