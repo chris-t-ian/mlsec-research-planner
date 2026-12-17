@@ -16,7 +16,7 @@ from mlsec_planner.llm_replay import ReplayStoreError
 class FakeMessage:
     sent: ClassVar[list[str]] = []
 
-    def __init__(self, content: str = "") -> None:
+    def __init__(self, content: str = "", **_k: Any) -> None:
         self.content = content
 
     async def send(self) -> None:

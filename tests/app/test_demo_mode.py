@@ -43,7 +43,7 @@ def test_off_shows_nothing() -> None:
 class FakeMessage:
     sent: ClassVar[list[str]] = []
 
-    def __init__(self, content: str = "") -> None:
+    def __init__(self, content: str = "", **_k: Any) -> None:
         self.content = content
 
     async def send(self) -> None:

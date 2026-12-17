@@ -171,7 +171,7 @@ async def test_invalid_idea_never_reaches_run_planner(monkeypatch: pytest.Monkey
     sent: list[str] = []
 
     class Msg:
-        def __init__(self, content: str = "") -> None:
+        def __init__(self, content: str = "", **_k: Any) -> None:
             self.content = content
 
         async def send(self) -> None:
