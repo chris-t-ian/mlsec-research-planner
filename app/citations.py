@@ -125,9 +125,23 @@ class Citations:
                 labels.setdefault(alt, label)
         return cls(labels, refs)
 
-    def scoped(self, shown: Iterable[str]) -> Citations:
-        """The same papers with suffixes assigned only among ``shown`` paper ids."""
-        return Citations.from_papers(self._refs.values(), shown)
+    def referenced(self, texts: Iterable[str]) -> set[str]:
+        """The paper ids (primary ids) that occur as whole tokens in ``texts``."""
+        if self._pattern is None:
+            return set()
+        alt_to_id = {alt: pid for pid, ref in self._refs.items() for alt in ref.alt_ids}
+        found: set[str] = set()
+        for text in texts:
+            for m in self._pattern.finditer(text):
+                token = m.group("a") or m.group("b")
+                found.add(alt_to_id.get(token, token))
+        return found
+
+    def scoped(self, shown: Iterable[str], texts: Iterable[str] = ()) -> Citations:
+        """The same papers with suffixes assigned only among the displayed ones: the ``shown``
+        paper ids plus every paper whose id occurs in ``texts`` (displayed prose). A paper that
+        is only mentioned in prose therefore never shares a label with a shown paper."""
+        return Citations.from_papers(self._refs.values(), set(shown) | self.referenced(list(texts)))
 
     def anchor(self, passage_id: str) -> str:
         """The source anchor of a quote, "Label, location" (location = the part after "#",
@@ -178,6 +192,6 @@ class CitationStore:
     def set_papers(self, papers: Iterable[PaperRef]) -> None:
         self.current = Citations.from_papers(papers)
 
-    def for_display(self, paper_ids: Iterable[str]) -> Citations:
-        """The current citations with suffixes only among the papers a gate shows."""
-        return self.current.scoped(paper_ids)
+    def for_display(self, paper_ids: Iterable[str], texts: Iterable[str] = ()) -> Citations:
+        """The current citations with suffixes only among the papers a gate shows or names."""
+        return self.current.scoped(paper_ids, texts)

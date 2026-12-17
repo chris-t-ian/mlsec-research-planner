@@ -489,3 +489,38 @@ def test_store_scopes_labels_to_the_gate_evidence() -> None:
         ]
     )
     assert store.for_display(["arxiv:2501.00002"]).label("arxiv:2501.00002") == "Ward 2025"
+
+
+def test_a_prose_only_paper_never_shares_a_label_with_a_shown_paper() -> None:
+    a = paper("arxiv:2501.00001", authors=["Alice Ward", "Cy Fox"], year=2025)
+    b = paper("arxiv:2501.00002", authors=["Alice Ward", "Cy Fox"], year=2025)
+    text = "Unlike arxiv:2501.00002, we use TVAE."
+    for papers in ([a, b], [b, a]):
+        base = Citations.from_papers(papers)
+        scoped = base.scoped(["arxiv:2501.00001"], [text])
+        la, lb = scoped.label("arxiv:2501.00001"), scoped.label("arxiv:2501.00002")
+        assert la != lb and {la, lb} == {"Ward and Fox 2025a", "Ward and Fox 2025b"}
+        assert scoped.apply(text) == f"Unlike ({lb}), we use TVAE."
+        again = base.scoped(["arxiv:2501.00001"], [text])  # deterministic
+        assert (again.label("arxiv:2501.00001"), again.label("arxiv:2501.00002")) == (la, lb)
+    # not named in any text: the shown paper stays unsuffixed; the other one is unlabelled-ambiguous
+    lone = Citations.from_papers([a, b]).scoped(["arxiv:2501.00001"], ["no ids"])
+    assert lone.label("arxiv:2501.00001") == "Ward and Fox 2025"
+
+
+def test_alt_id_mentions_count_as_references() -> None:
+    a = paper("arxiv:2501.00001", authors=["Alice Ward"], year=2025)
+    b = paper("arxiv:2501.00002", alt_ids=["doi:10.1234/b"], authors=["Alice Ward"], year=2025)
+    s = Citations.from_papers([a, b]).scoped(["arxiv:2501.00001"], ["see doi:10.1234/b"])
+    assert s.label("arxiv:2501.00001") != s.label("arxiv:2501.00002")
+    assert s.label("doi:10.1234/b") == s.label("arxiv:2501.00002")
+
+
+def test_the_gate_closures_name_prose_papers_in_the_scope() -> None:
+    from shown import card_texts, evidence_texts, gate1_texts
+
+    a = _assessment()
+    gate = build_gate1_view(gate1_request(assessment=a))
+    assert PAPER_B in " ".join(gate1_texts(gate))
+    assert PAPER_B in " ".join(evidence_texts(gate.evidence))
+    assert PAPER_B in " ".join(card_texts(build_card(mia_request(assessment=a))))
