@@ -426,3 +426,9 @@ def test_no_check_row_id_in_user_view_markdown_or_panel_props() -> None:
     user = card_markdown(card, developer=False)
     assert "| compute | not estimated" in user and "warn · budget |" in user
     assert not row_id.search(user)
+    from card_diagram import pipeline_spec
+
+    spec = pipeline_spec(card)  # the mia card with a C1 finding
+    tags = [n.tag.text for n in spec.nodes if n.tag]
+    assert tags and not row_id.search(" ".join(tags)), tags
+    assert pipeline_spec(build_card(stub_request())) is None  # a stub has no diagram

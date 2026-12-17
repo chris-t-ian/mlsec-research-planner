@@ -73,7 +73,13 @@ def test_changed_field_reaches_diagram(field, value, node, idx, expected) -> Non
 
 def test_tags_follow_statuses() -> None:
     fs = [finding(CheckName.SAMPLE_SIZE, "N3"), finding(CheckName.BASELINE, "B1", "blocker")]
-    spec = pipeline_spec(build_card(mia_request(findings=fs)))
+    card = build_card(mia_request(findings=fs))
+    user = pipeline_spec(card)  # section 7: the user view names the check, not the row id
+    assert _node(user, "synthetic").tag.text == "warn · sample size"
+    assert _node(user, "attack").tag.text == "block · baselines"
+    assert _node(user, "eval").tag.text == "pass · sample size"
+    assert _node(user, "fit").tag.text == "pass · budget"
+    spec = pipeline_spec(card, developer=True)  # developer view keeps the ids
     assert _node(spec, "synthetic").tag.text == "warn · N3"
     assert _node(spec, "attack").tag.text == "block · B1"
     assert _node(spec, "eval").tag.text == "pass · sample_size"

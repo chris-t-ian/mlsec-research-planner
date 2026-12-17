@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from card_model import STATUS_WORD, ExperimentCard, Status, node_status
+from card_model import STATUS_WORD, ExperimentCard, Status, check_label, node_status
 from pydantic import BaseModel, ConfigDict
 
 from mlsec_planner.contracts import ADULT_N_RECORDS, CheckName, MIAGenLRAConfig
@@ -97,13 +97,16 @@ def _edge(
     return Edge(src=src, dst=dst, label=label, x1=x1, y1=y1, x2=x2, y2=y2)
 
 
-def _tag(card: ExperimentCard, check: CheckName, rows: tuple[str, ...]) -> Tag:
+def _tag(card: ExperimentCard, check: CheckName, rows: tuple[str, ...], developer: bool) -> Tag:
+    """Status word plus the row ids (developer view) or the plain check label (user view)."""
     status, ids = node_status(card, check, rows)
-    return Tag(status=status, text=f"{STATUS_WORD[status]} · {ids}")
+    what = ids if developer else check_label(check.value).lower()
+    return Tag(status=status, text=f"{STATUS_WORD[status]} · {what}")
 
 
-def pipeline_spec(card: ExperimentCard) -> DiagramSpec | None:
-    """Pipeline diagram for mia_gen_lra; None for every other template and prose-only."""
+def pipeline_spec(card: ExperimentCard, developer: bool = False) -> DiagramSpec | None:
+    """Pipeline diagram for mia_gen_lra; None for every other template and prose-only.
+    ``developer``: tags name check row ids, otherwise the plain check label."""
     cfg = card.config
     if not isinstance(cfg, MIAGenLRAConfig):
         return None
@@ -132,7 +135,7 @@ def pipeline_spec(card: ExperimentCard) -> DiagramSpec | None:
             w=NODE_W,
             h=NODE_H,
             lines=(f"Fit {cfg.generator.upper()} on T", f"{cfg.generator_epochs:,} epochs"),
-            tag=_tag(card, CheckName.BUDGET, ("C1", "C2", "C3")),
+            tag=_tag(card, CheckName.BUDGET, ("C1", "C2", "C3"), developer),
         ),
         Node(
             id="synthetic",
@@ -141,7 +144,7 @@ def pipeline_spec(card: ExperimentCard) -> DiagramSpec | None:
             w=NODE_W,
             h=NODE_H,
             lines=("Synthetic S", f"S = {cfg.n_synthetic:,}"),
-            tag=_tag(card, CheckName.SAMPLE_SIZE, ("N3",)),
+            tag=_tag(card, CheckName.SAMPLE_SIZE, ("N3",), developer),
         ),
         Node(
             id="runs",
@@ -150,7 +153,7 @@ def pipeline_spec(card: ExperimentCard) -> DiagramSpec | None:
             w=NODE_W,
             h=64,
             lines=("Run grid", f"{n} seeds x 1 generator = {n} runs"),
-            tag=_tag(card, CheckName.SEEDS, ("S1",)),
+            tag=_tag(card, CheckName.SEEDS, ("S1",), developer),
         ),
         Node(
             id="eval",
@@ -163,7 +166,7 @@ def pipeline_spec(card: ExperimentCard) -> DiagramSpec | None:
                 f"{cfg.n_target_members:,} members",
                 f"{cfg.n_target_nonmembers:,} non-members",
             ),
-            tag=_tag(card, CheckName.SAMPLE_SIZE, ("N2",)),
+            tag=_tag(card, CheckName.SAMPLE_SIZE, ("N2",), developer),
             tag_side="below",
         ),
         Node(
@@ -173,7 +176,7 @@ def pipeline_spec(card: ExperimentCard) -> DiagramSpec | None:
             w=NODE_W,
             h=NODE_H,
             lines=(f"Gen-LRA, k = {cfg.k}", "baselines:", ", ".join(cfg.baselines)),
-            tag=_tag(card, CheckName.BASELINE, ("B1", "B2")),
+            tag=_tag(card, CheckName.BASELINE, ("B1", "B2"), developer),
             tag_side="below",
         ),
         Node(
