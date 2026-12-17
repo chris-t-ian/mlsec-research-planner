@@ -19,7 +19,7 @@ from contract_factories import (
     plan_out,
     research_plan,
 )
-from gate1_model import build_gate1_view
+from gate1_model import build_gate1_view, strip_sources
 from hypothesis import given, settings
 from hypothesis import strategies as st
 from panel_model import (
@@ -96,7 +96,7 @@ def test_gate1_with_verdict_row_8_head_is_the_label() -> None:
     gate = build_gate1_view(gate1_request(assessment=a))
     props = with_gate1(start_view("idea"), gate).to_props()
     assert props["selected"] == "verdict"
-    assert props["verdict"]["head"] == panel_text(a.label)
+    assert props["verdict"]["head"] == panel_text(strip_sources(a.label))
     assert props["verdict"]["confidence"] == a.confidence
     assert props["verdict"]["help"]
     [entry] = props["verdict"]["evidence"]
@@ -123,7 +123,8 @@ def test_verdict_head_equals_label_for_all_three(verdict: Verdict) -> None:
     )
     a = assessment(judgement=out)
     section = verdict_from_assessment(a)
-    assert section.head == panel_text(a.label)
+    assert section.head == panel_text(strip_sources(a.label))
+    assert "(sources:" not in section.head
     assert verdict_kind(a.label) == verdict.value
     assert section.help
     assert section.no_evidence == (verdict == Verdict.NO_PRIOR_WORK_FOUND)
@@ -134,7 +135,7 @@ def test_gate2_row_10_selects_experiment_and_takes_verdict_from_request() -> Non
     card = build_card(req)
     props = with_gate2(start_view("i"), card, req.assessment).to_props()
     assert props["selected"] == "experiment" and props["state"] == "waiting"
-    assert props["verdict"]["head"] == panel_text(req.assessment.label)
+    assert props["verdict"]["head"] == panel_text(strip_sources(req.assessment.label))
     exp = props["experiment"]
     assert exp["title"] == card.title and exp["banner"] == card.banner
     assert (exp["passed"], exp["warnings"], exp["blockers"]) == (
@@ -365,3 +366,13 @@ def test_decided_with_restart_clears_the_artefacts_to_the_idea() -> None:
     d = decided(v, BANNER_REPLANNING, "new idea‮")
     assert d.plan is not None and d.plan.idea == "new idea" and d.plan.restated is None
     assert d.verdict is None and d.experiment is None and d.selected == "plan"
+
+
+def test_verdict_head_and_experiment_line_drop_the_sources_tail() -> None:
+    req = mia_request()
+    assert "(sources:" in req.assessment.label  # the label itself keeps the tail
+    props = with_gate2(start_view("i"), build_card(req), req.assessment).to_props()
+    assert props["verdict"]["head"] == strip_sources(req.assessment.label)
+    line = props["experiment"]["verdict_line"]
+    assert "sources" not in line and line == strip_sources(build_card(req).verdict_line)
+    assert "(sources:" not in json.dumps(props)

@@ -26,7 +26,7 @@ from typing import Any, Literal
 from card_markdown import _DESIGN_FIELDS, _ID_PREFIX, PARAM_INTRO, compute_value
 from card_model import STATUS_WORD, ExperimentCard, FindingView, check_label, topic_label
 from demo_mode import REPLAY_MISS_LINE
-from gate1_model import Gate1View, question_label
+from gate1_model import Gate1View, question_label, strip_sources
 from pydantic import BaseModel, ConfigDict
 from run_end import RUN_FAILED, SETUP_ERROR, STATUS_LINES, TIMEOUT_STOP_LINE
 
@@ -384,7 +384,7 @@ def verdict_section(label: str, confidence: str | None, evidence: Any) -> Verdic
     items, more = _evidence(evidence)
     kind = verdict_kind(label)
     return VerdictSection(
-        head=_t(label, CAP_TEXT),
+        head=_t(strip_sources(label), CAP_TEXT),
         confidence=_opt(confidence, CAP_SHORT),
         help=VERDICT_HELP.get(kind) if kind else None,
         evidence=items,
@@ -530,7 +530,7 @@ def experiment_section(card: ExperimentCard, developer: bool = False) -> Experim
         title=_t(card.title, CAP_TEXT),
         lead=_opt(card.lead, CAP_TEXT),
         banner=_t(card.banner, CAP_SHORT),
-        verdict_line=_t(card.verdict_line, CAP_TEXT),
+        verdict_line=_t(strip_sources(card.verdict_line), CAP_TEXT),
         design_note=DESIGN_ANYWAY_NOTE if card.design_anyway else None,
         passed=c.passed,
         warnings=c.warnings,

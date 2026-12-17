@@ -157,9 +157,14 @@ def gate1_markdown(view: Gate1View, developer: bool = False) -> str:
     return "\n".join(lines)
 
 
+def strip_sources(label: str) -> str:
+    """The verdict label without its " (sources: ...)" tail (plain text, not escaped)."""
+    return label.split(" (sources:")[0].rstrip(".")
+
+
 def verdict_head(label: str) -> str:
     """The verdict label without its "(sources: ...)" tail, escaped, first letter upper case."""
-    head = escape_md(label.split(" (sources:")[0].rstrip("."))
+    head = escape_md(strip_sources(label))
     return head[:1].upper() + head[1:]
 
 
