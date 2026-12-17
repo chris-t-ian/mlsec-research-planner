@@ -30,20 +30,26 @@ PLAN_COPY = "Research plan - text copy"
 PLAN_VERDICT_COPY = "Research plan and verdict - text copy"
 
 
-async def send_text_copy(name: str, markdown: str) -> None:
+async def send_text_copy(name: str, markdown: str, parent_id: str | None = None) -> None:
     """The full Markdown of a gate as one collapsed step (readable in a reopened chat and with
-    the panel closed). ``markdown`` comes from the escaping renderers."""
-    step = cl.Step(name=name, type="tool", show_input=False, default_open=False)
+    the panel closed). ``markdown`` comes from the escaping renderers. ``parent_id``: the
+    progress card the copy sits inside (user view); None keeps it a top-level row."""
+    step = cl.Step(
+        name=name, type="tool", show_input=False, default_open=False, parent_id=parent_id
+    )
     step.output = markdown
     step.start = step.end = utc_now()
     await step.send()
 
 
 async def send_plan_copy(
-    view: Gate1View, developer: bool = False, cite: Citations | None = None
+    view: Gate1View,
+    developer: bool = False,
+    cite: Citations | None = None,
+    parent_id: str | None = None,
 ) -> None:
     name = PLAN_VERDICT_COPY if view.verdict_label is not None else PLAN_COPY
-    await send_text_copy(name, gate1_markdown(view, developer=developer, cite=cite))
+    await send_text_copy(name, gate1_markdown(view, developer=developer, cite=cite), parent_id)
 
 
 async def timed_out(on_timeout: Callable[[], None] | None) -> None:

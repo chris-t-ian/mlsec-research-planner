@@ -405,7 +405,7 @@ async def test_rejected_idea_and_setup_error_show_no_status_row(
 
 # ------------------------------------------------------------------ user view (quiet) and panel
 
-USER_ROWS = {"Status", "Research plan - text copy", "Experiment plan - text copy"}
+COPIES = {"Research plan - text copy", "Experiment plan - text copy"}
 
 
 async def test_user_view_has_no_step_rows_and_shows_milestones(
@@ -416,21 +416,49 @@ async def test_user_view_has_no_step_rows_and_shows_milestones(
     _run_scripted(monkeypatch, wire, developer=False)
     await chat.handle_idea("An idea about adversarial robustness of probes")
     roots = wire.roots()
-    names = [r["name"] for r in roots if r["type"] == "tool"]
-    assert set(names) <= USER_ROWS, names  # no step rows, no pivot, no ids
-    assert names.count("Status") == 1  # one live status row, moved to the bottom
-    assert names.count("Research plan - text copy") == 2
-    assert names.count("Experiment plan - text copy") == 1
+    latest: dict[str, dict[str, Any]] = {}
+    for _k, d in wire.events:  # last state of every step (the send holds only the first)
+        latest[d["id"]] = d
+    names = [latest[r["id"]]["name"] for r in roots if r["type"] == "tool"]
+    # P2: the top-level rows are the progress cards (one per stretch between two decisions);
+    # the status row, the milestone messages and the text copies are inside or gone
+    assert names == [
+        "Plan ready",
+        "Plan ready",  # the scripted second Gate 1 has no verdict
+        "Experiment design - critic 1 round",
+        "Report ready",
+    ], names
+    cards = {r["id"]: r for r in roots if r["type"] == "tool"}
+    copies = [d for d in wire.first_sends() if d["name"] in COPIES]
+    assert sorted(d["name"] for d in copies) == sorted(
+        ["Research plan - text copy"] * 2 + ["Experiment plan - text copy"]
+    )
+    assert all(d["parentId"] in cards for d in copies)  # nested in a card, not top-level
     texts = [r["output"] for r in roots if r["type"] == "assistant_message"]
     assert texts.count("Diagrams") == 1  # the one short message at Gate 2
-    milestones = [t for t in texts if not t.startswith(("GATE", "REPORT", "Diagrams"))]
-    assert milestones == [
-        "Plan approved. Searching the literature.",
-        "Search finished: 3 rounds, 27 papers.",
-        "Plan approved. Searching the literature.",
-        "Verdict: Partially done.",
-        "Experiment plan approved.",
+    assert [t for t in texts if not t.startswith(("GATE", "REPORT", "Diagrams"))] == []
+    final = {i: latest[i] for i in cards}
+    # the done lines of each card, card by card, in order
+    assert [final[r["id"]]["output"].splitlines() for r in roots if r["type"] == "tool"] == [
+        ["- done: Planning the research"],
+        [
+            "- done: Plan approved. Searching the literature.",
+            "- done: Searching literature",
+            "- done: Merging the literature results",
+            "- done: Search finished: 3 rounds, 27 papers.",
+            "- done: Preparing the evidence for the judge",
+            "- done: Judging novelty",
+            "- done: Judging novelty, second pass",
+        ],
+        [
+            "- done: Plan approved. Searching the literature.",
+            "- done: Designing the experiment",
+            "- done: Verdict: Partially done.",
+            "- done: Checking the design",
+        ],
+        ["- done: Experiment plan approved.", "- done: Writing the report"],
     ]
+    assert all(d["end"] for d in final.values())  # every card ends (collapses) at its gate
     assert len(roots) <= 16  # AC2: at most 16 rows before the report
     assert texts[-1] == "REPORT"
     steps = " ".join(d["output"] for _, d in wire.events if d["type"] == "tool")
@@ -451,10 +479,25 @@ async def test_gate_message_is_the_last_row_below_the_waiting_status(
         assert len(gates) == 3
         for g in gates:
             above = wire.roots(before=roots[g]["id"])
-            assert above[-1]["name"] == "Status"  # directly under the waiting status
-            assert above[-1]["output"] == "Waiting for your decision."
-            copy = [r for r in above if r["name"].endswith("text copy")]
-            assert copy  # the text copy is above the status
+            if developer:
+                assert above[-1]["name"] == "Status"  # directly under the waiting status
+                assert above[-1]["output"] == "Waiting for your decision."
+                copy = [r for r in above if r["name"].endswith("text copy")]
+                assert copy  # the text copy is above the status
+                continue
+            # user view: the closed card is the row above the gate message (the Gate 2 diagrams
+            # message may sit between), its text copy is nested inside it
+            row = [r for r in above if r["type"] == "tool"][-1]
+            closed = [d for _k, d in wire.events if d["id"] == row["id"]][-1]
+            assert closed["name"] != "Status" and closed["end"]  # closed at its gate
+            tail = above[-2:] if above[-1]["output"] == "Diagrams" else above[-1:]
+            assert tail[0] is row
+            nested = [
+                d
+                for d in wire.first_sends()
+                if d["parentId"] == row["id"] and d["name"].endswith("text copy")
+            ]
+            assert nested
 
 
 def without_stepper_only_updates(shown: list[tuple[str, Any]]) -> list[tuple[str, Any]]:
@@ -619,9 +662,14 @@ async def test_stop_and_timeout_end_with_the_fixed_line_not_finished(
     assert last.state == "stopped" and last.banner == line
     assert "Finished" not in [v.banner for v in views]
     assert [v.banner for v in views].count(line) == 1  # the run end does not remount it again
-    status = [d for k, d in wire.events if d["name"] == "Status" and k != "delete"]
-    assert status[-1]["output"] == "Stopped before it finished." and status[-1]["isError"]
-    assert "Finished." not in [d["output"] for d in status]
+    # the last card ends honestly and no card says it is done (9ec0ef0 behaviour, P2 form)
+    cards = [r for r in wire.roots() if r["type"] == "tool"]
+    assert not [d for _, d in wire.events if d["name"] == "Status"]  # the card replaces the row
+    last = [d for k, d in wire.events if d["id"] == cards[-1]["id"]][-1]
+    assert last["name"] == ("Timed out" if line == STOP_TIMEOUT else "Stopped") and last["end"]
+    assert last["isError"]  # marked, as the old Status row was
+    titles = {d["name"] for _, d in wire.events if d["type"] == "tool"}
+    assert "Report ready" not in titles and "Finished." not in titles
 
 
 async def test_the_panel_carries_the_live_stepper_from_events_gates_and_the_end(
@@ -647,3 +695,104 @@ async def test_a_stopped_run_stops_one_phase_in_the_panel(
     stopped = [p for p in views[-1].phases if p.status == "stopped"]
     assert [p.key for p in stopped] == ["plan"]
     assert views[-1].state == "stopped"
+
+
+async def test_cards_are_open_while_running_and_collapse_when_they_end(
+    monkeypatch: pytest.MonkeyPatch, wire: Wire
+) -> None:
+    import planner_chat as chat
+
+    _run_scripted(monkeypatch, wire, developer=False)
+    await chat.handle_idea("An idea about adversarial robustness of probes")
+    cards = [d for d in wire.first_sends() if d["type"] == "tool" and d["parentId"] is None]
+    assert cards and all(d["defaultOpen"] and d["autoCollapse"] for d in cards)
+    assert all(not d["end"] for d in cards)  # sent without an end: running, open
+    ended = {d["id"] for k, d in wire.events if k == "update" and d["end"]}
+    assert {d["id"] for d in cards} <= ended  # each one ends (Chainlit collapses it)
+
+
+async def test_a_failed_run_closes_its_card_as_something_went_wrong(
+    monkeypatch: pytest.MonkeyPatch, wire: Wire
+) -> None:
+    import planner_chat as chat
+
+    _run_scripted(monkeypatch, wire, developer=False)
+    sinks: list[Any] = []
+    monkeypatch.setattr(chat, "wiring_factory", lambda s, p, sink, staged=None: sinks.append(sink))
+
+    async def failing(settings: Any, idea: str, *, wiring_factory: Any, **kw: Any) -> Any:
+        wiring_factory(settings, None)
+        wire.loop = asyncio.get_running_loop()
+        await asyncio.to_thread(sinks[0].step_started, "judge", "x", None)
+        raise RuntimeError("boom: secret-content")
+
+    monkeypatch.setattr(chat, "run_planner", failing)
+    await chat.handle_idea("An idea about adversarial robustness of probes")
+    last = [d for k, d in wire.events if d["type"] == "tool"][-1]
+    assert last["name"] == "Something went wrong" and last["end"] and last["isError"]
+    assert "secret-content" not in last["output"]
+    assert "- not finished: Judging novelty" in last["output"]
+
+
+async def test_a_gate_with_a_verdict_reaches_the_search_title_without_the_verdict(
+    monkeypatch: pytest.MonkeyPatch, wire: Wire
+) -> None:
+    import planner_chat as chat
+    from contract_factories import assessment
+
+    _run_scripted(monkeypatch, wire, developer=False)
+    orig = chat.build_gate1_view
+    monkeypatch.setattr(
+        chat,
+        "build_gate1_view",
+        lambda request: orig(request.model_copy(update={"assessment": assessment()})),
+    )
+    await chat.handle_idea("An idea about adversarial robustness of probes")
+    latest: dict[str, dict[str, Any]] = {}
+    for _k, d in wire.events:
+        latest[d["id"]] = d
+    titles = [latest[r["id"]]["name"] for r in wire.roots() if r["type"] == "tool"]
+    assert "Literature search - 3 rounds - 27 papers" in titles
+    assert not [t for t in titles if "partially" in t.lower() or "verdict" in t.lower()]
+
+
+async def test_the_live_title_has_the_round_total_and_no_worker_id(
+    monkeypatch: pytest.MonkeyPatch, wire: Wire
+) -> None:
+    import planner_chat as chat
+
+    _run_scripted(monkeypatch, wire, developer=False)
+    await chat.handle_idea("An idea about adversarial robustness of probes")
+    names = {d["name"] for _k, d in wire.events if d["type"] == "tool"}
+    assert "Searching literature - round 2 of 3" in names
+    assert not [n for n in names if "worker" in n]
+
+
+async def test_show_panel_rides_on_the_newest_card_only(
+    monkeypatch: pytest.MonkeyPatch, wire: Wire
+) -> None:
+    import chainlit as cl
+    import planner_chat as chat
+
+    added: list[tuple[str, str]] = []  # (action id, for_id)
+    removed: list[str] = []
+
+    async def emit(self: Any, event: str, data: Any) -> None:
+        if event == "action":
+            added.append((data["id"], data["forId"]))
+        elif event == "remove_action":
+            removed.append(data["id"])
+
+    from chainlit.emitter import BaseChainlitEmitter
+
+    monkeypatch.setattr(BaseChainlitEmitter, "emit", emit)
+    _run_scripted(monkeypatch, wire, developer=False)
+    await chat.handle_idea("An idea about adversarial robustness of probes")
+    card_ids = [r["id"] for r in wire.roots() if r["type"] == "tool"]
+    on_cards = [(a, f) for a, f in added if f in card_ids]
+    assert [f for _, f in on_cards] == card_ids  # one button per card, attached to the card
+    assert {a for a, _ in on_cards} <= set(removed)  # every card button is removed again
+    # at the run end exactly one "Show panel" is left: the one on the run-end message
+    live = [(a, f) for a, f in added if a not in removed]
+    assert len(live) == 1 and live[0][1] not in card_ids
+    assert cl is not None

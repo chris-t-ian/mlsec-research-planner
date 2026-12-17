@@ -56,14 +56,17 @@ DIAGRAMS_TITLE = "Diagrams"
 
 
 async def show_card(
-    card: ExperimentCard, developer: bool = False, cite: Citations | None = None
+    card: ExperimentCard,
+    developer: bool = False,
+    cite: Citations | None = None,
+    parent_id: str | None = None,
 ) -> None:
     """What the chat holds of the experiment plan: the collapsed text copy and one short
     message with the diagrams (Plotly, typed config values only)."""
     body = card_markdown(card, developer=developer, cite=cite)
     if threat_spec(card) is None:
         body += f"\n\n{THREAT_NO_SKETCH}"
-    await send_text_copy(CARD_COPY, body)
+    await send_text_copy(CARD_COPY, body, parent_id)
     elements = card_elements(card, developer)
     if elements:
         await cl.Message(content=DIAGRAMS_TITLE, elements=elements).send()

@@ -42,3 +42,12 @@ def no_panel_gap(monkeypatch: pytest.MonkeyPatch) -> None:
     import panel_render
 
     monkeypatch.setattr(panel_render, "PANEL_MIN_GAP_S", 0.0)
+
+
+@pytest.fixture(autouse=True)
+def no_card_gap(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Same for the progress cards: no real wait between updates (the gap itself is tested with
+    a fake clock)."""
+    import progress_cards
+
+    monkeypatch.setattr(progress_cards, "CARD_MIN_GAP_S", 0.0)
