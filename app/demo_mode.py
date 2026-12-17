@@ -7,6 +7,7 @@ here is free LLM text.
 from __future__ import annotations
 
 from pathlib import Path
+from typing import NamedTuple
 
 from mlsec_planner.llm_replay import STORE_FILE, ReplayStore
 
@@ -49,6 +50,34 @@ def welcome_lines(replay_mode: str, sources_demo_mode: bool) -> list[str]:
     """Badge and mismatch warning for the chat start (empty when replay_mode is off)."""
     lines = [badge(replay_mode), mismatch_warning(replay_mode, sources_demo_mode)]
     return [x for x in lines if x]
+
+
+class ChatStart(NamedTuple):
+    """What the chat start sends: the WELCOME message, an optional notice (badge and mismatch
+    warning, one message) and an optional recording problem (its own message)."""
+
+    welcome: bool
+    notice: list[str]
+    problem: str | None
+
+
+def chat_start(replay_mode: str, sources_demo_mode: bool, problem: str | None) -> ChatStart:
+    """Decision table (replay_mode x recording state -> messages at chat start).
+
+    - off: WELCOME only.
+    - record: WELCOME, then badge and mismatch warning.
+    - replay, good recording, sources cached: nothing, so the Chainlit welcome screen (logo,
+      composer, starters) stays visible; the "Recorded demo run" badge is sent when the run
+      starts and sits in the panel.
+    - replay with a mismatch or no usable recording: WELCOME, the notice lines and the
+      recording problem (starters are useless then).
+    """
+    lines = welcome_lines(replay_mode, sources_demo_mode)
+    if replay_mode != "replay":
+        return ChatStart(True, lines, None)
+    if not lines[1:] and problem is None:  # badge only: no warning to show
+        return ChatStart(False, [], None)
+    return ChatStart(True, lines, problem)
 
 
 def no_recording_message(cache_dir: Path) -> str:

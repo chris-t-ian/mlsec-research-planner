@@ -133,6 +133,7 @@ def test_no_wide_layout_no_page_level_horizontal_scroll() -> None:
     assert rules
     for selector, body in rules.items():
         assert "overflow-x: auto" not in body and "overflow-x: scroll" not in body, selector
+        assert not re.search(r"(?<![-\w])overflow:\s*(auto|scroll)", body), selector
         assert "white-space: nowrap" not in body and "white-space: pre" not in body, selector
         assert not re.search(r"(?<![-\w])(min-)?width:\s*\d+(\.\d+)?(px|rem|em|vw)", body), selector
         assert "display: grid" not in body and "display: table" not in body, selector
@@ -246,7 +247,8 @@ def test_svg_loops_are_bounded_maps_over_props() -> None:
 def test_the_diagram_scrolls_inside_its_own_box_with_theme_colours() -> None:
     rules = _css_rules()
     box = rules[".rp-diagram"]
-    assert "overflow: auto" in box and "max-width: 100%" in box
+    assert "overflow-x: hidden" in box and "overflow-y: auto" in box
+    assert "max-width: 100%" in box
     svg_rules = {s: b for s, b in rules.items() if s.startswith(".rp-svg")}
     assert svg_rules
     for selector, body in svg_rules.items():

@@ -83,6 +83,74 @@ def test_welcome_off_is_unchanged(monkeypatch: pytest.MonkeyPatch) -> None:
     assert FakeMessage.sent == [chat.WELCOME]
 
 
+B, M, P = demo_mode.BADGE_REPLAY, demo_mode.MISMATCH_REPLAY_LIVE_SOURCES, "no recording"
+
+
+@pytest.mark.parametrize(
+    ("mode", "sources", "problem", "welcome", "notice", "prob"),
+    [
+        ("off", False, None, True, [], None),
+        ("off", True, None, True, [], None),
+        ("record", False, None, True, [demo_mode.BADGE_RECORD], None),
+        (
+            "record",
+            True,
+            None,
+            True,
+            [demo_mode.BADGE_RECORD, demo_mode.MISMATCH_RECORD_CACHED_SOURCES],
+            None,
+        ),
+        ("replay", True, None, False, [], None),  # good recording: starters visible
+        ("replay", False, None, True, [B, M], None),  # mismatch
+        ("replay", True, P, True, [B], P),  # no usable recording
+        ("replay", False, P, True, [B, M], P),
+    ],
+)
+def test_chat_start_table(
+    mode: str,
+    sources: bool,
+    problem: str | None,
+    welcome: bool,
+    notice: list[str],
+    prob: str | None,
+) -> None:
+    assert demo_mode.chat_start(mode, sources, problem) == (welcome, notice, prob)
+
+
+async def test_on_chat_start_replay_good_recording_sends_no_message(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    chat = chat_module(monkeypatch, "replay", True)
+    calls: list[str] = []
+
+    async def fake_settings() -> None:
+        calls.append("settings")
+
+    monkeypatch.setattr(chat, "send_settings", fake_settings)
+    monkeypatch.syspath_prepend(str(Path(chat.__file__).parent))
+    from mlsec_planner import startup
+
+    monkeypatch.setattr(startup, "run_checks", lambda target="app", settings=None: [])
+    import importlib
+    import sys
+
+    monkeypatch.delitem(sys.modules, "main", raising=False)
+    main = importlib.import_module("main")
+    try:
+        monkeypatch.setattr(main, "send_settings", fake_settings)
+        monkeypatch.setattr(main, "welcome", chat.welcome)
+        await main.on_chat_start()
+    finally:
+        sys.modules.pop("main", None)
+    assert calls == ["settings"] and FakeMessage.sent == []
+
+
+async def test_on_chat_start_normal_mode_sends_welcome(monkeypatch: pytest.MonkeyPatch) -> None:
+    chat = chat_module(monkeypatch, "off", False)
+    await chat.welcome()
+    assert FakeMessage.sent == [chat.WELCOME]
+
+
 @pytest.mark.parametrize("exc", [ReplayMissError(), GuardedReplayMissError("x", [])])
 def test_replay_miss_reaching_app(monkeypatch: pytest.MonkeyPatch, exc: Exception) -> None:
     chat = chat_module(monkeypatch, "replay", True)
