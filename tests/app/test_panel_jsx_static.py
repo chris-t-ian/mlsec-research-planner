@@ -193,3 +193,64 @@ def test_the_report_tab_shows_only_fixed_props_as_text() -> None:
     text = JSX.read_text(encoding="utf-8")
     assert 'report: "Report"' in text and "<ReportTab" in text
     assert "report.status" in text and "report.cost" in text and "report.note" in text
+
+
+SVG_FORBIDDEN = (
+    "foreignObject",
+    "<use",
+    "xlink",
+    "url(",
+    "<image",
+    "<script",
+    "<animate",
+    "<set ",
+    "<style",
+    "javascript:",
+    "data:",
+)
+EVENT_HANDLER = re.compile(r"\bon[A-Z][A-Za-z]*=")
+
+
+def test_svg_tokens_are_not_used_and_no_event_handler_props() -> None:
+    text = JSX.read_text()  # the spike file keeps its own onClick; Workspace.jsx has none
+    for token in SVG_FORBIDDEN:
+        assert token not in text, token
+    assert not EVENT_HANDLER.search(text)
+    assert "style=" not in text
+
+
+def test_the_svg_scan_catches_each_token() -> None:
+    for token in SVG_FORBIDDEN:
+        assert token in f"x {token} y"
+    assert EVENT_HANDLER.search("<g onClick={f}>")
+
+
+def test_the_diagram_is_svg_react_elements_of_typed_props_only() -> None:
+    text = JSX.read_text()
+    assert "function Diagram(" in text and "<svg" in text
+    used = set(re.findall(r"<(svg|g|rect|text|line|path)\b", text))
+    assert used == {"svg", "g", "rect", "text", "path"}
+    assert 'width="100%"' in text and "viewBox=" in text  # scales to its box
+    for field in ("d.title", "d.width", "d.height", "b.label", "e.label", "e.head", "e.d", "l.t"):
+        assert field in text
+    assert "n.tag.text" in text and "d.truncated" in text and "exp.diagram_note" in text
+    assert "<Diagram " in text
+
+
+def test_svg_loops_are_bounded_maps_over_props() -> None:
+    text = JSX.read_text()
+    for loop in ("while (", "for (", "do {"):
+        assert loop not in text
+
+
+def test_the_diagram_scrolls_inside_its_own_box_with_theme_colours() -> None:
+    rules = _css_rules()
+    box = rules[".rp-diagram"]
+    assert "overflow: auto" in box and "max-width: 100%" in box
+    svg_rules = {s: b for s, b in rules.items() if s.startswith(".rp-svg")}
+    assert svg_rules
+    for selector, body in svg_rules.items():
+        for value in re.findall(r"(?:fill|stroke):\s*([^;]+);", body):
+            assert "var(--" in value or value.strip() == "none", (selector, value)
+        assert not re.search(r"#[0-9a-fA-F]{3,8}\b|rgb\(", body), selector
+    assert "url(" not in (ROOT / "public" / "custom.css").read_text()

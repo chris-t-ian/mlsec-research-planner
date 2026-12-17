@@ -61,13 +61,14 @@ async def show_card(
     cite: Citations | None = None,
     parent_id: str | None = None,
 ) -> None:
-    """What the chat holds of the experiment plan: the collapsed text copy and one short
-    message with the diagrams (Plotly, typed config values only)."""
+    """What the chat holds of the experiment plan: the collapsed text copy and, in the developer
+    view only, one short message with the Plotly diagrams (typed config values only). The user
+    view shows the diagrams as SVG in the panel's Experiment tab."""
     body = card_markdown(card, developer=developer, cite=cite)
     if threat_spec(card) is None:
         body += f"\n\n{THREAT_NO_SKETCH}"
     await send_text_copy(CARD_COPY, body, parent_id)
-    elements = card_elements(card, developer)
+    elements = card_elements(card, developer) if developer else []
     if elements:
         await cl.Message(content=DIAGRAMS_TITLE, elements=elements).send()
 

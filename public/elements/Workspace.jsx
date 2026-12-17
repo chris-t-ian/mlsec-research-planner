@@ -244,6 +244,90 @@ function TechnicalDetails({ tech }) {
   )
 }
 
+const TAG_CLASS = {
+  pass: "rp-svg-tag rp-svg-pass",
+  warning: "rp-svg-tag rp-svg-warning",
+  blocker: "rp-svg-tag rp-svg-blocker",
+  not_applicable: "rp-svg-tag rp-svg-muted",
+  not_run: "rp-svg-tag rp-svg-muted",
+}
+
+// One experiment diagram as SVG built from React elements only. Props come from the typed
+// DiagramSpec (app/diagram_model.py): positions, text and arrowhead paths are data; the colours
+// are rp-svg classes (theme variables). It is laid out for the panel width (viewBox 420 wide) and
+// scales to its box, so it never scrolls sideways.
+function Diagram({ d }) {
+  return (
+    <div className="rp-diagram-block">
+      <div className="rp-strong">{d.title}</div>
+      <div className="rp-diagram">
+        <svg
+          className="rp-svg"
+          role="img"
+          aria-label={d.title}
+          width="100%"
+          viewBox={"0 0 " + d.width + " " + d.height}
+        >
+          {(d.bands || []).map((b) => (
+            <g key={b.id}>
+              <rect className="rp-svg-band" x={b.x} y={b.y} width={b.w} height={b.h} rx="6" />
+              <text className="rp-svg-muted-text" x={b.tx} y={b.ty}>
+                {b.label}
+              </text>
+            </g>
+          ))}
+          {(d.edges || []).map((e, i) => (
+            <g key={i}>
+              <path className="rp-svg-edge" d={e.d} />
+              <path className="rp-svg-head" d={e.head} />
+              {e.label ? (
+                <text className="rp-svg-muted-text" x={e.lx} y={e.ly} textAnchor={e.anchor}>
+                  {e.label}
+                </text>
+              ) : null}
+            </g>
+          ))}
+          {(d.nodes || []).map((n) => (
+            <g key={n.id}>
+              <rect className="rp-svg-node" x={n.x} y={n.y} width={n.w} height={n.h} rx="6" />
+              {n.lines.map((l, i) => (
+                <text key={i} className="rp-svg-text" x={l.x} y={l.y} textAnchor="middle">
+                  {l.t}
+                </text>
+              ))}
+              {n.tag ? (
+                <g>
+                  <rect
+                    className={TAG_CLASS[n.tag.status] || TAG_CLASS.not_run}
+                    x={n.tag.x}
+                    y={n.tag.y}
+                    width={n.tag.w}
+                    height={n.tag.h}
+                    rx="4"
+                  />
+                  <text className="rp-svg-text" x={n.tag.tx} y={n.tag.ty}>
+                    {n.tag.text}
+                  </text>
+                </g>
+              ) : null}
+            </g>
+          ))}
+          {(d.labels || []).map((lb, i) => (
+            <g key={i}>
+              {lb.lines.map((l, j) => (
+                <text key={j} className="rp-svg-text" x={l.x} y={l.y}>
+                  {l.t}
+                </text>
+              ))}
+            </g>
+          ))}
+        </svg>
+      </div>
+      {d.truncated ? <p className="rp-muted">{d.truncated}</p> : null}
+    </div>
+  )
+}
+
 function ExperimentTab({ exp }) {
   return (
     <div>
@@ -268,6 +352,15 @@ function ExperimentTab({ exp }) {
         ))}
       </div>
       {exp.run_grid ? <p className="rp-muted">Run grid: {exp.run_grid}</p> : null}
+
+      {(exp.diagrams || []).length > 0 || exp.diagram_note ? (
+        <Section title="Diagrams">
+          {(exp.diagrams || []).map((d, i) => (
+            <Diagram key={i} d={d} />
+          ))}
+          {exp.diagram_note ? <p className="rp-muted">{exp.diagram_note}</p> : null}
+        </Section>
+      ) : null}
 
       <Section title="Parameters">
         {exp.template_notice ? <p className="rp-text">{exp.template_notice}</p> : null}

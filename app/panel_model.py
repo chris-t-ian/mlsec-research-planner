@@ -35,6 +35,7 @@ from card_model import (
 )
 from citations import Citations
 from demo_mode import REPLAY_MISS_LINE
+from diagram_model import DiagramView, card_diagrams
 from display_text import cap_segments, latex_segments
 from gate1_model import Gate1View, question_label, strip_sources
 from phase_model import PhaseItem
@@ -317,6 +318,8 @@ class ExperimentSection(_Frozen):
     blockers: int
     count_labels: tuple[str, str, str]  # "2 passed", "1 warning", "0 blockers"
     run_grid: str | None
+    diagrams: tuple[DiagramView, ...] = ()
+    diagram_note: str | None = None
     quote_blockers: tuple[FindingItem, ...]
     checks: tuple[CheckItem, ...]
     findings: tuple[FindingItem, ...]
@@ -644,6 +647,7 @@ def experiment_section(
         if p.group == "fixed"
     )[:40]
     c = card.counts
+    diagrams, diagram_note = card_diagrams(card, panel_text, developer)
     lead, lead_spans = rich(card.lead or "", CAP_TEXT, cite)
     return ExperimentSection(
         breadcrumb=_t(card.technical_breadcrumb if developer else card.breadcrumb, CAP_SHORT),
@@ -662,6 +666,8 @@ def experiment_section(
             plural(c.blockers, "blocker"),
         ),
         run_grid=_opt(card.run_grid, CAP_SHORT),
+        diagrams=diagrams,
+        diagram_note=diagram_note,
         quote_blockers=tuple(_finding(f, developer) for f in card.quote_blockers[:MAX_FINDINGS]),
         checks=tuple(
             CheckItem(

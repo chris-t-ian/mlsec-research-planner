@@ -435,7 +435,7 @@ async def test_user_view_has_no_step_rows_and_shows_milestones(
     )
     assert all(d["parentId"] in cards for d in copies)  # nested in a card, not top-level
     texts = [r["output"] for r in roots if r["type"] == "assistant_message"]
-    assert texts.count("Diagrams") == 1  # the one short message at Gate 2
+    assert texts.count("Diagrams") == 0  # user view: the diagrams are SVG in the panel
     assert [t for t in texts if not t.startswith(("GATE", "REPORT", "Diagrams"))] == []
     final = {i: latest[i] for i in cards}
     # the done lines of each card, card by card, in order
@@ -475,6 +475,8 @@ async def test_gate_message_is_the_last_row_below_the_waiting_status(
         _run_scripted(monkeypatch, wire, developer=developer)
         await chat.handle_idea("An idea about adversarial robustness of probes")
         roots = wire.roots()
+        shown = [r["output"] for r in roots if r["type"] == "assistant_message"]
+        assert shown.count("Diagrams") == (1 if developer else 0)  # Plotly message: developer only
         gates = [i for i, r in enumerate(roots) if r["output"].startswith("GATE")]
         assert len(gates) == 3
         for g in gates:

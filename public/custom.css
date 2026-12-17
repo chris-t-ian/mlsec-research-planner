@@ -304,3 +304,70 @@ a.element-link:focus-visible {
 .rp-quote-meta {
   margin-top: 0.2rem;
 }
+
+/* Experiment diagrams (SVG in Workspace.jsx). The drawing scales to the width of its box and scrolls inside its
+   own box (a safety net: the view box is laid out for the panel width); colours come from theme variables so it reads in light and dark mode. */
+.rp-diagram-block {
+  margin: 0.5rem 0 0.9rem;
+}
+.rp-diagram {
+  box-sizing: border-box;
+  max-width: 100%;
+  overflow: auto;
+  border: 1px solid hsl(var(--border));
+  border-radius: 6px;
+  padding: 0.25rem;
+  margin-top: 0.25rem;
+}
+.rp-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-width: 100%;
+  font-size: 12px;
+  overflow-wrap: normal;
+  word-break: normal;
+}
+.rp-svg-node {
+  fill: hsl(var(--background));
+  stroke: hsl(var(--foreground));
+  stroke-width: 1.5;
+}
+.rp-svg-band {
+  fill: hsl(var(--muted-foreground) / 0.08);
+  stroke: hsl(var(--muted-foreground));
+  stroke-width: 1;
+  stroke-dasharray: 4 3;
+}
+.rp-svg-edge {
+  fill: none;
+  stroke: hsl(var(--foreground));
+  stroke-width: 1.5;
+}
+.rp-svg-head {
+  fill: hsl(var(--foreground));
+}
+.rp-svg-text {
+  fill: hsl(var(--foreground));
+}
+.rp-svg-muted-text {
+  fill: hsl(var(--muted-foreground));
+}
+.rp-svg-tag {
+  fill: hsl(var(--background));
+  stroke-width: 1.5;
+}
+.rp-svg-pass {
+  stroke: hsl(var(--border));
+}
+.rp-svg-warning {
+  stroke: hsl(var(--foreground));
+  stroke-dasharray: 5 3;
+}
+.rp-svg-blocker {
+  stroke: hsl(var(--destructive));
+}
+.rp-svg-muted {
+  stroke: hsl(var(--muted-foreground));
+  stroke-dasharray: 2 3;
+}
