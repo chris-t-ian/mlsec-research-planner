@@ -1,4 +1,4 @@
-# Spec: stream-d, UI redesign package P2 (draft 2026-12-17, start after P1 final merge)
+# Spec: stream-d, UI redesign package P2 (2026-12-17; base main e1078b6; delivered item by item, item 1 first)
 
 Source: docs/proposals/2026-12-17-ui-redesign-spec.md. Sections 5, 6, 8, 9 and 13 copied below
 in full, plus the P2 row of section 10 and AC15. Base: main with P1, polish, fix-2, fix-3
