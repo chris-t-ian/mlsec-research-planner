@@ -469,3 +469,12 @@ def test_counts_wording_in_gate2_text_card_header_and_panel(warnings: int) -> No
     assert f"· {warnings} {word} · 1 blocker" in card_markdown(card)
     props = with_gate2(start_view("i"), card, req.assessment).to_props()
     assert props["experiment"]["count_labels"][1:] == [f"{warnings} {word}", "1 blocker"]
+
+
+def test_card_markdown_verdict_line_has_no_sources_tail() -> None:
+    from card_markdown import card_markdown
+
+    request = mia_request()
+    assert "(sources:" in request.assessment.label
+    md = card_markdown(build_card(request))
+    assert "Verdict:" in md and "(sources:" not in md

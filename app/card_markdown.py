@@ -28,6 +28,11 @@ _DESIGN_FIELDS = ("rationale", "expected_outcome", "falsified_if", "threats_to_v
 _PIPE = re.compile(r"(\\*)\|")
 
 
+def strip_sources(label: str) -> str:
+    """The verdict label without its " (sources: ...)" tail (plain text, not escaped)."""
+    return label.split(" (sources:")[0].rstrip(".")
+
+
 def cell(text: str) -> str:
     """Table cell: escape_md first, then escape every pipe that is not already escaped
     (a pipe preceded by an odd number of backslashes is escaped; an even number is not)."""
@@ -62,7 +67,12 @@ def header_block(card: ExperimentCard, developer: bool = False) -> str:
     lines = [f"_{escape_md(crumb)}_", "", f"## {escape_md(card.title)}"]
     if card.lead:
         lines += ["", escape_md(card.lead)]
-    lines += ["", f"**{escape_md(card.banner)}**", "", f"Verdict: {escape_md(card.verdict_line)}"]
+    lines += [
+        "",
+        f"**{escape_md(card.banner)}**",
+        "",
+        f"Verdict: {escape_md(strip_sources(card.verdict_line))}",
+    ]
     if card.design_anyway:
         lines += [
             "",

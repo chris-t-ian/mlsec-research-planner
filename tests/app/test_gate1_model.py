@@ -6,6 +6,7 @@ import re
 
 import pytest
 from card_fixtures import already_done_assessment
+from card_markdown import strip_sources
 from card_model import topic_label
 from contract_factories import assessment, closest_work_data, gate1_request, plan_out, research_plan
 from gate1_model import (
@@ -75,7 +76,8 @@ def test_verdict_block_and_design_anyway() -> None:
     view = build_gate1_view(gate1_request(assessment=a, pivots_left=1))
     md = gate1_markdown(view)
     assert "Verdict so far" in md
-    assert a.label.replace("\\", "") in md.replace("\\", "")
+    assert strip_sources(a.label).replace("\\", "") in md.replace("\\", "")
+    assert "(sources:" not in md
     cw = a.judgement.closest_work[0]
     assert cw.quotes[0].quote.replace("\\", "") in md.replace("\\", "")
     assert "verified:" in md

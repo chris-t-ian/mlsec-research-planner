@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 from enum import StrEnum
 
-from card_markdown import evidence_entry_lines
+from card_markdown import evidence_entry_lines, strip_sources
 from card_model import EvidenceView, evidence_views, topic_label
 from pydantic import BaseModel, ConfigDict
 
@@ -147,7 +147,7 @@ def gate1_markdown(view: Gate1View, developer: bool = False) -> str:
             "",
             "## Verdict so far",
             "",
-            f"**{escape_md(view.verdict_label)}**",
+            f"**{escape_md(strip_sources(view.verdict_label))}**",
             "",
             f"Confidence: {escape_md(view.confidence or '')}",
         ]
@@ -155,11 +155,6 @@ def gate1_markdown(view: Gate1View, developer: bool = False) -> str:
             lines += ["", "No closest work cited."]
         lines += evidence_entry_lines(view.evidence)
     return "\n".join(lines)
-
-
-def strip_sources(label: str) -> str:
-    """The verdict label without its " (sources: ...)" tail (plain text, not escaped)."""
-    return label.split(" (sources:")[0].rstrip(".")
 
 
 def verdict_head(label: str) -> str:
