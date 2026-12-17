@@ -12,7 +12,9 @@ from enum import StrEnum
 
 from card_markdown import evidence_entry_lines, strip_sources
 from card_model import EvidenceView, evidence_views, topic_label
+from citations import Citations
 from pydantic import BaseModel, ConfigDict
+from shown import md_text
 
 from mlsec_planner.agent.planner.report_markdown import escape_md
 from mlsec_planner.contracts import Gate1Decision, Gate1Request
@@ -106,7 +108,7 @@ def question_label(qid: str, index: int) -> str:
     return f"Question {m.group(1) if m else index + 1}"
 
 
-def gate1_markdown(view: Gate1View, developer: bool = False) -> str:
+def gate1_markdown(view: Gate1View, developer: bool = False, cite: Citations | None = None) -> str:
     lines: list[str] = []
     if view.error:
         lines += [f"**Error:** {escape_md(view.error)}", ""]
@@ -120,7 +122,7 @@ def gate1_markdown(view: Gate1View, developer: bool = False) -> str:
         "",
         f"**Idea:** {escape_md(view.idea)}",
         "",
-        f"**Restated:** {escape_md(view.restated_idea)}",
+        f"**Restated:** {md_text(view.restated_idea, cite)}",
         "",
         f"**Topic:** {topic}",
         "",
@@ -153,7 +155,7 @@ def gate1_markdown(view: Gate1View, developer: bool = False) -> str:
         ]
         if not view.evidence:
             lines += ["", "No closest work cited."]
-        lines += evidence_entry_lines(view.evidence)
+        lines += evidence_entry_lines(view.evidence, cite, developer)
     return "\n".join(lines)
 
 

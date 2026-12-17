@@ -6,6 +6,7 @@ from collections.abc import Callable
 
 import chainlit as cl
 from chainlit.utils import utc_now
+from citations import Citations
 from gate1_model import (
     BUTTON_DESIGN_ANYWAY,
     BUTTON_REFINE,
@@ -38,9 +39,11 @@ async def send_text_copy(name: str, markdown: str) -> None:
     await step.send()
 
 
-async def send_plan_copy(view: Gate1View, developer: bool = False) -> None:
+async def send_plan_copy(
+    view: Gate1View, developer: bool = False, cite: Citations | None = None
+) -> None:
     name = PLAN_VERDICT_COPY if view.verdict_label is not None else PLAN_COPY
-    await send_text_copy(name, gate1_markdown(view, developer=developer))
+    await send_text_copy(name, gate1_markdown(view, developer=developer, cite=cite))
 
 
 async def timed_out(on_timeout: Callable[[], None] | None) -> None:

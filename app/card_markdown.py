@@ -19,6 +19,8 @@ from card_model import (
     plural,
     times,
 )
+from citations import Citations
+from shown import md_text
 
 from mlsec_planner.agent.planner.report_markdown import escape_md
 
@@ -62,11 +64,13 @@ def error_block(card: ExperimentCard) -> str:
     return f"**Error:** {escape_md(card.error)}" if card.error else ""
 
 
-def header_block(card: ExperimentCard, developer: bool = False) -> str:
+def header_block(
+    card: ExperimentCard, developer: bool = False, cite: Citations | None = None
+) -> str:
     crumb = card.technical_breadcrumb if developer else card.breadcrumb
     lines = [f"_{escape_md(crumb)}_", "", f"## {escape_md(card.title)}"]
     if card.lead:
-        lines += ["", escape_md(card.lead)]
+        lines += ["", md_text(card.lead, cite)]
     lines += [
         "",
         f"**{escape_md(card.banner)}**",
@@ -175,7 +179,9 @@ def params_block(card: ExperimentCard, developer: bool = False) -> str:
     return "\n".join(lines)
 
 
-def design_block(card: ExperimentCard, developer: bool = False) -> str:
+def design_block(
+    card: ExperimentCard, developer: bool = False, cite: Citations | None = None
+) -> str:
     by_field: dict[str, list[FindingView]] = {}
     llm: list[FindingView] = []
     for f in card.findings:
@@ -190,13 +196,13 @@ def design_block(card: ExperimentCard, developer: bool = False) -> str:
         return out
 
     lines = ["### Design", "", "**Rationale**", ""]
-    lines += with_findings("rationale", escape_md(card.rationale))
+    lines += with_findings("rationale", md_text(card.rationale, cite))
     lines += ["", "**Expected outcome**", ""]
-    lines += with_findings("expected_outcome", escape_md(card.expected_outcome))
+    lines += with_findings("expected_outcome", md_text(card.expected_outcome, cite))
     lines += ["", "**Falsified if**", ""]
-    lines += with_findings("falsified_if", escape_md(card.falsified_if))
+    lines += with_findings("falsified_if", md_text(card.falsified_if, cite))
     lines += ["", "**Threats to validity**", ""]
-    lines += [f"- {escape_md(t)}" for t in card.threats_to_validity]
+    lines += [f"- {md_text(t, cite)}" for t in card.threats_to_validity]
     lines += [_finding_line(f, developer) for f in by_field.get("threats_to_validity", [])]
     if llm:
         lines += ["", "**Overclaiming (LLM check)**", ""]
@@ -204,20 +210,28 @@ def design_block(card: ExperimentCard, developer: bool = False) -> str:
     return "\n".join(lines)
 
 
-def evidence_entry_lines(evidence: tuple[EvidenceView, ...]) -> list[str]:
-    """Closest-work entries with their quotes (shared with the Gate 1 view)."""
+def evidence_entry_lines(
+    evidence: tuple[EvidenceView, ...],
+    cite: Citations | None = None,
+    developer: bool = False,
+) -> list[str]:
+    """Closest-work entries with their quotes (shared with the Gate 1 view). The heading is the
+    author-year label; the plain id follows it in the developer view only."""
     lines: list[str] = []
     for e in evidence:
+        heading = escape_md(cite.label(e.paper_id) if cite else e.paper_id)
+        if developer and cite is not None and cite.known(e.paper_id):
+            heading += f" ({escape_md(e.paper_id)})"
         lines += [
             "",
-            f"**{escape_md(e.paper_id)}**",
+            f"**{heading}**",
             "",
-            f"Overlap: {escape_md(e.overlap)}",
+            f"Overlap: {md_text(e.overlap, cite)}",
             "",
-            f"Difference: {escape_md(e.difference)}",
+            f"Difference: {md_text(e.difference, cite)}",
         ]
         for q in e.quotes:
-            text = escape_md(q.text)
+            text = md_text(q.text)
             if q.verified:
                 lines.append(f'- verified: "{text}" ({escape_md(q.passage_id)})')
             else:
@@ -225,7 +239,9 @@ def evidence_entry_lines(evidence: tuple[EvidenceView, ...]) -> list[str]:
     return lines
 
 
-def evidence_block(card: ExperimentCard) -> str:
+def evidence_block(
+    card: ExperimentCard, cite: Citations | None = None, developer: bool = False
+) -> str:
     lines = [
         "### Evidence for the verdict",
         "",
@@ -233,7 +249,7 @@ def evidence_block(card: ExperimentCard) -> str:
     ]
     if not card.evidence:
         lines += ["", "No closest work cited."]
-    lines += evidence_entry_lines(card.evidence)
+    lines += evidence_entry_lines(card.evidence, cite, developer)
     return "\n".join(lines)
 
 
@@ -251,15 +267,17 @@ def actions_text(card: ExperimentCard) -> str:
     return f"{error_block(card)}\n\n{text}" if card.error else text
 
 
-def card_markdown(card: ExperimentCard, developer: bool = False) -> str:
+def card_markdown(
+    card: ExperimentCard, developer: bool = False, cite: Citations | None = None
+) -> str:
     """Whole card as Markdown, diagrams excluded. ``developer`` adds the technical detail."""
     blocks = [
         error_block(card),
-        header_block(card, developer),
+        header_block(card, developer, cite),
         checks_block(card, developer),
         params_block(card, developer),
-        design_block(card, developer),
-        evidence_block(card),
+        design_block(card, developer, cite),
+        evidence_block(card, cite, developer),
         technical_block(card) if developer else "",
     ]
     return "\n\n".join(b for b in blocks if b)

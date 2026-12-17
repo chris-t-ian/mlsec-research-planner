@@ -22,6 +22,7 @@ from typing import Any, Protocol
 
 import chainlit as cl
 from card_model import ExperimentCard
+from citations import Citations
 from gate1_model import Gate1View
 from panel_model import (
     STOP_LINES,
@@ -133,14 +134,18 @@ class PanelController:
     # -- the states of spec section 8 (rows 2, 4, 8, 10, 12, 13, 14)
 
     async def start(self, idea: str) -> None:
-        await self.apply(lambda _old: start_view(idea, demo=self._demo))
+        await self.apply(lambda _old: start_view(idea, self._demo, self._developer))
 
-    async def gate1(self, gate: Gate1View) -> None:
-        await self.apply(lambda old: with_gate1(self._base(old, gate.idea), gate))
+    async def gate1(self, gate: Gate1View, cite: Citations | None = None) -> None:
+        await self.apply(lambda old: with_gate1(self._base(old, gate.idea), gate, cite))
 
-    async def gate2(self, card: ExperimentCard, assessment: NoveltyAssessment) -> None:
+    async def gate2(
+        self, card: ExperimentCard, assessment: NoveltyAssessment, cite: Citations | None = None
+    ) -> None:
         developer = self._developer
-        await self.apply(lambda old: with_gate2(self._base(old, ""), card, assessment, developer))
+        await self.apply(
+            lambda old: with_gate2(self._base(old, ""), card, assessment, developer, cite)
+        )
 
     async def decided(self, banner: str, restart_idea: str | None = None) -> None:
         """One update right after a gate decision (a fixed banner, see ``panel_model.decided``)."""
@@ -180,7 +185,7 @@ class PanelController:
     # -- mechanics
 
     def _base(self, old: PanelView | None, idea: str) -> PanelView:
-        return old if old is not None else start_view(idea, demo=self._demo)
+        return old if old is not None else start_view(idea, self._demo, self._developer)
 
     async def apply(self, change: Change) -> None:
         """Replace the view with ``change(view)`` and send it under a new key."""

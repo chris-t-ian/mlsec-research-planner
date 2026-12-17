@@ -32,6 +32,25 @@ function Stepper({ phases }) {
   )
 }
 
+// Free text with optional emphasis: spans are {t, s} pieces ("i" italic, "b" bold). Each piece is
+// a React text child of em / strong / span; no HTML string is ever built.
+function Rich({ text, spans }) {
+  if (!spans || spans.length === 0) return <span>{text}</span>
+  return (
+    <span>
+      {spans.map((sp, i) =>
+        sp.s === "i" ? (
+          <em key={i}>{sp.t}</em>
+        ) : sp.s === "b" ? (
+          <strong key={i}>{sp.t}</strong>
+        ) : (
+          <span key={i}>{sp.t}</span>
+        )
+      )}
+    </span>
+  )
+}
+
 function Section({ title, children }) {
   return (
     <div className="rp-section">
@@ -41,11 +60,13 @@ function Section({ title, children }) {
   )
 }
 
-function Lines({ items }) {
+function Lines({ items, spans }) {
   return (
     <ul className="rp-list">
       {(items || []).map((t, i) => (
-        <li key={i}>{t}</li>
+        <li key={i}>
+          <Rich text={t} spans={spans ? spans[i] : null} />
+        </li>
       ))}
     </ul>
   )
@@ -84,7 +105,9 @@ function PlanTab({ plan }) {
       </Section>
       {plan.restated ? (
         <Section title="How I understood it">
-          <p className="rp-text">{plan.restated}</p>
+          <p className="rp-text">
+            <Rich text={plan.restated} spans={plan.restated_spans} />
+          </p>
         </Section>
       ) : null}
       {plan.topic ? (
@@ -129,7 +152,7 @@ function PlanTab({ plan }) {
   )
 }
 
-function VerdictTab({ verdict }) {
+function VerdictTab({ verdict, developer }) {
   return (
     <div>
       <div className="rp-verdict-head">{verdict.head}</div>
@@ -139,16 +162,20 @@ function VerdictTab({ verdict }) {
         {verdict.no_evidence ? <p className="rp-muted">No closest work cited.</p> : null}
         {(verdict.evidence || []).map((e, i) => (
           <div key={i} className="rp-card">
-            <div className="rp-strong">{e.paper_id}</div>
+            <div className="rp-strong">{e.label || e.paper_id}</div>
+            {developer && e.label && e.label !== e.paper_id ? (
+              <div className="rp-muted">{e.paper_id}</div>
+            ) : null}
             <div>
-              <span className="rp-label">Overlap:</span> {e.overlap}
+              <span className="rp-label">Overlap:</span> <Rich text={e.overlap} spans={e.overlap_spans} />
             </div>
             <div>
-              <span className="rp-label">Difference:</span> {e.difference}
+              <span className="rp-label">Difference:</span>{" "}
+              <Rich text={e.difference} spans={e.difference_spans} />
             </div>
             {(e.quotes || []).map((q, j) => (
               <div key={j} className={q.verified ? "rp-quote" : "rp-quote rp-struck"}>
-                <span>{q.text}</span>
+                <Rich text={q.text} spans={q.spans} />
                 <div className="rp-quote-meta">
                   <span className="rp-muted">({q.passage_id})</span>{" "}
                   <Badge variant={q.verified ? "secondary" : "outline"}>
@@ -222,7 +249,11 @@ function ExperimentTab({ exp }) {
     <div>
       <div className="rp-breadcrumb">{exp.breadcrumb}</div>
       <div className="rp-title">{exp.title}</div>
-      {exp.lead ? <p className="rp-lead">{exp.lead}</p> : null}
+      {exp.lead ? (
+        <p className="rp-lead">
+          <Rich text={exp.lead} spans={exp.lead_spans} />
+        </p>
+      ) : null}
       <div className="rp-callout">{exp.banner}</div>
       <div className="rp-text">
         <span className="rp-label">Verdict:</span> {exp.verdict_line}
@@ -268,11 +299,11 @@ function ExperimentTab({ exp }) {
       {(exp.design || []).map((d, i) => (
         <Section key={i} title={d.title}>
           {d.body.length > 1 ? (
-            <Lines items={d.body} />
+            <Lines items={d.body} spans={d.body_spans} />
           ) : (
             d.body.map((t, j) => (
               <p key={j} className="rp-text">
-                {t}
+                <Rich text={t} spans={d.body_spans ? d.body_spans[j] : null} />
               </p>
             ))
           )}
@@ -308,7 +339,7 @@ export default function Workspace() {
         </TabsList>
         <TabsContent value="plan">{p.plan ? <PlanTab plan={p.plan} /> : null}</TabsContent>
         <TabsContent value="verdict">
-          {p.verdict ? <VerdictTab verdict={p.verdict} /> : null}
+          {p.verdict ? <VerdictTab verdict={p.verdict} developer={p.developer === true} /> : null}
         </TabsContent>
         <TabsContent value="experiment">
           {p.experiment ? <ExperimentTab exp={p.experiment} /> : null}

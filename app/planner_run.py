@@ -26,6 +26,7 @@ from mlsec_planner.contracts import (
     Gate1Request,
     Gate2Decision,
     Gate2Request,
+    PaperRef,
     PlannerState,
 )
 
@@ -36,6 +37,30 @@ RUNS_DIR = PROJECT_ROOT / "runs" / "app"  # gitignored
 AskGate1 = Callable[[Gate1Request], Awaitable[Gate1Decision]]
 AskGate2 = Callable[[Gate2Request], Awaitable[Gate2Decision]]
 Offload = Callable[..., Awaitable[Any]]
+OnPapers = Callable[[list[PaperRef]], None]
+
+
+def papers_in_state(values: Any) -> list[PaperRef]:
+    """The typed PaperRefs of the graph state (judge context first, then the merged literature),
+    read only. Display data: authors and year for the citation labels."""
+    papers: list[PaperRef] = []
+    for key in ("judge_context", "literature"):
+        part = values.get(key) if hasattr(values, "get") else None
+        papers += list(getattr(part, "papers", None) or [])
+    return papers
+
+
+def _state_papers(graph: Any, config: dict[str, Any], result: Any) -> list[PaperRef]:
+    """The papers at an interrupt: the invoke result carries the state values; a graph state
+    snapshot is the fallback."""
+    papers = papers_in_state(result)
+    if papers or not hasattr(graph, "get_state"):
+        return papers
+    try:
+        return papers_in_state(graph.get_state(config).values)
+    except Exception:
+        logger.debug("No graph state snapshot for the citation labels", exc_info=True)
+        return []
 
 
 def new_run_id() -> str:
@@ -56,11 +81,18 @@ async def drive_graph(
     ask_gate1: AskGate1,
     ask_gate2: AskGate2,
     offload: Offload = asyncio.to_thread,
+    on_papers: OnPapers | None = None,
 ) -> PlannerState:
-    """Run the graph to its end, answering every gate. Returns the final state."""
+    """Run the graph to its end, answering every gate. Returns the final state. ``on_papers``
+    gets the typed PaperRefs of the state before each gate is asked (display only)."""
     result = await offload(graph.invoke, state, config)
     while "__interrupt__" in result:
         request = result["__interrupt__"][0].value
+        if on_papers is not None:
+            try:
+                on_papers(_state_papers(graph, config, result))
+            except Exception:  # labels are display only: the gate is asked with plain ids
+                logger.exception("Reading the papers for the citation labels failed")
         if getattr(request, "kind", None) == "gate1":
             decision: Gate1Decision | Gate2Decision = await ask_gate1(request)
         else:
@@ -78,6 +110,7 @@ async def run_planner(
     ask_gate2: AskGate2,
     offload: Offload = asyncio.to_thread,
     run_id: str | None = None,
+    on_papers: OnPapers | None = None,
 ) -> PlannerState:
     """Build the wiring, run the graph and always close the wiring."""
     run_id = run_id or new_run_id()
@@ -87,7 +120,13 @@ async def run_planner(
         graph = build_graph(wiring.deps)
         config = {"configurable": {"thread_id": run_id}}
         return await drive_graph(
-            graph, state, config, ask_gate1=ask_gate1, ask_gate2=ask_gate2, offload=offload
+            graph,
+            state,
+            config,
+            ask_gate1=ask_gate1,
+            ask_gate2=ask_gate2,
+            offload=offload,
+            on_papers=on_papers,
         )
     finally:
         wiring.close()
