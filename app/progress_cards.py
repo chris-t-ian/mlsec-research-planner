@@ -32,6 +32,8 @@ from progress_render import DONE_STATE, RUNNING_STATE, STOPPED_STATE, WAITING_ST
 logger = logging.getLogger("app.planner")
 
 CARD_MIN_GAP_S = 1.0
+SHOW_PANEL_ACTION = "show_panel"
+SHOW_PANEL_LABEL = "Show panel"
 
 Notify = Callable[[str], Coroutine[Any, Any, None]]
 
@@ -44,12 +46,15 @@ class CardLayer(Protocol):
 
     async def show(self, view: CardView) -> None: ...
 
+    async def drop_action(self) -> None: ...
+
 
 class ChainlitCardLayer:
     """A single ``cl.Step``: sent with the first view, updated with every later one."""
 
     def __init__(self) -> None:
         self._step: cl.Step | None = None
+        self._action: cl.Action | None = None
 
     @property
     def card_id(self) -> str | None:
@@ -74,8 +79,28 @@ class ChainlitCardLayer:
         step.is_error = view.error
         if fresh:
             await step.send()
+            await self._add_action(step.id)
         else:
             await step.update()
+
+    async def _add_action(self, step_id: str) -> None:
+        """ "Show panel" rides on the newest card (a step renders its actions inside its body,
+        so it is reachable while the card runs). Never on a gate prompt."""
+        try:
+            self._action = cl.Action(name=SHOW_PANEL_ACTION, payload={}, label=SHOW_PANEL_LABEL)
+            await self._action.send(for_id=step_id)
+        except Exception:  # a missing button is clutter, never an error
+            logger.exception("Adding the Show panel button failed")
+            self._action = None
+
+    async def drop_action(self) -> None:
+        action, self._action = self._action, None
+        if action is None:
+            return
+        try:
+            await action.remove()
+        except Exception:
+            logger.exception("Removing the Show panel button failed")
 
 
 class CardController:
@@ -98,6 +123,7 @@ class CardController:
         self._sleep = sleep
         self._model = CardModel()
         self._layer: CardLayer | None = None
+        self._previous: CardLayer | None = None  # the newest closed card (carries the button)
         self._lock: asyncio.Lock | None = None
         self._last_send: float | None = None
         self._pending: asyncio.Task[None] | None = None
@@ -109,6 +135,9 @@ class CardController:
 
     def set_gate(self, gate: GateKind) -> None:
         self._gate = gate
+
+    def seed_max_rounds(self, value: Any) -> None:
+        self._model.seed_max_rounds(value)
 
     def set_end(self, end: EndKind) -> None:
         self._end = end
@@ -166,9 +195,16 @@ class CardController:
 
     async def _ensure(self) -> None:
         if self._layer is None:
+            if self._previous is not None:  # only the newest card carries "Show panel"
+                await self._previous.drop_action()
+                self._previous = None
             self._layer = self._factory()
             self._model.begin()
-            await self._send(self._model.running_view())
+            try:
+                await self._send(self._model.running_view())
+            except Exception:
+                self._layer = None  # never update() a step that was not sent
+                raise
 
     async def _send(self, view: CardView) -> None:
         assert self._layer is not None
@@ -214,6 +250,7 @@ class CardController:
         self._layer = None
         try:
             if layer is not None:
+                self._previous = layer
                 await layer.show(view)
         except Exception:
             logger.exception("Closing the progress card failed")

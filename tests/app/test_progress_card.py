@@ -71,10 +71,10 @@ def test_running_view_shows_done_lines_and_the_current_activity() -> None:
     model.activity("Searching literature: round 1, worker q1")
     model.activity("Searching literature: round 2 of 3, worker q2")  # same stage: no new line
     view = model.running_view()
-    assert view.running and view.title == "Searching literature round 2 of 3 - worker q2"
+    assert view.running and view.title == "Searching literature - round 2 of 3"  # no worker id
     assert view.body.splitlines() == [
         "- done: Plan approved. Searching the literature.",
-        "- now: Searching literature: round 2 of 3, worker q2",
+        "- now: Searching literature: round 2 of 3",
     ]
     model.activity("Merging the literature results")
     assert "- done: Searching literature" in model.running_view().body.splitlines()
@@ -113,8 +113,8 @@ def test_card_is_new_after_a_gate() -> None:
     ("end", "title", "error"),
     [
         (EndKind.COMPLETED, "Report ready", False),
-        (EndKind.STOPPED, "Stopped", False),
-        (EndKind.TIMEOUT, "Timed out", False),
+        (EndKind.STOPPED, "Stopped", True),  # marked like the old Status row
+        (EndKind.TIMEOUT, "Timed out", True),
         (EndKind.ERROR, "Something went wrong", True),
     ],
 )
@@ -171,3 +171,17 @@ def test_hostile_activity_text_cannot_break_the_title() -> None:
     model = CardModel()
     model.activity("Searching literature: <script>alert(1)</script> \\ [x](http://e)")
     assert AVATAR.match(model.running_view().title)
+
+
+def test_round_total_comes_from_the_seed_or_the_core_metadata() -> None:
+    model = CardModel()
+    model.seed_max_rounds(3)
+    model.activity("Searching literature: round 1, worker q1")
+    assert model.running_view().title == "Searching literature - round 1 of 3"
+    model.seed_max_rounds(True)  # not a count: ignored
+    other = CardModel()
+    other.activity("Searching literature: round 1, worker q1")
+    assert other.running_view().title == "Searching literature - round 1"
+    other.track("literature_round", {}, {"max_rounds": 4})
+    other.activity("Searching literature: round 2, worker q1")
+    assert other.running_view().title == "Searching literature - round 2 of 4"

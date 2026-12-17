@@ -34,7 +34,7 @@ from phase_model import PhaseTracker
 from placement import detach_from_run_step
 from planner_run import new_run_id, run_planner
 from progress_card import EndKind, GateKind, end_kind_for
-from progress_cards import CardController
+from progress_cards import SHOW_PANEL_ACTION, SHOW_PANEL_LABEL, CardController
 from progress_render import ChainlitLayer, ChainlitStatus, ProgressSink, QuietLayer
 from run_end import RUN_FAILED, SETUP_ERROR, run_end_markdown
 from shown import card_texts, gate1_texts
@@ -101,8 +101,6 @@ async def send_settings() -> None:
 
 
 PANEL_KEY = "research_panel"
-SHOW_PANEL_ACTION = "show_panel"
-SHOW_PANEL_LABEL = "Show panel"
 NO_PANEL_LINE = "The workspace is only available while the run is open."
 
 
@@ -304,7 +302,10 @@ async def handle_idea(idea: str) -> None:
     try:
         settings = get_settings()
         # typed setting (read only); a settings stand-in without it just gives no seed
-        tracker.seed_max_rounds(getattr(getattr(settings, "planner", None), "max_lit_rounds", None))
+        max_rounds = getattr(getattr(settings, "planner", None), "max_lit_rounds", None)
+        tracker.seed_max_rounds(max_rounds)
+        if cards is not None:
+            cards.seed_max_rounds(max_rounds)
         checked = check_idea(idea, settings)  # the one place the idea is prepared
         if not checked.ok:
             await cl.Message(content=checked.message or INVALID_IDEA).send()

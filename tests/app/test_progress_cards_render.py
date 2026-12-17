@@ -24,6 +24,9 @@ class FakeCard:
     def card_id(self) -> str | None:
         return self.id
 
+    async def drop_action(self) -> None:
+        self.log.append((self.id, CardView("dropped", "", False)))
+
     async def show(self, view: CardView) -> None:
         if self.fail:
             raise RuntimeError("update failed")
@@ -177,3 +180,20 @@ async def test_counts_from_worker_threads_reach_the_gate_title() -> None:
     cards.set_gate(GateKind.VERDICT)
     await cards.show("w", WAITING_STATE, True)
     assert log[-1][1].title == "Literature search - 1 round - 7 papers"
+
+
+async def test_a_failed_first_send_leaves_no_unsent_card_to_update() -> None:
+    log: list[tuple[str, CardView]] = []
+    layers: list[FakeCard] = []
+
+    def factory() -> FakeCard:
+        layer = FakeCard(log, fail=not layers)  # only the first one fails
+        layers.append(layer)
+        return layer
+
+    cards = CardController(factory, min_gap_s=0.0)
+    await cards.show("Planning the research", RUNNING_STATE, False)  # the send fails
+    await cards.show("Merging the literature results", RUNNING_STATE, False)
+    assert (
+        len(layers) == 2 and log[-1][0] == layers[1].id
+    )  # a fresh card, not update() of the first

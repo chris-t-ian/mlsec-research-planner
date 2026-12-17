@@ -13,6 +13,7 @@ the event loop.
 
 from __future__ import annotations
 
+import re
 import threading
 from dataclasses import dataclass
 from enum import StrEnum
@@ -73,6 +74,13 @@ class CardView:
     error: bool = False
 
 
+_SEARCH = re.compile(r"^Searching literature: round (\d{1,3})(?: of (\d{1,3}))?(?:, worker .*)?$")
+
+
+def _valid_rounds(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and 1 <= value <= 99
+
+
 def _count(value: Any) -> int | None:
     if isinstance(value, bool) or not isinstance(value, int):
         return None
@@ -94,7 +102,13 @@ class CardModel:
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
+        self._seed: int | None = None  # the configured round limit, for "round 1 of 3"
         self._reset()
+
+    def seed_max_rounds(self, value: Any) -> None:
+        with self._lock:
+            if _valid_rounds(value):
+                self._seed = self._max_rounds = value
 
     def _reset(self) -> None:
         self._open = False
@@ -104,6 +118,7 @@ class CardModel:
         self._papers: int | None = None
         self._critics = 0
         self._searched = False
+        self._max_rounds: int | None = self._seed
 
     @property
     def is_open(self) -> bool:
@@ -122,6 +137,9 @@ class CardModel:
             if kind == "literature_round":
                 self._rounds += 1
                 self._searched = True
+                top = metadata.get("max_rounds") if isinstance(metadata, dict) else None
+                if _valid_rounds(top):
+                    self._max_rounds = top
             elif kind == "merge" and isinstance(output, dict):
                 papers = _count(output.get("papers"))
                 if papers is not None:
@@ -135,7 +153,7 @@ class CardModel:
             self._open = True
             if self._current is not None and _stage(self._current) != _stage(text):
                 self._finish_stage()
-            self._current = text
+            self._current = self._display(text)
 
     def milestone(self, text: str) -> None:
         """A milestone line. The running stage is finished first, so the lines keep their order."""
@@ -155,7 +173,7 @@ class CardModel:
 
     def running_view(self) -> CardView:
         with self._lock:
-            title = self._current or WORKING_TITLE
+            title = (self._current or WORKING_TITLE).replace(": ", " - ")
             return CardView(avatar_safe(title), self._body(now=self._current), running=True)
 
     def gate_view(self, gate: GateKind) -> CardView:
@@ -170,8 +188,8 @@ class CardModel:
         with self._lock:
             title, error = {
                 EndKind.COMPLETED: (REPORT_READY, False),
-                EndKind.STOPPED: (STOPPED_TITLE, False),
-                EndKind.TIMEOUT: (TIMED_OUT_TITLE, False),
+                EndKind.STOPPED: (STOPPED_TITLE, True),  # as the old Status row: marked
+                EndKind.TIMEOUT: (TIMED_OUT_TITLE, True),
                 EndKind.ERROR: (ERROR_TITLE, True),
             }[end]
             if end == EndKind.COMPLETED:
@@ -186,6 +204,14 @@ class CardModel:
             self._reset()
 
     # -- helpers (lock held)
+
+    def _display(self, text: str) -> str:
+        """The user-view activity: no worker id, the round total when it is known."""
+        match = _SEARCH.match(text)
+        if match is None:
+            return text
+        total = match.group(2) or (str(self._max_rounds) if self._max_rounds else None)
+        return f"Searching literature: round {match.group(1)}" + (f" of {total}" if total else "")
 
     def _gate_title(self, gate: GateKind) -> str:
         counts: list[str] = []

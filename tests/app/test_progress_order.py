@@ -438,13 +438,26 @@ async def test_user_view_has_no_step_rows_and_shows_milestones(
     assert texts.count("Diagrams") == 1  # the one short message at Gate 2
     assert [t for t in texts if not t.startswith(("GATE", "REPORT", "Diagrams"))] == []
     final = {i: latest[i] for i in cards}
-    bodies = "\n".join(d["output"] for d in final.values())
-    for milestone in (
-        "Plan approved. Searching the literature.",
-        "Verdict: Partially done.",
-        "Experiment plan approved.",
-    ):
-        assert f"- done: {milestone}" in bodies, milestone
+    # the done lines of each card, card by card, in order
+    assert [final[r["id"]]["output"].splitlines() for r in roots if r["type"] == "tool"] == [
+        ["- done: Planning the research"],
+        [
+            "- done: Plan approved. Searching the literature.",
+            "- done: Searching literature",
+            "- done: Merging the literature results",
+            "- done: Search finished: 3 rounds, 27 papers.",
+            "- done: Preparing the evidence for the judge",
+            "- done: Judging novelty",
+            "- done: Judging novelty, second pass",
+        ],
+        [
+            "- done: Plan approved. Searching the literature.",
+            "- done: Designing the experiment",
+            "- done: Verdict: Partially done.",
+            "- done: Checking the design",
+        ],
+        ["- done: Experiment plan approved.", "- done: Writing the report"],
+    ]
     assert all(d["end"] for d in final.values())  # every card ends (collapses) at its gate
     assert len(roots) <= 16  # AC2: at most 16 rows before the report
     assert texts[-1] == "REPORT"
@@ -654,6 +667,7 @@ async def test_stop_and_timeout_end_with_the_fixed_line_not_finished(
     assert not [d for _, d in wire.events if d["name"] == "Status"]  # the card replaces the row
     last = [d for k, d in wire.events if d["id"] == cards[-1]["id"]][-1]
     assert last["name"] == ("Timed out" if line == STOP_TIMEOUT else "Stopped") and last["end"]
+    assert last["isError"]  # marked, as the old Status row was
     titles = {d["name"] for _, d in wire.events if d["type"] == "tool"}
     assert "Report ready" not in titles and "Finished." not in titles
 
@@ -718,3 +732,61 @@ async def test_a_failed_run_closes_its_card_as_something_went_wrong(
     assert last["name"] == "Something went wrong" and last["end"] and last["isError"]
     assert "secret-content" not in last["output"]
     assert "- not finished: Judging novelty" in last["output"]
+
+
+async def test_a_gate_with_a_verdict_reaches_the_search_title_without_the_verdict(
+    monkeypatch: pytest.MonkeyPatch, wire: Wire
+) -> None:
+    import planner_chat as chat
+    from contract_factories import assessment
+
+    _run_scripted(monkeypatch, wire, developer=False)
+    orig = chat.build_gate1_view
+    monkeypatch.setattr(
+        chat,
+        "build_gate1_view",
+        lambda request: orig(request.model_copy(update={"assessment": assessment()})),
+    )
+    await chat.handle_idea("An idea about adversarial robustness of probes")
+    latest: dict[str, dict[str, Any]] = {}
+    for _k, d in wire.events:
+        latest[d["id"]] = d
+    titles = [latest[r["id"]]["name"] for r in wire.roots() if r["type"] == "tool"]
+    assert "Literature search - 3 rounds - 27 papers" in titles
+    assert not [t for t in titles if "partially" in t.lower() or "verdict" in t.lower()]
+
+
+async def test_the_live_title_has_the_round_total_and_no_worker_id(
+    monkeypatch: pytest.MonkeyPatch, wire: Wire
+) -> None:
+    import planner_chat as chat
+
+    _run_scripted(monkeypatch, wire, developer=False)
+    await chat.handle_idea("An idea about adversarial robustness of probes")
+    names = {d["name"] for _k, d in wire.events if d["type"] == "tool"}
+    assert "Searching literature - round 2 of 3" in names
+    assert not [n for n in names if "worker" in n]
+
+
+async def test_show_panel_rides_on_the_newest_card_only(
+    monkeypatch: pytest.MonkeyPatch, wire: Wire
+) -> None:
+    import chainlit as cl
+    import planner_chat as chat
+
+    sent: list[tuple[str, str]] = []  # (event, for_id)
+
+    async def emit(self: Any, event: str, data: Any) -> None:
+        if event in ("action", "remove_action"):
+            sent.append((event, data["forId"] if event == "action" else data["id"]))
+
+    from chainlit.emitter import BaseChainlitEmitter
+
+    monkeypatch.setattr(BaseChainlitEmitter, "emit", emit)
+    _run_scripted(monkeypatch, wire, developer=False)
+    await chat.handle_idea("An idea about adversarial robustness of probes")
+    card_ids = [r["id"] for r in wire.roots() if r["type"] == "tool"]
+    on_cards = [i for e, i in sent if e == "action" and i in card_ids]
+    assert on_cards == card_ids  # one button per card, attached to the card
+    assert len([1 for e, _ in sent if e == "remove_action"]) >= len(card_ids) - 1  # older ones go
+    assert cl is not None
