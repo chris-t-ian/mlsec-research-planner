@@ -14,6 +14,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import threading
+import time
 from collections.abc import Callable, Coroutine
 from typing import Any, Protocol
 
@@ -38,6 +39,13 @@ logger = logging.getLogger("app.panel")
 
 PANEL_TITLE = "Research workspace"
 ELEMENT_NAME = "ResearchPanel"
+
+# Minimum time between two consecutive ``set_elements`` calls of one run. Every call closes and
+# reopens the sidebar (spike K1); a second call that arrives during that animation leaves the
+# sidebar closed (browser evidence: Gate 2 right after "Design anyway", replayed designer and
+# critic answer within about a second). The controller waits inside its send lock until this
+# gap has passed since the previous send finished, so the newest view is the one sent.
+PANEL_MIN_GAP_S = 1.2
 
 Run = Callable[[Coroutine[Any, Any, None]], Any]
 Change = Callable[[PanelView], PanelView]
@@ -75,6 +83,9 @@ class PanelController:
         *,
         demo: bool = False,
         developer: bool = False,
+        min_gap_s: float | None = None,
+        clock: Callable[[], float] = time.monotonic,
+        sleep: Callable[[float], Coroutine[Any, Any, None]] = asyncio.sleep,
     ) -> None:
         self._layer = layer
         self._run_id = run_id
@@ -86,6 +97,10 @@ class PanelController:
         self._view: PanelView | None = None
         self._rev = 0
         self._opened = False
+        self._min_gap = PANEL_MIN_GAP_S if min_gap_s is None else min_gap_s
+        self._clock = clock
+        self._sleep = sleep
+        self._last_send: float | None = None  # clock value when the previous send finished
 
     @property
     def view(self) -> PanelView | None:
@@ -151,16 +166,29 @@ class PanelController:
             self._send = asyncio.Lock()
         try:
             async with self._send:
+                await self._respect_gap()
                 with self._state:
                     new = change(self._view)  # type: ignore[arg-type]
                     self._rev += 1
                     new = new.model_copy(update={"rev": self._rev})
                     self._view = new
                     key = f"{self._run_id}:{self._rev}"
-                await self._layer.show(new, key)
-                self._opened = True
+                try:
+                    await self._layer.show(new, key)
+                    self._opened = True
+                finally:
+                    self._last_send = self._clock()
         except Exception:  # rendering must never break the run or a gate
             logger.exception("Updating the panel failed")
+
+    async def _respect_gap(self) -> None:
+        """Inside the send lock: wait until ``PANEL_MIN_GAP_S`` has passed since the last send.
+        The view is built AFTER the wait, so a queued change always sends the newest state."""
+        if self._last_send is None:
+            return
+        wait = self._min_gap - (self._clock() - self._last_send)
+        if wait > 0:
+            await self._sleep(wait)
 
     def apply_from_thread(self, change: Change) -> None:
         """Same as ``apply``, from a worker thread (through the injected ``run``)."""
