@@ -5,7 +5,7 @@ import { Badge } from "@/components/ui/badge"
 // React text child. Nothing here is clickable, no state is kept (every update remounts the
 // element, so the selected tab comes from props). Styling: rp- classes in public/custom.css.
 
-const TAB_LABELS = { plan: "Plan", verdict: "Verdict", experiment: "Experiment" }
+const TAB_LABELS = { plan: "Plan", verdict: "Verdict", experiment: "Experiment", report: "Report" }
 
 const PHASE_CLASS = {
   pending: "rp-phase rp-phase-pending",
@@ -316,10 +316,20 @@ function ExperimentTab({ exp }) {
   )
 }
 
+function ReportTab({ report }) {
+  return (
+    <div className="rp-section">
+      <p className="rp-text">{report.status}</p>
+      {report.cost ? <p className="rp-text">{report.cost}</p> : null}
+      <p className="rp-muted">{report.note}</p>
+    </div>
+  )
+}
+
 export default function Workspace() {
   const p = props || {}
   const selected = p.selected || "plan"
-  const content = { plan: p.plan, verdict: p.verdict, experiment: p.experiment }
+  const content = { plan: p.plan, verdict: p.verdict, experiment: p.experiment, report: p.report }
   const statusClass = p.state === "stopped" ? "rp-status rp-state-stopped" : "rp-status"
   return (
     <div className="rp-root">
@@ -343,6 +353,9 @@ export default function Workspace() {
         </TabsContent>
         <TabsContent value="experiment">
           {p.experiment ? <ExperimentTab exp={p.experiment} /> : null}
+        </TabsContent>
+        <TabsContent value="report">
+          {p.report ? <ReportTab report={p.report} /> : null}
         </TabsContent>
       </Tabs>
     </div>

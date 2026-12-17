@@ -500,3 +500,21 @@ async def test_no_stepper_flush_sends_after_the_run_ended_or_the_panel_closed() 
         await _settle()
         assert len(layer.shown) == shown, end
         assert all(v.phases[0].note != "round 2" for _, v in layer.shown), end
+
+
+async def test_run_end_sends_the_report_tab_and_a_new_selection_key() -> None:
+    from panel_model import StopReason, report_section
+
+    layer = FakeLayer()
+    c = controller(layer, demo=True, min_gap_s=0)
+    await c.start("idea")
+    before = c.view
+    await c.finish(c.report_for({}, None))
+    assert c.view is not None and before is not None
+    assert c.view.report is not None and c.view.selected == "report"
+    assert c.view.select_rev == c.view.rev != before.select_rev
+    c2 = controller(FakeLayer(), min_gap_s=0)
+    await c2.start("idea")
+    await c2.stop(StopReason.USER)  # decision update, no report yet
+    await c2.stop(StopReason.USER, report_section(None, StopReason.USER))  # report still arrives
+    assert c2.view is not None and c2.view.report is not None

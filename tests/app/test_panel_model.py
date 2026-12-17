@@ -376,3 +376,54 @@ def test_verdict_head_and_experiment_line_drop_the_sources_tail() -> None:
     line = props["experiment"]["verdict_line"]
     assert "sources" not in line and line == strip_sources(build_card(req).verdict_line)
     assert "(sources:" not in json.dumps(props)
+
+
+# --------------------------------------------------------------------------- Report tab (P2 item 2)
+
+
+def _calls(*usd: float) -> dict[str, Any]:
+    from mlsec_planner.contracts import LLMCall
+
+    return {
+        "llm_calls": [
+            LLMCall(node="n", model="m", tokens_in=1, tokens_out=1, usd=u, latency_s=0.1)
+            for u in usd
+        ]
+    }
+
+
+def test_report_section_completed_cost_from_typed_calls() -> None:
+    from panel_model import REPORT_IN_CHAT, report_section
+
+    r = report_section(_calls(0.01, 0.0234), None)
+    assert r.status == "Status: completed" and r.note == REPORT_IN_CHAT
+    assert r.cost == "Cost: $0.0334 in 2 LLM calls."
+    assert report_section(_calls(0.5), None, demo=True).cost == (
+        "Cost: $0.5000 in 1 LLM calls. (recorded run)"
+    )
+    assert report_section({}, None).cost is None and report_section(None, None).cost is None
+
+
+def test_report_status_is_honest_for_every_end_and_never_finished() -> None:
+    from panel_model import REPORT_STATUS, report_section
+
+    assert set(REPORT_STATUS) == set(StopReason)
+    texts = {report_section(None, reason).status for reason in StopReason}
+    assert all("completed" not in t and "inished" not in t for t in texts)
+    assert report_section(None, StopReason.USER).status.startswith("Status: stopped")
+    assert report_section(None, StopReason.TIMEOUT).status.startswith("Status: timeout")
+    assert report_section(None, StopReason.ERROR).status.startswith("Status: error")
+
+
+def test_finished_and_stopped_fill_and_select_the_report_tab() -> None:
+    from panel_model import report_section
+
+    base = with_gate1(start_view("i"), build_gate1_view(gate1_request()))
+    done = finished(base, report_section(_calls(0.1), None))
+    assert done.selected == "report" and done.report is not None
+    assert done.to_props()["report"]["status"] == "Status: completed"
+    s = stopped(base, StopReason.USER, report_section(None, StopReason.USER))
+    assert (
+        s.selected == "report" and s.report is not None and s.banner == STOP_LINES[StopReason.USER]
+    )
+    assert finished(base).report is None and finished(base).selected == base.selected

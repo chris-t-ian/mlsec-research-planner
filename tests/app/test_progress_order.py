@@ -536,7 +536,7 @@ async def test_panel_is_updated_only_at_start_gates_and_end(
         ("running", "Searching the literature", "plan"),
         ("waiting", "Waiting for your decision", "experiment"),  # row 10
         ("running", "Writing the report", "experiment"),  # decision: approve
-        ("done", "Finished", "experiment"),  # row 12
+        ("done", "Finished", "report"),  # row 12: the Report tab is selected
     ]
     assert views[0][1].plan.idea == "An idea about adversarial robustness of probes"
     assert FakePanelLayer.closed == []
@@ -661,7 +661,11 @@ async def test_stop_and_timeout_end_with_the_fixed_line_not_finished(
     last = views[-1]
     assert last.state == "stopped" and last.banner == line
     assert "Finished" not in [v.banner for v in views]
-    assert [v.banner for v in views].count(line) == 1  # the run end does not remount it again
+    # the decision update shows the line; the run end sends ONE more update that carries the
+    # Report tab (changed from "== 1": the report needs the final state, known only at the end)
+    assert [v.banner for v in views].count(line) == 2
+    assert last.report is not None and last.selected == "report"
+    assert views[-2].report is None
     # the last card ends honestly and no card says it is done (9ec0ef0 behaviour, P2 form)
     cards = [r for r in wire.roots() if r["type"] == "tool"]
     assert not [d for _, d in wire.events if d["name"] == "Status"]  # the card replaces the row
