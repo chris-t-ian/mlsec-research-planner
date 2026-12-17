@@ -435,7 +435,7 @@ async def test_user_view_has_no_step_rows_and_shows_milestones(
     )
     assert all(d["parentId"] in cards for d in copies)  # nested in a card, not top-level
     texts = [r["output"] for r in roots if r["type"] == "assistant_message"]
-    assert texts.count("Diagrams") == 1  # the one short message at Gate 2
+    assert texts.count("Diagrams") == 0  # user view: the diagrams are SVG in the panel
     assert [t for t in texts if not t.startswith(("GATE", "REPORT", "Diagrams"))] == []
     final = {i: latest[i] for i in cards}
     # the done lines of each card, card by card, in order
