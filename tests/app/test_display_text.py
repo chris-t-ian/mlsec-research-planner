@@ -34,7 +34,7 @@ from panel_model import (
     with_gate1,
     with_gate2,
 )
-from shown import md_text
+from shown import md_inline, md_text
 
 COMMAND = re.compile(r"\\[A-Za-z]")
 
@@ -362,3 +362,98 @@ def test_display_modules_are_pure(module: str) -> None:
         elif isinstance(node, ast.ImportFrom) and node.module:
             roots.add(node.module.split(".")[0])
     assert not roots & {"chainlit", "plotly", "card_figure", "card_render", "gate1_render"}
+
+
+# --------------------------------------------------------------------------- review fixes
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        (r"see \cite{foo and the rest of a long quote", "see {foo and the rest of a long quote"),
+        (r"a \ref{x and b", "a {x and b"),
+        (r"a \label{x and b", "a {x and b"),
+        (r"a \cite[p. 3]{x and b", "a [p. 3]{x and b"),
+    ],
+)
+def test_unclosed_cite_keeps_the_text(text: str, expected: str) -> None:
+    out = latex_plain(text)
+    assert "and" in out and "\\" not in out
+    assert out.replace("{", "") == expected.replace("{", "")
+
+
+def test_a_far_closing_brace_does_not_swallow_the_text() -> None:
+    text = r"see \cite{" + "word " * 200 + "} end"
+    assert "word" in latex_plain(text)  # the brace is beyond the window: the text is kept
+
+
+@pytest.mark.parametrize("filler", ["$ ", "$", r"\cite{ ", r"\(", "$$ ", r"\cite[ ", "{ $ "])
+def test_hostile_50k_input_is_scanned_in_bounded_time(filler: str) -> None:
+    text = filler * (50_000 // len(filler))
+    start = time.monotonic()
+    out = latex_plain(text)
+    assert time.monotonic() - start < 1.0
+    assert "\\" not in out
+
+
+def test_paragraph_breaks_survive_in_the_chat_text_and_a_single_break_is_a_blank() -> None:
+    assert md_text("first para\n\nsecond para\nsame para") == "first para\n\nsecond para same para"
+    assert md_text("a\r\n\r\n- b") == "a\n\n\\- b"  # each paragraph is escaped on its own
+    assert md_text("a \\emph{b\n\nc} d") == "a *b*\n\n*c* d"
+    assert md_text("\n\n") == ""
+    assert latex_plain("a\n\nb") == "a b"  # plain text (panel, labels): one blank
+
+
+def test_panel_text_is_single_line() -> None:
+    plain, _ = rich("a\n\nb \\emph{c}")
+    assert "\n" not in plain
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        (r"C:\Users\x", "C:Usersx"),
+        (r"the \Users folder", "the Users folder"),
+        (r"\unknowncmd{kept} text", "kept text"),
+        (r"\item first", "first"),
+        (r"\bfseries bold", "bold"),
+    ],
+)
+def test_a_literal_backslash_keeps_the_word(text: str, expected: str) -> None:
+    assert latex_plain(text) == expected
+
+
+def test_inline_slots_stay_on_one_line_and_the_flag_stays_with_the_quote() -> None:
+    from contract_factories import closest_work_data
+    from markdown_it import MarkdownIt
+
+    two = "The attack fails on all models.\n\nWe report it as future work."
+    assert md_inline(two) == "The attack fails on all models. We report it as future work."
+    assert "\n" not in md_inline(r"a \emph{b\n\nc}")
+    a = assessment(
+        judgement=novelty_out(
+            closest_work=[
+                closest_work_data(
+                    overlap=two,
+                    quotes=[{"passage_id": f"{PAPER_A}#0", "quote": two}],
+                )
+            ]
+        )
+    )
+    failed = a.model_copy(update={"failed_quotes": [a.judgement.closest_work[0].quotes[0]]})
+    gate = build_gate1_view(gate1_request(assessment=failed))
+    text = gate1_markdown(gate)
+    [line] = [x for x in text.split("\n") if "not found in source" in x]
+    assert line.startswith('- ~~"') and 'future work."~~ not found in source' in line
+    html = MarkdownIt("commonmark").enable(["table", "strikethrough"]).render(text)
+    assert "<s>" in html and "</s> not found in source" in html
+    card = build_card(mia_request(assessment=failed)).model_copy(
+        update={"threats_to_validity": ("one\n\ntwo", "three")}
+    )
+    out = card_markdown(card)
+    assert "- one two\n- three" in out
+    html = MarkdownIt("commonmark").enable(["table", "strikethrough"]).render(out)
+    assert "<li>one two</li>" in html
+    # whole-block fields keep their paragraphs
+    card2 = card.model_copy(update={"rationale": "p1\n\np2"})
+    assert "p1\n\np2" in card_markdown(card2)

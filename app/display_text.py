@@ -28,6 +28,8 @@ from collections.abc import Sequence
 
 MAX_INPUT = 50_000
 MATH_WINDOW = 1_000
+GROUP_WINDOW = 300
+MAX_FAILED_LOOKUPS = 100  # unclosed $ / { lookups per text; then they are literal text
 OPT_WINDOW = 200
 MAX_DEPTH = 6
 
@@ -39,6 +41,10 @@ _BOLD = frozenset({"textbf"})
 _DROP_WITH_ARG = frozenset(
     {"cite", "citep", "citet", "citeauthor", "citeyear", "ref", "eqref", "autoref", "cref",
      "label", "begin", "end"}
+)  # fmt: skip
+_SILENT = frozenset(
+    {"item", "noindent", "centering", "bfseries", "itshape", "normalsize", "small", "large",
+     "footnotesize", "maketitle", "newpage", "clearpage", "hfill", "vfill"}
 )  # fmt: skip
 _SPACE_COMMANDS = frozenset({"par", "newline", "linebreak", "quad", "qquad", "hspace", "vspace"})
 _LITERAL = {"%": "%", "&": "&", "_": "_", "#": "#", "$": "$", "{": "{", "}": "}"}
@@ -77,11 +83,12 @@ _SUB = dict(zip("0123456789+-=()aehiklmnoprstux", "₀₁₂₃₄₅₆₇₈�
 # --------------------------------------------------------------------------- helpers
 
 
-def _group_end(s: str, i: int) -> int:
-    """``s[i]`` is ``{``: the index just after its matching ``}`` (len(s) when unbalanced).
-    One linear scan; ``\\{`` and ``\\}`` do not count."""
+def _group_end(s: str, i: int, window: int | None = None) -> int:
+    """``s[i]`` is ``{``: the index just after its matching ``}``. Unbalanced: len(s), or -1
+    when a ``window`` is given and no match lies within it. One linear scan (at most
+    ``window`` characters); ``\\{`` and ``\\}`` do not count."""
     depth = 0
-    n = len(s)
+    n = len(s) if window is None else min(len(s), i + window)
     j = i
     while j < n:
         c = s[j]
@@ -95,7 +102,7 @@ def _group_end(s: str, i: int) -> int:
             if depth == 0:
                 return j + 1
         j += 1
-    return n
+    return len(s) if window is None else -1
 
 
 def _skip_spaces(s: str, i: int) -> int:
@@ -230,6 +237,14 @@ class _Scanner:
         self.out = _Out()
         self.style = ""
         self.stack: list[str | None] = []  # per open "{": the style to restore, or None (group)
+        self.failed = 0  # failed lookups for a closer; bounded, so the scan stays linear
+
+    def fail(self) -> None:
+        self.failed += 1
+
+    @property
+    def lookups_left(self) -> bool:
+        return self.failed < MAX_FAILED_LOOKUPS
 
     def run(self) -> list[list[str]]:
         s, n, out = self.s, len(self.s), self.out
@@ -241,7 +256,11 @@ class _Scanner:
             elif c == "$":
                 double = s.startswith("$$", i)
                 opener = 2 if double else 1
-                end = _math_close(s, i + opener, "$$" if double else "$")
+                end = -1
+                if self.lookups_left:
+                    end = _math_close(s, i + opener, "$$" if double else "$")
+                    if end < 0:
+                        self.fail()
                 if end >= 0:
                     out.add(self.style, _math(s[i + opener : end]))
                     i = end + opener
@@ -257,7 +276,10 @@ class _Scanner:
                     if prev is not None:
                         self.style = prev
                 i += 1
-            elif c in "~\r\n\t":
+            elif c == "\n" or (c == "\r" and not s.startswith("\r\n", i)):
+                out.add(self.style, "\n")  # paragraph breaks survive; the callers decide
+                i += 1
+            elif c in "~\r\t":
                 out.add(self.style, " ")
                 i += 1
             else:
@@ -275,7 +297,11 @@ class _Scanner:
         if m is None:
             if nxt in "([":
                 closer = "\\)" if nxt == "(" else "\\]"
-                end = _math_close(s, i + 2, closer)
+                end = -1
+                if self.lookups_left:
+                    end = _math_close(s, i + 2, closer)
+                    if end < 0:
+                        self.fail()
                 if end >= 0:
                     out.add(style, _math(s[i + 2 : end]))
                     return end + 2
@@ -301,7 +327,11 @@ class _Scanner:
                 if close >= 0:
                     k = _skip_spaces(s, close + 1)
             if k < n and s[k] == "{":
-                j = _group_end(s, k)
+                end = _group_end(s, k, GROUP_WINDOW) if self.lookups_left else -1
+                if end < 0:
+                    self.fail()  # unclosed: keep the text, drop only the command token
+                    return j
+                j = end
             if out.last_char() == " " and j < n:
                 if s[j] in ".,;:)":
                     out.drop_trailing_space()
@@ -316,6 +346,9 @@ class _Scanner:
             return j
         if name in _SPACE_COMMANDS:
             out.add(style, " ")
+        elif name not in _SILENT and not (j < n and s[j] in "{["):
+            out.add(style, name)  # not a command with an argument ("C:\\Users"): keep the word
+            return j
         return _skip_spaces(s, j)  # TeX eats the spaces after a command
 
 
@@ -367,4 +400,5 @@ def cap_segments(segs: Sequence[Segment], limit: int) -> tuple[Segment, ...]:
 
 def latex_plain(text: str, limit: int | None = None) -> str:
     """The cleaned text without any styling."""
-    return "".join(t for _, t in latex_segments(text, limit))
+    plain = "".join(t for _, t in latex_segments(text, limit))
+    return re.sub(r"[ ]*\n\s*", " ", plain)  # line and paragraph breaks are one blank

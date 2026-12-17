@@ -80,13 +80,12 @@ class Citations:
 
     def __init__(self, labels: Mapping[str, str] | None = None) -> None:
         self._labels: dict[str, str] = dict(labels or {})
-        ids = sorted(self._labels, key=len, reverse=True)
+        by_length = sorted(self._labels, key=len, reverse=True)
+        ids = "|".join(re.escape(i) for i in by_length)
+        tail = r"(?![\w-]|[.:/]\w)"
+        # an id already in parentheses collapses into one pair: "(arxiv:..)" -> "(Label)"
         self._pattern = (
-            re.compile(
-                r"(?<![\w:./-])(?:" + "|".join(re.escape(i) for i in ids) + r")(?![\w-]|[.:/]\w)"
-            )
-            if ids
-            else None
+            re.compile(rf"\((?P<a>{ids}){tail}\)|(?<![\w:./-])(?P<b>{ids}){tail}") if ids else None
         )
 
     @classmethod
@@ -128,7 +127,7 @@ class Citations:
         """``text`` with every whole-token paper id (and alt id) replaced by "(Label)"."""
         if self._pattern is None or not isinstance(text, str):
             return text
-        return self._pattern.sub(lambda m: f"({self._labels[m.group(0)]})", text)
+        return self._pattern.sub(lambda m: f"({self._labels[m.group('a') or m.group('b')]})", text)
 
 
 def _letter(n: int) -> str:

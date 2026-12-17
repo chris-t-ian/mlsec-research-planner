@@ -125,7 +125,9 @@ def test_duplicate_ids_first_occurrence_wins_and_alt_ids_share_the_label() -> No
     [
         ("arxiv:2508.21146 proposes a local test", "(Ward et al. 2025) proposes a local test"),
         ("see arxiv:2508.21146.", "see (Ward et al. 2025)."),
-        ("(arxiv:2508.21146)", "((Ward et al. 2025))"),
+        ("(arxiv:2508.21146)", "(Ward et al. 2025)"),
+        ("(see arxiv:2508.21146)", "(see (Ward et al. 2025))"),
+        ("(arxiv:2508.21146v2)", "(arxiv:2508.21146v2)"),
         ("arxiv:2508.211460 differs", "arxiv:2508.211460 differs"),
         ("xarxiv:2508.21146", "xarxiv:2508.21146"),
         ("arxiv:2508.21146v2", "arxiv:2508.21146v2"),
