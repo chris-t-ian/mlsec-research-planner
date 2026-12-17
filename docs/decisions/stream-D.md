@@ -334,3 +334,10 @@ Decisions:
 - Question: select the Report tab also for stopped / failed ends? Choice: yes, filled and selected at every run end (the honest status is the point there); gates keep their tabs.
 - Question: the stop decision already shows the stop banner, the run end then needs one more update for the Report tab (final state is known only then). Choice: `stop(reason, report)` skips only when no report is passed. Cost of it: one extra panel update at a stopped end.
 - Changed assertions: test_progress_order.py::test_stop_and_timeout_end... (banner count 1 -> 2, last view carries the report, the one before does not); ::test_panel_is_updated_only_at_start_gates_and_end (row 12 selected "experiment" -> "report", as the spec table says).
+
+## 2026-12-17 UI P2 item 4: demo starters
+- `app/starters.py` (pure) holds the two Chris strings (dev-01, dev-03, byte-identical, copied from the task) and `starters_for(replay_mode)` (both in "replay", none otherwise). `main.py` `@cl.set_starters` reads `llm.replay_mode` (typed, a ConfigError gives no starters). `cl.Starter(label, message)` only: no icon, no command, no external image (S2/S4).
+- Labels (mine, no "novel"): "Membership inference on synthetic tabular data", "Suffix attack on an SAE safety monitor".
+- A starter click is an ordinary user message, so it takes the normal `on_message` path (rate limit, `handle_idea`, `check_idea`); no new path. Tests compare against constants written out in the test file, check `on_message` hands the exact string to `handle_idea`, and that `check_idea` leaves both strings unchanged.
+- K7 (starters and welcome message coexist): the welcome message code is untouched; not verifiable without a server.
+- Changed assertions: none.

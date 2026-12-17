@@ -27,6 +27,7 @@ from planner_chat import (
     show_panel,
     welcome,
 )
+from starters import starters_for
 
 from mlsec_planner.auth import check_demo_credentials
 from mlsec_planner.config import ConfigError, get_settings
@@ -81,6 +82,16 @@ async def password_auth(username: str, password: str) -> cl.User | None:
 async def on_chat_start() -> None:
     await send_settings()  # the "Developer view" switch (off)
     await welcome()
+
+
+@cl.set_starters
+async def set_starters(user: cl.User | None = None) -> list[cl.Starter]:
+    """Demo starters, only in replay mode (their ideas are the recorded runs)."""
+    try:
+        mode = get_settings().llm.replay_mode
+    except ConfigError:
+        return []
+    return [cl.Starter(label=s.label, message=s.message) for s in starters_for(mode)]
 
 
 @cl.on_settings_update
