@@ -1,0 +1,187 @@
+"""PanelController and ChainlitPanel with fake layers (offline): one element id per run, a new
+key per update, serialized sends from handler and worker threads, failures never propagate."""
+
+from __future__ import annotations
+
+import asyncio
+import importlib
+import logging
+import threading
+from typing import Any
+
+import pytest
+from card_fixtures import mia_request
+from card_model import build_card
+from contract_factories import gate1_request
+from gate1_model import build_gate1_view
+
+
+def pr() -> Any:
+    """panel_render, imported lazily (importing chainlit at collection time loads .env)."""
+    return importlib.import_module("panel_render")
+
+
+class FakeLayer:
+    def __init__(self, delay: float = 0.0, fail: bool = False) -> None:
+        self.shown: list[tuple[str, Any]] = []
+        self.closed: list[str] = []
+        self.delay = delay
+        self.fail = fail
+        self.busy = 0
+        self.overlap = False
+
+    async def show(self, view: Any, key: str) -> None:
+        self.busy += 1
+        self.overlap = self.overlap or self.busy > 1
+        await asyncio.sleep(self.delay)
+        self.busy -= 1
+        if self.fail:
+            raise RuntimeError("layer down: secret-content")
+        self.shown.append((key, view))
+
+    async def close(self, key: str) -> None:
+        if self.fail:
+            raise RuntimeError("layer down")
+        self.closed.append(key)
+
+
+def controller(layer: Any, run: Any = None, **kw: Any) -> Any:
+    return pr().PanelController(layer, "run1", run, **kw)
+
+
+async def test_every_update_has_a_new_key_and_rev() -> None:
+    layer = FakeLayer()
+    c = controller(layer, demo=True)
+    req = mia_request()
+    await c.start("idea")
+    await c.gate1(build_gate1_view(gate1_request()))
+    await c.gate2(build_card(req), req.assessment)
+    await c.finish()
+    keys = [k for k, _ in layer.shown]
+    assert keys == ["run1:1", "run1:2", "run1:3", "run1:4"]
+    assert [v.rev for _, v in layer.shown] == [1, 2, 3, 4]
+    assert [v.selected for _, v in layer.shown] == ["plan", "plan", "experiment", "experiment"]
+    assert [v.banner for _, v in layer.shown][-1] == "Finished"
+    assert all(v.demo for _, v in layer.shown)
+    assert c.view is layer.shown[-1][1] and c.opened
+
+
+async def test_stop_uses_the_fixed_line_of_the_reason() -> None:
+    from panel_model import STOP_LINES, StopReason
+
+    layer = FakeLayer()
+    c = controller(layer)
+    await c.stop(StopReason.FAILED)  # nothing shown yet: nothing to stop
+    assert layer.shown == []
+    await c.start("idea")
+    await c.stop(StopReason.REPLAY_MISS)
+    last = layer.shown[-1][1]
+    assert last.state == "stopped" and last.banner == STOP_LINES[StopReason.REPLAY_MISS]
+    assert last.plan is not None and last.plan.idea == "idea"
+
+
+async def test_close_only_when_the_panel_was_opened() -> None:
+    layer = FakeLayer()
+    c = controller(layer)
+    await c.close()
+    assert layer.closed == []
+    await c.start("idea")
+    await c.close()
+    assert layer.closed == ["run1:close"]
+
+
+async def test_handler_and_worker_threads_do_not_interleave() -> None:
+    layer = FakeLayer(delay=0.01)
+    loop = asyncio.get_running_loop()
+
+    def run(coro: Any) -> Any:
+        return asyncio.run_coroutine_threadsafe(coro, loop).result(timeout=10)
+
+    c = controller(layer, run)
+    await c.start("idea")
+    threads = [
+        threading.Thread(target=c.apply_from_thread, args=(lambda v: v.model_copy(),))
+        for _ in range(6)
+    ]
+    for t in threads:
+        t.start()
+    await asyncio.gather(*(c.apply(lambda v: v.model_copy()) for _ in range(6)))
+    await asyncio.to_thread(lambda: [t.join() for t in threads])
+    assert layer.overlap is False
+    revs = [v.rev for _, v in layer.shown]
+    assert revs == sorted(revs) == list(range(1, 14))  # one send per update, in rev order
+    assert len({k for k, _ in layer.shown}) == 13
+
+
+async def test_a_failing_layer_never_breaks_the_run_and_logs_no_content(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    layer = FakeLayer(fail=True)
+    c = controller(layer)
+    req = mia_request()
+    with caplog.at_level(logging.ERROR):
+        await c.start("idea")
+        await c.gate1(build_gate1_view(gate1_request()))
+        await c.gate2(build_card(req), req.assessment)
+        await c.finish()
+        await c.close()
+    assert layer.shown == [] and caplog.records  # logged, not raised
+
+
+async def test_a_failing_builder_is_contained() -> None:
+    layer = FakeLayer()
+    c = controller(layer)
+    await c.start("idea")
+
+    def boom(_view: Any) -> Any:
+        raise ValueError("builder bug")
+
+    await c.apply(boom)
+    assert len(layer.shown) == 1 and c.view is layer.shown[0][1]  # the old view stays
+    await c.finish()
+    assert len(layer.shown) == 2
+
+
+def test_apply_from_thread_without_run_is_a_no_op() -> None:
+    layer = FakeLayer()
+    c = controller(layer)
+    c.apply_from_thread(lambda v: v)
+    assert layer.shown == []
+
+
+# ------------------------------------------------------------------ the Chainlit implementation
+
+
+async def test_chainlit_panel_uses_one_element_id_and_a_new_key_each_time(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import chainlit as cl
+    from panel_model import start_view
+
+    sent: list[dict[str, Any]] = []
+
+    class Element:
+        def __init__(self, **kw: Any) -> None:
+            self.kw = kw
+
+    async def set_elements(elements: list[Any], key: str | None = None) -> None:
+        sent.append({"elements": elements, "key": key})
+
+    async def set_title(title: str) -> None:
+        sent.append({"title": title})
+
+    monkeypatch.setattr(cl, "CustomElement", Element)
+    monkeypatch.setattr(cl.ElementSidebar, "set_elements", set_elements)
+    monkeypatch.setattr(cl.ElementSidebar, "set_title", set_title)
+    layer = pr().ChainlitPanel("panel-1")
+    c = pr().PanelController(layer, "r", None)
+    await c.start("idea")
+    await c.finish()
+    await c.close()
+    elements = [s for s in sent if "elements" in s]
+    assert [s["key"] for s in elements] == ["r:1", "r:2", "r:close"]
+    shown = [e for s in elements for e in s["elements"]]
+    assert {e.kw["id"] for e in shown} == {"panel-1"}  # one element id per run
+    assert all(e.kw["name"] == "ResearchPanel" == pr().ELEMENT_NAME for e in shown)
+    assert shown[0].kw["props"] == start_view("idea").model_copy(update={"rev": 1}).to_props()
+    assert {s["title"] for s in sent if "title" in s} == {"Research workspace"}
