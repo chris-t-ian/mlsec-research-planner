@@ -322,3 +322,150 @@ async def test_other_elements_do_not_remove_the_panel_element(
     assert not any("removed" in ev for ev in events)
     await c.close()
     assert [ev for ev in events if "removed" in ev] == [{"removed": "research-panel"}]
+
+
+# ------------------------------------------------------------------ the live stepper (P2)
+
+
+class StepClock(FakeClock):
+    """Fake clock whose sleep yields to the loop, so concurrent waiters interleave."""
+
+    async def sleep(self, seconds: float) -> None:
+        target = self.now + seconds
+        self.sleeps.append(seconds)
+        await asyncio.sleep(0.03)
+        self.now = max(self.now, target)
+
+
+class Stepper:
+    """A mutable stand-in for ``PhaseTracker.snapshot``."""
+
+    def __init__(self) -> None:
+        self.n = 0
+
+    def __call__(self) -> Any:
+        from phase_model import PhaseItem
+
+        return (PhaseItem(key="plan", label="Plan", status="running", note=f"round {self.n}"),)
+
+
+def _threaded_run(loop: asyncio.AbstractEventLoop) -> Any:
+    def run(coro: Any) -> Any:
+        return asyncio.run_coroutine_threadsafe(coro, loop).result(timeout=10)
+
+    return run
+
+
+async def _settle() -> None:
+    for _ in range(20):
+        await asyncio.sleep(0.005)
+
+
+async def test_stepper_updates_coalesce_to_the_newest_view_after_the_gap() -> None:
+    layer, clock, stepper = FakeLayer(), StepClock(), Stepper()
+    loop = asyncio.get_running_loop()
+    c = controller(
+        layer, _threaded_run(loop), min_gap_s=1.2, clock=clock, sleep=clock.sleep, phases=stepper
+    )
+    await c.start("idea")
+    assert [v.phases[0].note for _, v in layer.shown] == ["round 0"]
+
+    def burst() -> None:
+        for n in range(1, 11):  # ten changes from a worker thread inside the gap
+            stepper.n = n
+            c.phases_changed()
+
+    await asyncio.to_thread(burst)
+    await _settle()
+    assert len(layer.shown) == 2  # never a queue: one send for the whole burst
+    assert layer.shown[-1][1].phases[0].note == "round 10"  # the newest view
+    assert layer.shown[-1][0] == "run1:2"
+    assert clock.sleeps and max(clock.sleeps) <= 1.2 + 1e-9
+
+    stepper.n = 11  # after the send a new change is a new (single) update
+    await asyncio.to_thread(c.phases_changed)
+    await _settle()
+    assert [v.phases[0].note for _, v in layer.shown][-1] == "round 11"
+    assert len(layer.shown) == 3
+
+
+async def test_a_stepper_update_does_not_delay_a_gate_update_beyond_the_gap() -> None:
+    layer, clock, stepper = FakeLayer(), StepClock(), Stepper()
+    loop = asyncio.get_running_loop()
+    c = controller(
+        layer, _threaded_run(loop), min_gap_s=1.2, clock=clock, sleep=clock.sleep, phases=stepper
+    )
+    await c.start("idea")
+    stepper.n = 1
+    await asyncio.to_thread(c.phases_changed)  # a stepper flush now waits for the gap ...
+    stepper.n = 2
+    t0 = clock.now
+    assert c._phase_pending
+    req = mia_request()
+    await c.gate2(build_card(req), req.assessment)  # ... the gate does not queue behind it
+    assert clock.now - t0 <= 1.2 + 1e-9  # at most the one gap since the previous send
+    gate = layer.shown[-1][1]
+    assert gate.selected == "experiment" and gate.phases[0].note == "round 2"  # newest stepper
+    await _settle()
+    assert len(layer.shown) == 2  # the flush found its view already sent: no extra update
+
+
+async def test_stepper_update_alone_keeps_the_selected_tab_key_gates_change_it() -> None:
+    layer, stepper = FakeLayer(), Stepper()
+    loop = asyncio.get_running_loop()
+    c = controller(layer, _threaded_run(loop), phases=stepper)
+    await c.start("idea")
+    await c.gate1(build_gate1_view(gate1_request()))
+    key_after_gate = layer.shown[-1][1].select_rev
+    stepper.n = 5
+    await asyncio.to_thread(c.phases_changed)
+    await _settle()
+    assert layer.shown[-1][1].rev == 3 and layer.shown[-1][1].select_rev == key_after_gate
+    await c.decided("Searching the literature")  # banner only: the user's tab stays
+    assert layer.shown[-1][1].select_rev == key_after_gate
+    req = mia_request()
+    await c.gate2(build_card(req), req.assessment)  # a new artefact: the key changes
+    assert layer.shown[-1][1].select_rev == layer.shown[-1][1].rev
+
+
+async def test_stepper_failures_are_contained_and_nothing_is_sent_before_the_start(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    layer, stepper = FakeLayer(), Stepper()
+    loop = asyncio.get_running_loop()
+    c = controller(layer, _threaded_run(loop), phases=stepper)
+    await asyncio.to_thread(c.phases_changed)  # no view yet
+    await _settle()
+    assert layer.shown == []
+    await c.start("idea")
+    layer.fail = True
+    stepper.n = 3
+    with caplog.at_level(logging.ERROR):
+        await asyncio.to_thread(c.phases_changed)
+        await _settle()
+    assert caplog.records
+    layer.fail = False
+    stepper.n = 4
+    await asyncio.to_thread(c.phases_changed)  # pending flag was released: updates go on
+    await _settle()
+    assert layer.shown[-1][1].phases[0].note == "round 4"
+
+
+def test_props_carry_the_stepper_json_safe_and_under_the_cap() -> None:
+    import json
+
+    from panel_model import MAX_PROPS_BYTES, PanelView
+    from phase_model import PhaseTracker
+
+    t = PhaseTracker()
+    t.feed("started", "planner", {"pivot": 1}, None)
+    view = PanelView(phases=t.snapshot())
+    props = view.to_props()
+    assert json.loads(json.dumps(props)) == props
+    assert [p["key"] for p in props["phases"]] == [
+        "plan", "search", "verdict", "design", "review", "report",
+    ]  # fmt: skip
+    assert props["phases"][0] == {
+        "key": "plan", "label": "Plan", "status": "running", "note": "refinement 1 of 2",
+    }  # fmt: skip
+    assert len(json.dumps(props).encode()) < MAX_PROPS_BYTES

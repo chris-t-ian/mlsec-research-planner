@@ -457,6 +457,18 @@ async def test_gate_message_is_the_last_row_below_the_waiting_status(
             assert copy  # the text copy is above the status
 
 
+def without_stepper_only_updates(shown: list[tuple[str, Any]]) -> list[tuple[str, Any]]:
+    """Drop the updates that changed only the live stepper (P2): what is left are the updates
+    of spec section 8 rows 2, 4, 5, 8, 10, 11, 12 to 14 that this test pins."""
+    ignore = {"rev": 0, "phases": (), "select_rev": 0}
+    kept: list[tuple[str, Any]] = []
+    for key, view in shown:
+        if kept and kept[-1][1].model_copy(update=ignore) == view.model_copy(update=ignore):
+            continue
+        kept.append((key, view))
+    return kept
+
+
 async def test_panel_is_updated_only_at_start_gates_and_end(
     monkeypatch: pytest.MonkeyPatch, wire: Wire
 ) -> None:
@@ -464,10 +476,11 @@ async def test_panel_is_updated_only_at_start_gates_and_end(
 
     _run_scripted(monkeypatch, wire, developer=False)
     await chat.handle_idea("An idea about adversarial robustness of probes")
-    views = FakePanelLayer.shown
-    keys = [k for k, _ in views]
+    keys = [k for k, _ in FakePanelLayer.shown]
     assert len({k.split(":")[0] for k in keys}) == 1  # one run id
-    assert keys == [f"{keys[0].split(':')[0]}:{n}" for n in range(1, 9)]  # new key every time
+    # new key every time (stepper-only updates included)
+    assert keys == [f"{keys[0].split(':')[0]}:{n}" for n in range(1, len(keys) + 1)]
+    views = without_stepper_only_updates(FakePanelLayer.shown)
     assert [(v.state, v.banner, v.selected) for _, v in views] == [
         ("running", "Planning the research", "plan"),  # row 2
         ("waiting", "Waiting for your decision", "plan"),  # row 4
@@ -528,7 +541,7 @@ async def _panel_after(
     _run_scripted(monkeypatch, wire, developer=False)
     wire.choices = choices
     await chat.handle_idea("An idea about adversarial robustness of probes")
-    return [v for _, v in FakePanelLayer.shown]
+    return [v for _, v in without_stepper_only_updates(FakePanelLayer.shown)]
 
 
 async def test_decision_updates_the_panel_once_with_a_fixed_banner(
@@ -605,3 +618,28 @@ async def test_stop_and_timeout_end_with_the_fixed_line_not_finished(
     status = [d for k, d in wire.events if d["name"] == "Status" and k != "delete"]
     assert status[-1]["output"] == "Stopped before it finished." and status[-1]["isError"]
     assert "Finished." not in [d["output"] for d in status]
+
+
+async def test_the_panel_carries_the_live_stepper_from_events_gates_and_the_end(
+    monkeypatch: pytest.MonkeyPatch, wire: Wire
+) -> None:
+    import planner_chat as chat
+
+    _run_scripted(monkeypatch, wire, developer=False)
+    await chat.handle_idea("An idea about adversarial robustness of probes")
+    views = [v for _, v in FakePanelLayer.shown]
+    assert all(len(v.phases) == 6 for v in views)
+    waiting = [v for v in views if v.banner == "Waiting for your decision"]
+    assert waiting[0].phases[0].status == "waiting"  # Gate 1 without a verdict: plan waits
+    assert [p.status for p in waiting[-1].phases][-2:] == ["waiting", "pending"]  # Gate 2
+    assert {p.status for p in views[-1].phases} == {"done"}  # completed run
+    assert views[-1].state == "done"
+
+
+async def test_a_stopped_run_stops_one_phase_in_the_panel(
+    monkeypatch: pytest.MonkeyPatch, wire: Wire
+) -> None:
+    views = await _panel_after(monkeypatch, wire, {"Gate1": "stop"})
+    stopped = [p for p in views[-1].phases if p.status == "stopped"]
+    assert [p.key for p in stopped] == ["plan"]
+    assert views[-1].state == "stopped"
