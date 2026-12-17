@@ -674,3 +674,6 @@
 - Review fix-3 + rename + sources tail (fce4ca7, 9d3312f, 674725a): MERGE (persist=False so no stale panel in reopened threads; id per websocket session; nits: close() delete without thread filter (no-op today), title test checks sent value, decision log misses 3b/3c assertions). MERGED e1078b6. Main 2324 passed.
 - Browser on e1078b6: dev-01 and dev-03, panel open at every gate (incl. dev-01 Gate 2), no h-scroll, no links/images, no page errors, history OK, title "Workspace", no "Used" prefix, status text visible. Replay check: dev-01 24/24, dev-03 18/18, $0, 0 network. P1 DONE (pending Chris's glance at screenshots).
 - P2 started: item 1 (live stepper) delegated to stream-d as its own package (spec specs/2026-12-18-stream-d-ui-p2.md).
+- stream-d stepper fixes 4f51e2a (drop rule stricter, round seed from settings, _ended flag): re-review MERGE. MERGED 7f5c78e; main 2347 passed.
+- Chris: P2 order approved (stepper, citations/LaTeX, progress cards, Report tab, SVG diagrams, starters with dev-01/dev-03 texts). Progress cards approved with change: the search card title must not carry the verdict ("Literature search - 3 rounds - 112 papers").
+- Citations/LaTeX spec specs/2026-12-18-stream-d-ui-p2-citations.md (PaperRef from graph state judge_context in app/, no core change; stop rule otherwise). Delegated.
