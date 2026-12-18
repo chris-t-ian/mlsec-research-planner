@@ -204,6 +204,11 @@ def test_errors_and_serialized_objects_are_masked_at_export(no_network: None) ->
     exported = repr([dict(s.attributes or {}) for s in spans])
     assert "provider said: bad key [REDACTED]" in exported  # error text exported, masked
     assert OPENROUTER_KEY not in exported
+    statuses = [s.status.description or "" for s in spans]
+    assert any("provider said: bad key [REDACTED]" in d for d in statuses)
+    assert not any(OPENROUTER_KEY in d for d in statuses)
+    events = repr([(e.name, dict(e.attributes or {})) for s in spans for e in s.events])
+    assert OPENROUTER_KEY not in events
 
 
 def test_mask_span_attributes_patches_only_changed_strings() -> None:

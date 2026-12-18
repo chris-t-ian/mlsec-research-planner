@@ -122,6 +122,22 @@ def _otel_span_masker(secrets: tuple[str, ...]) -> Any:
     return mask_otel_spans
 
 
+def _masking_handler_class(secrets: tuple[str, ...]) -> Any:
+    """Langfuse CallbackHandler whose error status text is masked where it is created: the
+    OTel span status (`Status(ERROR, description=...)`) is exported as is and cannot be
+    patched by `mask_otel_spans`. Residual: a LangChain ToolMessage with status "error" sets
+    the status from its content directly (our tool texts come from the source wrappers,
+    which redact secrets already)."""
+    from langfuse.langchain import CallbackHandler
+
+    class MaskingCallbackHandler(CallbackHandler):  # type: ignore[misc]
+        def _get_error_level_and_status_message(self, error: BaseException) -> Any:
+            level, message = super()._get_error_level_and_status_message(error)
+            return level, mask_payload(message, secrets)
+
+    return MaskingCallbackHandler
+
+
 @dataclass
 class RunTracer:
     """Per-run tracing handle. `client` needs `flush()`; `handler_factory` builds a fresh
@@ -190,7 +206,8 @@ def make_run_tracer(
     assert public_key is not None and secret_key is not None  # disabled_reason checked both
     try:
         from langfuse import Langfuse
-        from langfuse.langchain import CallbackHandler
+
+        handler_class = _masking_handler_class(secrets)
 
         client = Langfuse(
             public_key=public_key,
@@ -208,7 +225,7 @@ def make_run_tracer(
         return None
     return RunTracer(
         client=client,
-        handler_factory=lambda: CallbackHandler(public_key=public_key),
+        handler_factory=lambda: handler_class(public_key=public_key),
         flush_timeout_s=settings.tracing.flush_timeout_s,
         tags=tuple(tags),
     )
