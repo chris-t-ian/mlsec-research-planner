@@ -454,7 +454,8 @@ def test_failed_case_does_not_stop_the_others(
     for run in payload["runs"]:
         assert run["metrics"]["faithfulness"]["status"] == "ok"
         prec = run["metrics"]["contextual_precision"]
-        assert prec["status"] == "error" and prec["error"] == "GuardedLLMCallError"
+        assert prec["status"] == "error"
+        assert prec["error"] == "GuardedLLMCallError: fake failure"  # LLMCallError text kept
         assert prec["cost_usd"] > 0  # the failed attempt is still counted
     assert payload["overall"]["contextual_precision"]["n_runs"] == 0
 
@@ -503,3 +504,26 @@ def test_budget_exceeded_inside_measure_stops_the_run(
     assert payload["spent_usd"] == pytest.approx(7100 / 1e6)
     assert payload["spent_usd"] <= 0.0075
     assert payload["overall"]["faithfulness"]["n_runs"] == 0
+
+
+class _HTTPError(Exception):
+    def __init__(self, status_code: int) -> None:
+        super().__init__(f"secret prompt text sk-or-v1-{'x' * 20}")
+        self.status_code = status_code
+
+
+def test_error_detail_keeps_llm_message_and_http_status() -> None:
+    try:
+        try:
+            raise _HTTPError(400)
+        except _HTTPError as cause:
+            raise LLMCallError("LLM call for Verdicts failed (BadRequestError)") from cause
+    except LLMCallError as exc:
+        detail = script.error_detail(exc)
+    assert detail == "LLMCallError: LLM call for Verdicts failed (BadRequestError) [HTTP 400]"
+
+
+def test_error_detail_other_exceptions_keep_only_the_type() -> None:
+    # their text may echo prompt or passage content
+    detail = script.error_detail(ValueError("passage text sk-or-v1-abcdefabcdefabcdef"))
+    assert detail == "ValueError"

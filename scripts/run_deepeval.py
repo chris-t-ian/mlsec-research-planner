@@ -79,7 +79,7 @@ from mlsec_planner.config import (
     get_settings,
 )
 from mlsec_planner.contracts import LLMCall
-from mlsec_planner.llm import ChatStructuredLLM, LLMConfigError, get_chat_model
+from mlsec_planner.llm import ChatStructuredLLM, LLMCallError, LLMConfigError, get_chat_model
 
 logger = logging.getLogger("run_deepeval")
 
@@ -419,6 +419,22 @@ class GraderError(RuntimeError):
     pass
 
 
+def error_detail(exc: BaseException) -> str:
+    """Type name, plus for LLMCallError its message (secret- and prompt-free by contract; it
+    names the cause class) and the HTTP status of the first cause that has one. Other
+    exceptions keep only their type name: their text may echo prompt or passage content."""
+    detail = type(exc).__name__
+    if isinstance(exc, LLMCallError):
+        detail += f": {exc}"
+    cause: BaseException | None = exc.__cause__
+    while cause is not None:
+        status = getattr(cause, "status_code", None)
+        if isinstance(status, int):
+            return f"{detail} [HTTP {status}]"
+        cause = cause.__cause__
+    return detail
+
+
 def default_llm_factory(settings: Settings, model: str) -> LLMClientDeps:
     """ChatStructuredLLM on models.eval_judge: OpenRouter base URL, timeout, tenacity retries
     (llm.py). Never through the demo replay store, never with a fallback model."""
@@ -566,12 +582,11 @@ def score_runs(
                     status="skipped", reason="max-total reached", cost_usd=grader.spent - before
                 )
             except Exception as exc:  # one failed case never stops the others
-                logger.warning(
-                    "%s r%d %s failed (%s)", rc.item_id, rc.repeat, name, type(exc).__name__
-                )
+                detail = error_detail(exc)
+                logger.warning("%s r%d %s failed (%s)", rc.item_id, rc.repeat, name, detail)
                 logger.debug("metric failed", exc_info=True)
                 metrics[name] = MetricResult(
-                    status="error", error=type(exc).__name__, cost_usd=grader.spent - before
+                    status="error", error=detail, cost_usd=grader.spent - before
                 )
         by_source: dict[str, int] = {}
         for t in rc.tools_called:
