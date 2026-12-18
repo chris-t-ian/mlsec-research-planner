@@ -709,3 +709,5 @@
 - a43b090 matplotlib added to the `eval` dependency group (Intel lock OK, numpy 1.26.4 kept).
 - Specs docs/orchestrator/specs/2026-12-18-stream-e-deepeval.md (C, no paid call, contextual precision / tool correctness only from existing labels, else stop) and 2026-12-18-stream-e-plots.md (E). Committed cefb9c5.
 - Two agents started (Chris: max 2), each in its own worktree: E1 DeepEval, E2 plots. Test-set eval A and held-out critic eval B wait for Chris (autonomy B7: no test-set runs without his go).
+- First attempt failed: Agent worktree isolation puts worktrees under .claude/worktrees/, where the deny rule Edit(**/.claude/**) blocks every write; E2 stopped correctly, E1 stopped by me. No commits on either. Re-spawned in sibling worktrees mlsec-planner-E1 (stream-e1) and mlsec-planner-E2 (stream-e2) from db1884a. Leftover: two empty worktrees under .claude/worktrees/ (branches worktree-agent-*) -> removal is Chris's (worktree/branch deletion).
+- E2 notes: critic replay JSONs exist in runs/critic_o3/ (Dec 14); ruling: critic figure shows counts/rates, no CIs. Data note: expected-paper retrieval 1.0 (143923) vs 0.917 (175631) while citation rose 0.5 -> 0.75.
