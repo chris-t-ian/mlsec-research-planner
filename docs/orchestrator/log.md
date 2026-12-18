@@ -766,3 +766,10 @@
   names, "closest") plus some real unsupported claims (e.g. dev-01 r1: TVAE/Adult tested).
   README limitation updated (lower bound). Langfuse skill installed at
   ~/.claude/skills/langfuse from github.com/langfuse/skills @ e2b82c9 (read before install).
+- 2026-12-18 Langfuse keys in .env (Chris). Free checks: settings load both keys, base_url EU,
+  tracer built, auth_check True; smoke-test span "tracing-smoke-test" sent (trace id
+  2c9d34db6d8b0943fe328571c9bf93fd, no LLM call). Live traced planner run still to do (paid,
+  ~$0.02; day cap already used by evals A/B). Agent worktrees under .claude/worktrees: both at
+  cefb9c5, 0 commits not on main, 0 uncommitted changes; removal is Chris's.
+  Eval A started (direct, test set, 54 runs, --max-total 1.50); usage before 18.7167 (third
+  small gap today, 0.0145 since the last ledger row).
