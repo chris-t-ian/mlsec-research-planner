@@ -726,3 +726,8 @@
   GuardedLLMCallError within ~0.4 s each, billed $0.0000 (ledger row complete). Cause not
   recorded; run_deepeval now keeps the LLMCallError text and HTTP status. Probe next: dev-01
   only, --max-total 0.05, out runs/eval/20261215-175631/probe.
+- 2026-12-18 Probes (all billed $0.0000, ledger rows complete): probe (cap 0.05) stopped by the
+  per-case pre-check; second write to probe/ refused at setup (output exists); probe2 (dev-01,
+  cap 0.15): every grader call HTTP 403 OpenAIPermissionDeniedError. OpenRouter refuses
+  openai/gpt-5.4-nano-20260317 for this key (org allowlist / provider or data policy, as with
+  gpt-oss-120b on Dec 16). Not fixable in code; DeepEval paused, asked Chris.
