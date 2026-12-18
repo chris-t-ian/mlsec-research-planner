@@ -25,14 +25,14 @@ mode replays recorded runs offline.
 - Everything is one chat stream: plan, ~100 progress steps (3 rounds x 3 workers + merges +
   judge steps), gate messages with buttons, the card (markdown + Plotly pipeline diagram +
   tables: Design, Parameters, Evidence for the verdict, Critic checks), the report.
-- Problems found: gate messages and progress were in different parts of the page (the second
+- Problems found: The current solution does not provide a good overview and it is not very interactive/UI friendly.
+  Gate messages and progress were in different parts of the page (the second
   Gate 1 appeared far above the progress, so the app looked hung); the long step list makes
   the page feel finished at the top while work continues below; no clear "what is it doing
   now"; the old project name "ML Privacy & Security Research Assistant" is still in the header;
   reopened chats are read-only. A short-term fix (time order, collapsed phases, live status
   line) is in progress and is not the redesign. One can see too much info about the pipeline process. For debugging and while developing that is good but things like showing "Gate 1 · pivot 0 · pivots left 2" or the title "mia-tvae-adult-cpu-k10" do not really help the user. Also the parameters selected are not really transparent to the user.
-- Idea from me: a sidebar on the right (e.g. live progress or the current plan / verdict /
-  card next to the conversation).
+- Idea from me: a sidebar on the right (e.g. the current plan / verdict / card next to the conversation).
 
 ## Hard constraints
 - Deadline: graded live walkthrough on Dec 23, 2026; target done Dec 20; Dec 21-22 rehearsal
@@ -54,9 +54,8 @@ mode replays recorded runs offline.
 ## What I want from this chat
 1. Two or three UI concepts (e.g. chat + right sidebar for live progress, chat + sidebar for
    the current artefact (plan -> verdict -> card), a stepper/timeline layout), each with a
-   rough ASCII or simple mockup, what moves where, and how a 3-minute run and the two gates
-   feel to a viewer in a live walkthrough.
-2. For each: what it costs in Chainlit terms (which primitives, any custom element), risks,
+   rough ASCII or simple mockup, what moves where.
+2. For each: what it costs (which primitives, any custom element), risks,
    and what can be cut.
 3. Your recommendation for this deadline.
 4. Then, for the chosen concept, a spec I can hand to Claude Code: goal, screens/states (idle,
