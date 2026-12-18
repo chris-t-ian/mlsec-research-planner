@@ -70,6 +70,7 @@ pinned in `config/settings.yaml`.
 | `uv run --group eval python scripts/run_deepeval.py --run-dir runs/eval/<stamp> --max-total 0.30 --dry-run` | DeepEval faithfulness and contextual precision on a stored eval run (drop `--dry-run` to run) | paid |
 | `uv run python scripts/replay_judge.py ... --dry-run` | judge only, on stored contexts | paid |
 | `uv run python scripts/replay_critic_o3.py ... --dry-run` | overclaim check on planted errors | paid |
+| `uv run just app` with `LANGFUSE_PUBLIC_KEY` / `LANGFUSE_SECRET_KEY` in `.env` | Langfuse tracing of each run (nodes, LLM calls, tokens; secrets masked; off in demo mode and for test-set evals; `--no-trace` in the scripts) | free tier |
 | `uv run python scripts/openrouter_usage.py` | key usage and limit | free |
 
 ## Security
