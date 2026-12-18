@@ -780,3 +780,16 @@
   citation with verified quote 61.0% [38.1, 82.9] (14 items); design reached 96.3% [88.9, 100]; mean cost/run $0.018.
 - Weak items: test-03 and test-16 at 0% verdict accuracy, test-05 and test-06 at 33%. No tuning on test results.
 - Billed 0.7824 (usage 18.7167 -> 19.4991); measured (price-table estimate) 0.9801. Ledger row completed.
+
+## 2026-12-18 traced live run (Langfuse check)
+- run_planner_e2e.py dev-01, budget 0.15, both gates auto-approved, tracing on. Exit 0, status completed,
+  Gate 2 reached, 18 LLM calls, measured $0.0227. State runs/e2e/20261218-205723.json.
+- OpenRouter usage lags: 19.5058 right after the run, 19.5176 about 40 min later; ledger uses the later read
+  (billed 0.0153). Gap between eval A's after reading and this run's before reading: 0.0032 (probably eval A
+  lag; under B6).
+- Langfuse (queried with the Python client, session e2e-dev-01-20261218-205723): 3 traces in the session
+  (one per graph invocation: start, resume after Gate 1, resume after Gate 2), all roots "research-planner";
+  113 observations, 18 GENERATIONs = 18 LLM calls, all nested under chains; models deepseek-v4-flash x15,
+  gemini-3.5-flash-lite x2 (judge), gemini-3.1-flash-lite x1 (critic); 0 error-level observations.
+  Secret scan over all observation fields: 0 hits for the 4 configured secret values, no "sk-or-v1"/"sk-lf-".
+- Langfuse's own cost estimate (0.0109) differs from ours; it uses its own price table and undated model names.
