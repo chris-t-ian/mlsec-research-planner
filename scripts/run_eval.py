@@ -21,7 +21,8 @@ mean cost; overall values with a 95 % cluster-bootstrap CI (items resampled, the
 each chosen item; --seed, --resamples) and n items / n runs. A run whose judge ran but gave no
 assessment is a judge failure: listed, left out of the accuracy and citation denominators.
 Test sets: a benchmark file whose name starts with "test" is refused unless --allow-test-set
-(Chris only). Not part of the test suite.
+(Chris only). Langfuse traces (one session per run id, tags eval + stamp) when tracing is on,
+unless --no-trace; test-set runs are never traced. Not part of the test suite.
 """
 
 from __future__ import annotations
@@ -29,6 +30,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import datetime as dt
+import functools
 import importlib.util
 import itertools
 import json
@@ -61,6 +63,7 @@ from mlsec_planner.llm_replay import RunReplayStore, StagedReplayStore, commit_s
 from mlsec_planner.retrieval.strategies import RetrievalDeps
 from mlsec_planner.tools.sources.ids import normalize_paper_id
 from mlsec_planner.tools.sources.local_kb import LocalKBConfigError
+from mlsec_planner.tracing import make_run_tracer
 
 logger = logging.getLogger("run_eval")
 
@@ -530,6 +533,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--allow-test-set", action="store_true", help="Chris only")
     parser.add_argument("--dry-run", action="store_true", help="plan and worst case; no calls")
     parser.add_argument(
+        "--no-trace",
+        action="store_true",
+        help="no Langfuse traces even when tracing.enabled (settings.yaml) and keys are set",
+    )
+    parser.add_argument(
         "--summarize-only",
         type=Path,
         default=None,
@@ -665,6 +673,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     if plan.warning:
         print(f"warning: {plan.warning}", file=sys.stderr)
     e2e = bakeoff._load_e2e()
+    graph_runner = e2e.run_graph
+    # Test-set runs are never traced: their idea texts and outputs stay off Langfuse Cloud.
+    no_trace = args.no_trace or is_test_set(args.benchmark)
+    tracer = None if no_trace else make_run_tracer(settings, tags=["eval", stamp])
+    if tracer is not None:
+        graph_runner = functools.partial(e2e.run_graph, tracer=tracer)
     print(f"eval: {len(items)} items x {args.repeats} repeats, out {out}")
     try:
         records = run_eval(
@@ -675,7 +689,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             max_total=args.max_total,
             out=out,
             wiring_factory=default_wiring_factory(chosen),
-            graph_runner=e2e.run_graph,
+            graph_runner=graph_runner,
             stamp=stamp,
             seed=args.seed,
             n_resamples=args.resamples,

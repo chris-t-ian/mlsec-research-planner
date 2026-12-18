@@ -29,6 +29,7 @@ from mlsec_planner.contracts import (
     PaperRef,
     PlannerState,
 )
+from mlsec_planner.tracing import RunTracer
 
 logger = logging.getLogger("app.planner")
 
@@ -111,14 +112,18 @@ async def run_planner(
     offload: Offload = asyncio.to_thread,
     run_id: str | None = None,
     on_papers: OnPapers | None = None,
+    tracer: RunTracer | None = None,
 ) -> PlannerState:
-    """Build the wiring, run the graph and always close the wiring."""
+    """Build the wiring, run the graph and always close the wiring. With a `tracer` the run
+    is traced to Langfuse (session id = run id) and flushed at the end."""
     run_id = run_id or new_run_id()
     state = initial_state(settings, run_id=run_id, idea=idea)
     wiring = await offload(wiring_factory, settings, checkpoint_path(run_id))
     try:
         graph = build_graph(wiring.deps)
-        config = {"configurable": {"thread_id": run_id}}
+        config: dict[str, Any] = {"configurable": {"thread_id": run_id}}
+        if tracer is not None:
+            config = tracer.run_config(config, run_id)
         return await drive_graph(
             graph,
             state,
@@ -130,3 +135,5 @@ async def run_planner(
         )
     finally:
         wiring.close()
+        if tracer is not None:
+            await offload(tracer.flush)
