@@ -793,3 +793,14 @@
   gemini-3.5-flash-lite x2 (judge), gemini-3.1-flash-lite x1 (critic); 0 error-level observations.
   Secret scan over all observation fields: 0 hits for the 4 configured secret values, no "sk-or-v1"/"sk-lf-".
 - Langfuse's own cost estimate (0.0109) differs from ours; it uses its own price table and undated model names.
+
+## 2026-12-18 DeepEval on eval A (Chris's go, $0.50 hard stop over all passes)
+- Chris on the small usage gaps today: "I don't think they were mine but maybe the prices are not accurate
+  anymore. But it's ok." Accepted; under B6.
+- Report-case faithfulness skipped (1.00 on every dev run, least informative; did not fit under $0.50 with the rest).
+- Contextual precision 0.380 [0.247, 0.528] (14 items, 42 runs), stop done, billed 0.1928.
+- Faithfulness core strict 0.255 [0.185, 0.330] (18 items, 53 runs), stop done, billed 0.1047.
+- Faithfulness core default 0.972 [0.945, 0.992] (17 items, 48 runs), STOPPED AT CAP (48 of 53 runs scored), billed 0.0787.
+- Total billed 0.3762; day 1.4834; total 2.4339 of 3.00.
+- Figures: docs/figures/compare.png (dev vs test), critic_o3.png (shipped prompt: dev 20261214-164925 vs held-out).
+  v1.3 dev run not used in the figure (v1.3 rejected). README Results section added (6ec9def).

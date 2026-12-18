@@ -123,9 +123,17 @@ changed in response.
 
 No CIs here: 7 planted items x 3 repeats each is too few to resample meaningfully.
 
-**LLM-graded (DeepEval, supplementary)**: contextual precision on the test run is 0.38
-[0.25, 0.53] (14 ideas, 42 runs; dev 0.24). See "LLM grading is supplementary" under
-Limitations for what this metric does and does not measure.
+**LLM-graded (DeepEval, supplementary; grader claude-haiku-5.5)** on the test run:
+
+| metric | dev | test |
+|---|---|---|
+| contextual precision | 0.24 [0.10, 0.39] | 0.38 [0.25, 0.53] (14 ideas, 42 runs) |
+| faithfulness, judge's core claims, default | n/a | 0.97 [0.95, 0.99] (17 ideas, 48 runs) |
+| faithfulness, judge's core claims, strict | 0.31 [0.20, 0.42] | 0.26 [0.19, 0.33] (18 ideas, 53 runs) |
+
+The default core pass hit its cost cap after 48 of 53 runs. Default counts a claim as faithful
+unless the cited passages contradict it; strict also fails claims they cannot confirm. See "LLM
+grading is supplementary" under Limitations for what these metrics do and do not measure.
 
 **Tracing.** A live run (dev-01, both gates approved) is traced in Langfuse Cloud as one
 session per run (one trace per graph invocation: start, after Gate 1, after Gate 2), with all
