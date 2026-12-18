@@ -47,6 +47,7 @@ dev = [
 ]
 eval = [
     "deepeval>=4.3.7",
+    "matplotlib>=3.8",
 ]
 
 [tool.uv]
