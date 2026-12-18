@@ -756,3 +756,13 @@
   threshold; probably Chris's app use, to confirm.
   Eval A blocked: run_eval setup refuses benchmarks/novelty/test.yaml, item test-13 lacks
   search_log.queries (required field). Test set is Chris's; asked him.
+- 2026-12-18 Strict faithfulness fix: deepeval_cases faithfulness case "core" (reasoning +
+  overlap per cited paper, named by id/title; context = cited papers' passages labelled with
+  id/title; label, confidence, sources, quotes, differences, gaps not graded). Commit
+  "DeepEval faithfulness case core". Paid via wrapper (dev eval Dec 15, haiku-5.5):
+  core strict 0.311 [0.197, 0.422] (5 items, 14 runs; dev-04 r3 n/a, no closest work),
+  billed $0.0223; core default 1.000 (14 runs), billed $0.0204. Day $0.3095, total $1.2600.
+  Remaining strict failures: meta statements in the reasoning (verdict label, dimension
+  names, "closest") plus some real unsupported claims (e.g. dev-01 r1: TVAE/Adult tested).
+  README limitation updated (lower bound). Langfuse skill installed at
+  ~/.claude/skills/langfuse from github.com/langfuse/skills @ e2b82c9 (read before install).

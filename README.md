@@ -109,7 +109,11 @@ pinned in `config/settings.yaml`.
   model) gave faithfulness 1.00 in all 15 runs and contextual precision 0.24 [95 % CI 0.10,
   0.39] (4 ideas, 12 runs). DeepEval's faithfulness only counts claims the passages
   contradict (ambiguous claims pass), so 1.00 means "no contradiction found", not "every
-  claim supported"; support is what the verbatim-quote check covers. Contextual precision
+  claim supported"; support is what the verbatim-quote check covers. Strict scoring
+  (unconfirmable claims fail) on the judge's reasoning and overlap statements against only
+  the cited papers' passages gives 0.31 [0.20, 0.42] (5 ideas, 14 runs). That is a lower
+  bound: the failures mix meta statements in the reasoning (verdict label, dimension names)
+  with claims the cited passages do not contain. Contextual precision
   scores the order of the judge's passages (grouped per paper), not a relevance ranking. The
   grader is one small model, not calibrated against human labels.
 - **Model choice is constrained** by an organisation allowlist on the OpenRouter key.
