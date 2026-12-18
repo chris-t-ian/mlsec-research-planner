@@ -32,3 +32,6 @@ data/logs/
 
 # Experiment runs (python run.py --config ...)
 runs/
+
+# Created by deepeval on import (eval dependency group)
+.deepeval/
