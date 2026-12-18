@@ -687,7 +687,7 @@ def write_outputs(
 
 
 def is_test_set(path: Path) -> bool:
-    return path.name.startswith("test")
+    return path.name.casefold().startswith("test")
 
 
 def build_parser() -> argparse.ArgumentParser:

@@ -465,3 +465,13 @@ def test_grader_model_is_our_wrapper(monkeypatch: pytest.MonkeyPatch) -> None:
     assert metric.model is model and metric.using_native_model is False
     with pytest.raises(script.GraderError):
         model.generate("prompt without schema")
+
+
+@pytest.mark.parametrize("name", ["Test.yaml", "TEST_set.yaml", "test.yaml"])
+def test_test_benchmark_guard_ignores_case(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], name: str
+) -> None:
+    assert script.is_test_set(Path(name)) and not script.is_test_set(Path("dev.yaml"))
+    argv = ["--run-dir", str(tmp_path), "--max-total", "1", "--benchmark", str(tmp_path / name)]
+    assert _main([*argv, "--dry-run"]) == 2
+    assert script.TEST_SET_NOTICE in capsys.readouterr().out
