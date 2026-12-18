@@ -416,6 +416,7 @@ def test_scores_with_fake_grader(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     md = (out / "deepeval.md").read_text()
     assert "| faithfulness | 0.500, no CI (1 items, 2 runs) |" in md
     assert "## Limitations" in md and "do not spotlight" in md
+    assert "'any of'" in md and "never goes over --max-total" in md
 
 
 def test_cap_stops_before_any_call(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
