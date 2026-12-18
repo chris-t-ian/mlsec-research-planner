@@ -11,6 +11,10 @@ An entry is written before the run starts and completed after.
 | 2026-12-16 | scripts/run_planner_e2e.py --idea-id dev-01 --budget 0.15 --auto-gate1 approve --auto-gate2 approve | Re-record demo dev-01 with per-run occurrence keys | one run, cap 0.15 | 18.2891 | 18.3016 | 0.0125 | 0.0125 | 0.8722 |
 | 2026-12-16 | scripts/run_planner_e2e.py --idea-id dev-03 --budget 0.15 --auto-gate1 approve --auto-gate2 approve | Re-record demo dev-03 with per-run occurrence keys | one run, cap 0.15 | 18.3016 | 18.3156 | 0.0140 | 0.0265 | 0.8862 |
 | 2026-12-17 | backfill: Chris's live app click-through runs (confirmed by Chris 2026-12-18 after the B6 refusal) | live check of the app | Chris | 18.3156 | 18.3799 | 0.0643 | 0.0643 | 0.9505 |
+| 2026-12-18 | scripts/run_deepeval.py --run-dir runs/eval/20261215-175631 --max-total 0.40 | DeepEval faithfulness and contextual precision of the Dec 15 dev eval (eval C) | one command, --max-total 0.40 hard stop | 18.3799 | 18.3799 | 0.0000 | 0.0000 | 0.9505 |
+| 2026-12-18 | scripts/run_deepeval.py --run-dir runs/eval/20261215-175631 --ideas dev-01 --max-total 0.05 --out runs/eval/20261215-175631/probe | Why does the gpt-5.4-nano grader fail? DeepEval probe on dev-01 | one command, --max-total 0.05 hard stop | 18.3799 | 18.3799 | 0.0000 | 0.0000 | 0.9505 |
+| 2026-12-18 | scripts/run_deepeval.py --run-dir runs/eval/20261215-175631 --ideas dev-01 --max-total 0.15 --out runs/eval/20261215-175631/probe | Why does the gpt-5.4-nano grader fail? DeepEval probe on dev-01 | one command, --max-total 0.15 hard stop | 18.3799 | 18.3799 | 0.0000 | 0.0000 | 0.9505 |
+| 2026-12-18 | scripts/run_deepeval.py --run-dir runs/eval/20261215-175631 --ideas dev-01 --max-total 0.15 --out runs/eval/20261215-175631/probe2 | Why does the gpt-5.4-nano grader fail? DeepEval probe on dev-01 | one command, --max-total 0.15 hard stop | 18.3799 | 18.3799 | 0.0000 | 0.0000 | 0.9505 |
 
 Note: Dec 15's day sum is already above the $0.50 day cap (all on Chris's go, before the
 wrapper existed). Whether these count toward the $3.00 total is Chris's call; counted here.
