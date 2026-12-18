@@ -738,3 +738,13 @@
   0.242 [0.100, 0.387] (4 items, 12 runs; dev-04 n/a). Faithfulness at ceiling: DeepEval
   default lets 'idk' claims pass (penalize_ambiguous_claims=False). README limitation and
   run_deepeval limitations updated. Open for Chris: strict rerun of faithfulness?
+- 2026-12-18 Chris: yes to strict faithfulness. run_deepeval --strict-faithfulness and --metrics
+  (DeepEval 4.3.7 verdict is 'borderline', not 'idk' as logged above). Paid rerun, faithfulness
+  only, out deepeval-haiku-strict: billed $0.0785 (day $0.2471, total $1.1976). Strict
+  faithfulness 0.050 [0.000, 0.104] (5 items, 15 runs). NOT a valid faithfulness number: the
+  grader's reasons show the borderline claims are case-construction artefacts: (1) the claim
+  section carries verdict label, confidence, source names and arXiv ids, which the passages
+  cannot contain; (2) nodes carry no paper id/title, so citations can never be confirmed;
+  (3) even verbatim quotes are reported absent (truth extraction over ~50 nodes is lossy).
+  Fix would be in deepeval_cases (E1-1: node header with id/title, drop meta lines). Not
+  reported in README. Asked Chris.

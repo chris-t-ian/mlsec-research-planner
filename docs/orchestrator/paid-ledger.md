@@ -17,6 +17,7 @@ An entry is written before the run starts and completed after.
 | 2026-12-18 | scripts/run_deepeval.py --run-dir runs/eval/20261215-175631 --ideas dev-01 --max-total 0.15 --out runs/eval/20261215-175631/probe2 | Why does the gpt-5.4-nano grader fail? DeepEval probe on dev-01 | one command, --max-total 0.15 hard stop | 18.3799 | 18.3799 | 0.0000 | 0.0000 | 0.9505 |
 | 2026-12-18 | scripts/run_deepeval.py --run-dir runs/eval/20261215-175631 --ideas dev-01 --max-total 0.15 --out runs/eval/20261215-175631/probe-haiku | Does the haiku-5.5 grader work? DeepEval probe on dev-01 | one command, --max-total 0.15 hard stop | 18.3799 | 18.4127 | 0.0329 | 0.0329 | 0.9834 |
 | 2026-12-18 | scripts/run_deepeval.py --run-dir runs/eval/20261215-175631 --max-total 0.40 --out runs/eval/20261215-175631/deepeval-haiku | DeepEval faithfulness and contextual precision of the Dec 15 dev eval (eval C), grader haiku-5.5 | one command, --max-total 0.40 hard stop | 18.4127 | 18.5485 | 0.1357 | 0.1686 | 1.1191 |
+| 2026-12-18 | scripts/run_deepeval.py --run-dir runs/eval/20261215-175631 --metrics faithfulness --strict-faithfulness --max-total 0.15 --out runs/eval/20261215-175631/deepeval-haiku-strict | Strict DeepEval faithfulness (ambiguous claims fail) on the Dec 15 dev eval, grader haiku-5.5 | one command, --max-total 0.15 hard stop | 18.5567 | 18.6352 | 0.0785 | 0.2471 | 1.1976 |
 
 Note: Dec 15's day sum is already above the $0.50 day cap (all on Chris's go, before the
 wrapper existed). Whether these count toward the $3.00 total is Chris's call; counted here.
