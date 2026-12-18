@@ -8,8 +8,13 @@ Rules:
 - Off unless `tracing.enabled` is true AND both Langfuse keys are set. Always off in demo mode
   (`llm.replay_mode == "replay"` or `sources.demo_mode`): demo mode must work fully offline.
 - Never breaks a run: setup and flush failures are logged (class name only) and swallowed.
-- Every payload passes `mask_payload` before export: anything that looks like an API key or bearer
-  token, and the exact values of the configured secrets, become "[REDACTED]".
+- Masking in two layers: `mask_payload` on every input/output/metadata payload, and
+  `mask_span_attributes` on every string attribute of every span at export time (after
+  serialization, so it also covers serialized objects and error messages). Anything that looks
+  like an API key or bearer token, and the exact values of the configured secrets, become
+  "[REDACTED]". If the export-stage hook raises, Langfuse drops the batch (fails closed).
+- `flush()` waits at most `tracing.flush_timeout_s` (daemon thread), so a Langfuse outage delays
+  the end of a run by at most that long.
 - No module-level client: the Langfuse client is built per call of `make_run_tracer`; the SDK
   reuses one client per public key internally. Tests inject `span_exporter`/`tracer_provider`.
 """
@@ -17,6 +22,7 @@ Rules:
 from __future__ import annotations
 
 import logging
+import threading
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
@@ -80,6 +86,42 @@ def mask_payload(data: Any, secrets: Iterable[str] = ()) -> Any:
     return data
 
 
+def _mask_attr(value: Any, secrets: tuple[str, ...]) -> Any:
+    if isinstance(value, str):
+        return mask_payload(value, secrets)
+    if isinstance(value, (list, tuple)) and all(isinstance(v, str) for v in value):
+        return tuple(mask_payload(v, secrets) for v in value)
+    return value
+
+
+def mask_span_attributes(spans: Mapping[Any, Any], secrets: Iterable[str]) -> dict[Any, Any]:
+    """{span id: {attribute: masked value}} for every attribute whose masked value differs.
+    `spans` maps ids to objects with an `attributes` mapping (Langfuse OtelSpanData)."""
+    secrets = tuple(secrets)
+    patches: dict[Any, Any] = {}
+    for identifier, span in spans.items():
+        updates = {}
+        for key, value in span.attributes.items():
+            masked = _mask_attr(value, secrets)
+            if masked != value and not (isinstance(value, list) and tuple(value) == masked):
+                updates[key] = masked
+        if updates:
+            patches[identifier] = updates
+    return patches
+
+
+def _otel_span_masker(secrets: tuple[str, ...]) -> Any:
+    from langfuse.types import MaskOtelSpansResult, OtelSpanPatch
+
+    def mask_otel_spans(*, params: Any) -> Any:
+        patches = mask_span_attributes(params.spans, secrets)
+        return MaskOtelSpansResult(
+            span_patches={i: OtelSpanPatch(set_attributes=u) for i, u in patches.items()}
+        )
+
+    return mask_otel_spans
+
+
 @dataclass
 class RunTracer:
     """Per-run tracing handle. `client` needs `flush()`; `handler_factory` builds a fresh
@@ -110,11 +152,20 @@ class RunTracer:
         return out
 
     def flush(self) -> None:
-        """Send buffered spans; errors are logged, never raised."""
-        try:
-            self.client.flush()
-        except Exception as exc:
-            logger.warning("Langfuse flush failed (%s)", type(exc).__name__)
+        """Send buffered spans, waiting at most `flush_timeout_s`; errors are logged, never
+        raised. A flush still running after the timeout continues in a daemon thread."""
+
+        def run() -> None:
+            try:
+                self.client.flush()
+            except Exception as exc:
+                logger.warning("Langfuse flush failed (%s)", type(exc).__name__)
+
+        worker = threading.Thread(target=run, name="langfuse-flush", daemon=True)
+        worker.start()
+        worker.join(self.flush_timeout_s)
+        if worker.is_alive():
+            logger.warning("Langfuse flush still running after %.0f s", self.flush_timeout_s)
 
 
 def make_run_tracer(
@@ -146,8 +197,9 @@ def make_run_tracer(
             secret_key=secret_key.get_secret_value(),
             base_url=settings.tracing.base_url,
             environment=settings.tracing.environment,
-            timeout=int(settings.tracing.flush_timeout_s),
+            timeout=max(1, int(settings.tracing.flush_timeout_s)),
             mask=lambda *, data, **_: mask_payload(data, secrets),
+            mask_otel_spans=_otel_span_masker(secrets),
             span_exporter=span_exporter,
             tracer_provider=tracer_provider,
         )

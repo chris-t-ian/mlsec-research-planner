@@ -381,7 +381,8 @@ class TracingConfig(BaseModel):
     base_url: str = "https://cloud.langfuse.com"
     # Langfuse "environment" attribute of every trace (lowercase letters, digits, - and _).
     environment: str = Field(default="development", pattern=r"^[a-z0-9_-]{1,40}$")
-    flush_timeout_s: float = Field(default=10.0, gt=0, le=60)
+    # Longest wait for the end-of-run flush (also the per-request export timeout, min 1 s).
+    flush_timeout_s: float = Field(default=5.0, gt=0, le=60)
 
 
 class Settings(BaseSettings):

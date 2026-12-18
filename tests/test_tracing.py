@@ -21,6 +21,7 @@ from mlsec_planner.tracing import (
     disabled_reason,
     make_run_tracer,
     mask_payload,
+    mask_span_attributes,
     secret_values,
 )
 
@@ -28,11 +29,13 @@ OPENROUTER_KEY = "sk-or-v1-0123456789abcdef"
 DEMO_PASSWORD = "correct-horse-battery"
 
 
-def traced_settings(**tracing_update: Any) -> Settings:
+def traced_settings(public_key: str = "pk-lf-test", **tracing_update: Any) -> Settings:
+    """Langfuse keeps ONE client per public key (with the exporter of its first creation):
+    tests that export use their own key."""
     base = get_settings()
     return base.model_copy(
         update={
-            "langfuse_public_key": "pk-lf-test",
+            "langfuse_public_key": public_key,
             "langfuse_secret_key": SecretStr("sk-lf-test-secret"),
             "openrouter_api_key": SecretStr(OPENROUTER_KEY),
             "demo_password": SecretStr(DEMO_PASSWORD),
@@ -119,7 +122,7 @@ def no_network(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_graph_run_is_traced_with_session_tags_and_masking(no_network: None) -> None:
     exporter = InMemorySpanExporter()
     tracer = make_run_tracer(
-        traced_settings(),
+        traced_settings("pk-lf-test-graph"),
         tags=["eval"],
         span_exporter=exporter,
         tracer_provider=TracerProvider(),
@@ -135,7 +138,7 @@ def test_graph_run_is_traced_with_session_tags_and_masking(no_network: None) -> 
     assert spans, "no spans exported"
     attrs = [dict(s.attributes or {}) for s in spans]
     assert all(a.get("session.id") == "run-7" for a in attrs)
-    assert all(tuple(a.get("langfuse.trace.tags", ())) == ("eval", "dev-01") for a in attrs)
+    assert all(set(a.get("langfuse.trace.tags", ())) == {"eval", "dev-01"} for a in attrs)
     assert any(a.get("langfuse.observation.type") == "generation" for a in attrs)
     exported = repr(attrs)
     assert OPENROUTER_KEY not in exported
@@ -174,3 +177,63 @@ def test_unreadable_settings_mean_no_tracing() -> None:
     from types import SimpleNamespace
 
     assert make_run_tracer(SimpleNamespace()) is None  # type: ignore[arg-type]
+
+
+def test_errors_and_serialized_objects_are_masked_at_export(no_network: None) -> None:
+    """An exception text with a key passes only through the span-level mask."""
+    exporter = InMemorySpanExporter()
+    tracer = make_run_tracer(
+        traced_settings("pk-lf-test-errors"),
+        span_exporter=exporter,
+        tracer_provider=TracerProvider(),
+    )
+    assert tracer is not None
+
+    def node(state: _S) -> dict[str, str]:
+        raise RuntimeError(f"provider said: bad key {OPENROUTER_KEY}")
+
+    g = StateGraph(_S)
+    g.add_node("n", node)
+    g.add_edge(START, "n")
+    g.add_edge("n", END)
+    with pytest.raises(RuntimeError):
+        g.compile().invoke({"x": "hi"}, tracer.run_config({}, "run-err"))
+    tracer.flush()
+    spans = exporter.get_finished_spans()
+    assert spans
+    exported = repr([dict(s.attributes or {}) for s in spans])
+    assert "provider said: bad key [REDACTED]" in exported  # error text exported, masked
+    assert OPENROUTER_KEY not in exported
+
+
+def test_mask_span_attributes_patches_only_changed_strings() -> None:
+    from types import SimpleNamespace
+
+    spans = {
+        "a": SimpleNamespace(
+            attributes={"x": f"k={OPENROUTER_KEY}", "n": 3, "seq": ("ok", DEMO_PASSWORD)}
+        ),
+        "b": SimpleNamespace(attributes={"y": "clean"}),
+    }
+    patches = mask_span_attributes(spans, (OPENROUTER_KEY, DEMO_PASSWORD))
+    assert set(patches) == {"a"}
+    assert OPENROUTER_KEY not in patches["a"]["x"]
+    assert patches["a"]["seq"] == ("ok", REDACTED)
+    assert "n" not in patches["a"]
+
+
+def test_flush_is_bounded() -> None:
+    import threading
+    import time
+
+    release = threading.Event()
+
+    class Slow:
+        def flush(self) -> None:
+            release.wait(5)
+
+    tracer = RunTracer(client=Slow(), handler_factory=lambda: None, flush_timeout_s=0.2)
+    started = time.monotonic()
+    tracer.flush()
+    assert time.monotonic() - started < 1.5
+    release.set()

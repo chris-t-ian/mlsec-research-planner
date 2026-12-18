@@ -22,7 +22,7 @@ each chosen item; --seed, --resamples) and n items / n runs. A run whose judge r
 assessment is a judge failure: listed, left out of the accuracy and citation denominators.
 Test sets: a benchmark file whose name starts with "test" is refused unless --allow-test-set
 (Chris only). Langfuse traces (one session per run id, tags eval + stamp) when tracing is on,
-unless --no-trace. Not part of the test suite.
+unless --no-trace; test-set runs are never traced. Not part of the test suite.
 """
 
 from __future__ import annotations
@@ -674,7 +674,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"warning: {plan.warning}", file=sys.stderr)
     e2e = bakeoff._load_e2e()
     graph_runner = e2e.run_graph
-    tracer = None if args.no_trace else make_run_tracer(settings, tags=["eval", stamp])
+    # Test-set runs are never traced: their idea texts and outputs stay off Langfuse Cloud.
+    no_trace = args.no_trace or is_test_set(args.benchmark)
+    tracer = None if no_trace else make_run_tracer(settings, tags=["eval", stamp])
     if tracer is not None:
         graph_runner = functools.partial(e2e.run_graph, tracer=tracer)
     print(f"eval: {len(items)} items x {args.repeats} repeats, out {out}")

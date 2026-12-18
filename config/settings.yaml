@@ -214,4 +214,5 @@ tracing:
   enabled: true
   base_url: https://cloud.langfuse.com
   environment: development
-  flush_timeout_s: 10
+  # Longest wait for the end-of-run flush (Langfuse down -> the run ends at most this late).
+  flush_timeout_s: 5
