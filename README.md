@@ -128,7 +128,7 @@ No CIs here: 7 planted items x 3 repeats each is too few to resample meaningfull
 | metric | dev | test |
 |---|---|---|
 | contextual precision | 0.24 [0.10, 0.39] | 0.38 [0.25, 0.53] (14 ideas, 42 runs) |
-| faithfulness, judge's core claims, default | n/a | 0.97 [0.95, 0.99] (17 ideas, 48 runs) |
+| faithfulness, judge's core claims, default | 1.00 (5 ideas, 14 runs) | 0.97 [0.95, 0.99] (17 ideas, 48 runs) |
 | faithfulness, judge's core claims, strict | 0.31 [0.20, 0.42] | 0.26 [0.19, 0.33] (18 ideas, 53 runs) |
 
 The default core pass hit its cost cap after 48 of 53 runs. Default counts a claim as faithful
