@@ -83,6 +83,54 @@ pinned in `config/settings.yaml`.
   templates that are not runnable.
 - User-facing errors and progress text are sanitised (no stack traces, keys or prompts).
 
+## Results
+
+All numbers come from stored runs; 95 % confidence intervals are cluster bootstrap
+(ideas resampled, then runs within each idea; 2000 resamples, seed 0). The dev set (5 ideas)
+was used for development and tuning. The test set (18 ideas) and the held-out planted-error set
+were run once each with the final configuration, after tuning had stopped, and nothing was
+changed in response.
+
+**Novelty benchmark, test set** (18 ideas x 3 runs, 2026-12-18; run `runs/eval/20261218-173221`)
+
+| metric | dev (5 ideas, 15 runs) | test (18 ideas, 54 runs) |
+|---|---|---|
+| verdict accuracy | 87 % [67, 100] | 74 % [56, 91] (53 runs) |
+| expected paper retrieved (merged literature) | 92 % [67, 100] | 98 % [90, 100] (14 ideas) |
+| expected paper cited with a verified quote | 75 % [42, 100] | 61 % [38, 83] (14 ideas, 41 runs) |
+| design reached (Experiment Card at Gate 2) | 100 % | 96 % [89, 100] |
+
+![Planner eval: dev vs test](docs/figures/compare.png)
+
+- All 54 runs completed; one judge call failed (excluded from accuracy and citation).
+- Retrieval almost always finds the expected paper, but the judge cites it with a verified
+  quote in only 61 % of runs: most of the loss is between retrieval and judgement, not in
+  search. Four ideas account for 10 of the 14 wrong verdicts (two at 0 %, two at 33 %).
+- 4 test ideas have no expected paper, so retrieval and citation use 14 ideas.
+- Cost: $0.018 per run on average by our price table ($0.98 in total); OpenRouter billed
+  $0.78 for the whole run.
+
+**Overclaim check (critic), held-out planted errors** (shipped prompt, gemini-3.1-flash-lite,
+3 repeats)
+
+| | dev | held-out |
+|---|---|---|
+| planted overclaims caught (recall) | 18/21 | 18/21 |
+| hedged twins wrongly flagged | 7/21 | 2/21 |
+| control texts with findings | 0/3 | 0/3 |
+
+![Critic overclaim replay: dev vs held-out](docs/figures/critic_o3.png)
+
+No CIs here: 7 planted items x 3 repeats each is too few to resample meaningfully.
+
+**LLM-graded (DeepEval, supplementary)**: contextual precision on the test run is 0.38
+[0.25, 0.53] (14 ideas, 42 runs; dev 0.24). See "LLM grading is supplementary" under
+Limitations for what this metric does and does not measure.
+
+**Tracing.** A live run (dev-01, both gates approved) is traced in Langfuse Cloud as one
+session per run (one trace per graph invocation: start, after Gate 1, after Gate 2), with all
+18 LLM calls nested under their graph nodes. A scan of every recorded field found no API key.
+
 ## Limitations
 
 - **Experiments are planned, not executed.** The design stage ends with a validated plan.
@@ -98,7 +146,7 @@ pinned in `config/settings.yaml`.
   are not named, or whose closest paper is only available as an abstract, are not covered.
 - **The overclaim check over-flags hedged text.** On the planted-error dev set the critic
   model catches 18 of 21 planted overclaims but also flags carefully hedged twins of them
-  (7 of 21). Three prompt revisions traded one error for the other; the shipped prompt was
+  (7 of 21; 2 of 21 on the held-out set). Three prompt revisions traded one error for the other; the shipped prompt was
   kept. Critic findings are warnings for the human at Gate 2, not automatic rejections.
 - **Small benchmark.** 5 dev ideas were used for development and tuning; reported results
   come from a separate test set and a held-out planted-error set, each small, so confidence
