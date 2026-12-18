@@ -804,3 +804,8 @@
 - Total billed 0.3762; day 1.4834; total 2.4339 of 3.00.
 - Figures: docs/figures/compare.png (dev vs test), critic_o3.png (shipped prompt: dev 20261214-164925 vs held-out).
   v1.3 dev run not used in the figure (v1.3 rejected). README Results section added (6ec9def).
+
+## 2026-12-18 late: handoff, demo check, reminder
+- Chris: "Update handoff" -> docs/handoff.md section 13 (Dec 17 to 18) added; header points to it. File is gitignored (local only).
+- Offline replay check on main 3f94257 (replay + demo mode, invalid API key): dev-01 completed, Gate 2, $0 over 24 calls; dev-03 completed, Gate 2, $0 over 18 calls; tracing off.
+- Reminder for Chris scheduled Dec 19 09:07 (session-only cron).
