@@ -11,10 +11,7 @@ models:
   # allowlist. To add one: `fallback: <id>` plus a price entry.
   # Additional models offered in the UI model setting (main, and fallback if set, are always offered).
   selectable: []
-  # retrieval_tuning pruned 2026-12-16 (Chris): its only user was the removed Q&A path.
-  # DeepEval grader (faithfulness, contextual precision). Grades main's output only (G-Eval
-  # verdict rubric dropped, Chris 2026-12-16), so it must differ from main's family, not judge's.
-  eval_judge: google/gemini-3.1-flash-lite-20260507
+  eval_judge: openai/gpt-5.4-nano-20260317
   # USD per 1M input / output tokens, for the planner's budget guard. Startup check: every
   # model ID configured above has an entry here.
   prices:
