@@ -147,10 +147,16 @@ def _schema_answer(schema: type[BaseModel], verdicts: Sequence[str]) -> BaseMode
 class FakeLLM:
     """HookableStructuredLLM: answers every DeepEval schema, runs the budget hooks."""
 
-    def __init__(self, fail_on: str | None = None, input_tokens: int = 1000) -> None:
+    def __init__(
+        self,
+        fail_on: str | None = None,
+        input_tokens: int = 1000,
+        faith_verdicts: Sequence[str] = ("yes", "no"),
+    ) -> None:
         self.calls: list[tuple[str, str, str]] = []
         self.fail_on = fail_on
         self.input_tokens = input_tokens
+        self.faith_verdicts = list(faith_verdicts)
 
     def invoke_structured(
         self,
@@ -175,7 +181,7 @@ class FakeLLM:
             raise LLMCallError("fake failure")
         # faithfulness: claim 1 supported, claim 2 contradicted -> 0.5
         # contextual precision: node 1 irrelevant, node 2 relevant -> 0.5
-        verdicts = ["yes", "no"] if "faithfulness" in schema.__module__ else ["no", "yes"]
+        verdicts = self.faith_verdicts if "faithfulness" in schema.__module__ else ["no", "yes"]
         return _schema_answer(schema, verdicts), usage
 
 
@@ -375,12 +381,13 @@ def _real_run(
     llm: FakeLLM,
     max_total: str = "1.0",
     runs: Sequence[tuple[str, int, str]] = (("dev-01", 1, "ok"), ("dev-01", 2, "ok")),
+    extra: Sequence[str] = (),
 ) -> tuple[int, Path]:
     pytest.importorskip("deepeval")  # skipped when the eval group is not installed
     run_dir = _run_dir(tmp_path, monkeypatch, runs=runs)
     out = tmp_path / "out"
     argv = ["--run-dir", str(run_dir), "--max-total", max_total, "--out", str(out)]
-    argv += ["--benchmark", str(_bench(tmp_path)), "--resamples", "50"]
+    argv += ["--benchmark", str(_bench(tmp_path)), "--resamples", "50", *extra]
     code = _main(argv, deepeval_loader=script.load_deepeval, llm_factory=_factory(llm))
     return code, out
 
@@ -527,3 +534,35 @@ def test_error_detail_other_exceptions_keep_only_the_type() -> None:
     # their text may echo prompt or passage content
     detail = script.error_detail(ValueError("passage text sk-or-v1-abcdefabcdefabcdef"))
     assert detail == "ValueError"
+
+
+@pytest.mark.parametrize(("strict", "score"), [(False, 1.0), (True, 0.5)])
+def test_strict_faithfulness_fails_ambiguous_claims(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, strict: bool, score: float
+) -> None:
+    # claim 1 supported, claim 2 ambiguous ("borderline"): passes by default, fails when strict
+    llm = FakeLLM(faith_verdicts=("yes", "borderline"))
+    extra = ["--metrics", "faithfulness", *(["--strict-faithfulness"] if strict else [])]
+    code, out = _real_run(tmp_path, monkeypatch, llm, extra=extra)
+    assert code == 0
+    payload = json.loads((out / "deepeval.json").read_text())
+    assert payload["strict_faithfulness"] is strict
+    for run in payload["runs"]:
+        assert list(run["metrics"]) == ["faithfulness"]  # --metrics: no precision case
+        assert run["metrics"]["faithfulness"]["score"] == pytest.approx(score)
+    assert all("contextual_precision" not in m for m, _, _ in llm.calls)
+    note = script.FAITHFULNESS_STRICT_NOTE if strict else script.FAITHFULNESS_DEFAULT_NOTE
+    other = script.FAITHFULNESS_DEFAULT_NOTE if strict else script.FAITHFULNESS_STRICT_NOTE
+    assert note in payload["limitations"] and other not in payload["limitations"]
+    md = (out / "deepeval.md").read_text()
+    assert ("strict (ambiguous claims fail)" in md) is strict
+
+
+def test_unknown_metric_is_a_setup_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    run_dir = _run_dir(tmp_path, monkeypatch)
+    argv = ["--run-dir", str(run_dir), "--max-total", "1", "--out", str(tmp_path / "out")]
+    argv += ["--benchmark", str(_bench(tmp_path)), "--metrics", "answer_relevancy", "--dry-run"]
+    assert _main(argv) == 2
+    assert "unknown metrics" in capsys.readouterr().err

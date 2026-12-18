@@ -110,6 +110,15 @@ SYSTEM = (
     "format."
 )
 
+FAITHFULNESS_DEFAULT_NOTE = (
+    "Faithfulness uses DeepEval's default scoring: claims the passages neither support nor "
+    "contradict (verdict 'borderline') pass; only contradicted claims lower the score."
+)
+FAITHFULNESS_STRICT_NOTE = (
+    "Faithfulness is strict (--strict-faithfulness, DeepEval penalize_ambiguous_claims): "
+    "claims the passages neither support nor contradict (verdict 'borderline') count as failures."
+)
+
 LIMITATIONS = [
     "Retrieved passage text reaches the grader inside DeepEval's own prompt templates, which "
     "do not spotlight it (no delimiters marking it as data). Mitigation: a system line tells "
@@ -127,8 +136,7 @@ LIMITATIONS = [
     "never goes over --max-total.",
     "Tool correctness is not scored: the benchmark has no expected-tools labels. Tools called "
     "(source, query) are listed per run.",
-    "Faithfulness uses DeepEval's default scoring: claims the passages neither support nor "
-    "contradict (verdict 'idk') pass; only contradicted claims lower the score.",
+    FAITHFULNESS_DEFAULT_NOTE,
     "The claim section graded for faithfulness is written by the judge model. The grader "
     "(models.eval_judge) is chosen from a different provider family than judge and main "
     "(Chris 2026-12-18), but it is a single small model and its scores are not calibrated "
@@ -522,9 +530,22 @@ class RunResult(BaseModel):
     n_tools_called: int
 
 
-def _metric(api: DeepEvalAPI, name: str, model: Any) -> Any:
-    cls = api.faithfulness if name == FAITHFULNESS else api.contextual_precision
-    return cls(model=model, async_mode=False, include_reason=True, eval_mode="llm")
+def _metric(api: DeepEvalAPI, name: str, model: Any, strict_faithfulness: bool = False) -> Any:
+    kwargs: dict[str, Any] = {
+        "model": model,
+        "async_mode": False,
+        "include_reason": True,
+        "eval_mode": "llm",
+    }
+    if name == FAITHFULNESS:
+        return api.faithfulness(penalize_ambiguous_claims=strict_faithfulness, **kwargs)
+    return api.contextual_precision(**kwargs)
+
+
+def limitations(strict_faithfulness: bool) -> list[str]:
+    if not strict_faithfulness:
+        return list(LIMITATIONS)
+    return [FAITHFULNESS_STRICT_NOTE if t == FAITHFULNESS_DEFAULT_NOTE else t for t in LIMITATIONS]
 
 
 def _test_case(api: DeepEvalAPI, case: MetricCase) -> Any:
@@ -541,6 +562,7 @@ def score_runs(
     grader: GuardedGrader,
     cases: Sequence[RunCases],
     results: list[RunResult] | None = None,
+    strict_faithfulness: bool = False,
 ) -> tuple[list[RunResult], str]:
     """Metric-major inside each run, runs in order. Before each metric case the measured spend
     plus its single-attempt worst case must fit max_total, else it and all later cases are
@@ -570,7 +592,7 @@ def score_runs(
                 continue
             before = grader.spent
             try:
-                metric = _metric(api, name, model)
+                metric = _metric(api, name, model, strict_faithfulness)
                 metric.measure(_test_case(api, case), _show_indicator=False)
                 metrics[name] = MetricResult(
                     status="ok",
@@ -638,7 +660,8 @@ def render_markdown(payload: dict[str, Any]) -> str:
     lines = [
         "# DeepEval scores",
         "",
-        f"Run dir: {payload['run_dir']}. Grader: {payload['model']}.",
+        f"Run dir: {payload['run_dir']}. Grader: {payload['model']}. Faithfulness: "
+        + ("strict (ambiguous claims fail)." if payload.get("strict_faithfulness") else "default."),
         "",
         "## Overall (95 % cluster bootstrap CI)",
         "",
@@ -691,17 +714,19 @@ def write_outputs(
     stop: str,
     seed: int,
     n_resamples: int,
+    strict_faithfulness: bool = False,
 ) -> dict[str, Any]:
     payload: dict[str, Any] = {
         "run_dir": str(run_dir),
         "model": model,
+        "strict_faithfulness": strict_faithfulness,
         **summarize(results, seed=seed, n_resamples=n_resamples),
         "runs": [r.model_dump(mode="json") for r in results],
         "spent_usd": grader.spent,
         "n_calls": len(grader.calls),
         "max_total_usd": grader.max_total,
         "stop_reason": stop,
-        "limitations": LIMITATIONS,
+        "limitations": limitations(strict_faithfulness),
     }
     out.mkdir(parents=True, exist_ok=True)
     (out / OUT_JSON).write_text(json.dumps(payload, indent=2), encoding="utf-8")
@@ -725,6 +750,16 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--out", type=Path, default=None, help="default: the run dir")
     parser.add_argument("--seed", type=int, default=0, help="bootstrap seed, default 0")
     parser.add_argument("--resamples", type=int, default=DEFAULT_RESAMPLES)
+    parser.add_argument(
+        "--metrics",
+        default="all",
+        help=f"comma-separated subset of {', '.join(METRICS)} (default all)",
+    )
+    parser.add_argument(
+        "--strict-faithfulness",
+        action="store_true",
+        help="ambiguous claims (verdict 'borderline') fail instead of pass",
+    )
     parser.add_argument("--allow-test-set", action="store_true", help="Chris only")
     parser.add_argument("--dry-run", action="store_true", help="count and estimate; no calls")
     return parser
@@ -737,6 +772,27 @@ def check_out(out: Path) -> None:
         raise DeepEvalSetupError("--out must not be inside benchmarks/")
     if (out / OUT_JSON).exists():
         raise DeepEvalSetupError(f"{out / OUT_JSON} exists; choose another --out")
+
+
+def _write(
+    args: argparse.Namespace,
+    out: Path,
+    model: str,
+    results: Sequence[RunResult],
+    grader: GuardedGrader,
+    stop: str,
+) -> None:
+    write_outputs(
+        out,
+        args.run_dir,
+        model,
+        results,
+        grader,
+        stop,
+        args.seed,
+        args.resamples,
+        strict_faithfulness=args.strict_faithfulness,
+    )
 
 
 def main(
@@ -767,7 +823,12 @@ def main(
         labels = {i.id: i for i in load_benchmark(args.benchmark)}
         runs = load_runs(args.run_dir, refs)
         check_test_set(runs, labels, args.allow_test_set)
-        cases = build_cases(runs, labels)
+        metrics = (
+            list(METRICS)
+            if args.metrics == "all"
+            else [m.strip() for m in args.metrics.split(",") if m.strip()]
+        )
+        cases = build_cases(runs, labels, metrics)
         out = args.out or args.run_dir
         check_out(out)
         plan = make_plan(args.run_dir, cases, cm, settings.llm.max_retries, args.max_total, out)
@@ -794,12 +855,12 @@ def main(
     results: list[RunResult] = []
     stop = "interrupted"
     try:
-        _, stop = score_runs(api, grader, cases, results)
+        _, stop = score_runs(api, grader, cases, results, args.strict_faithfulness)
     except KeyboardInterrupt:
         print("\ninterrupted; partial results written")
-        write_outputs(out, args.run_dir, model, results, grader, stop, args.seed, args.resamples)
+        _write(args, out, model, results, grader, stop)
         return 130
-    write_outputs(out, args.run_dir, model, results, grader, stop, args.seed, args.resamples)
+    _write(args, out, model, results, grader, stop)
     print((out / OUT_MD).read_text(encoding="utf-8"))
     ok = any(m.status == "ok" for r in results for m in r.metrics.values())
     return 0 if ok else 1
