@@ -558,6 +558,24 @@ def test_strict_faithfulness_fails_ambiguous_claims(
     assert ("strict (ambiguous claims fail)" in md) is strict
 
 
+def test_core_faithfulness_case_is_recorded(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    llm = FakeLLM()
+    extra = ["--metrics", "faithfulness", "--faithfulness-case", "core", "--strict-faithfulness"]
+    code, out = _real_run(tmp_path, monkeypatch, llm, extra=extra)
+    assert code == 0
+    payload = json.loads((out / "deepeval.json").read_text())
+    assert payload["faithfulness_case"] == "core"
+    assert script.FAITHFULNESS_CORE_NOTE in payload["limitations"]
+    assert script.FAITHFULNESS_STRICT_NOTE in payload["limitations"]
+    assert "case core" in (out / "deepeval.md").read_text()
+    # the grader saw the labelled cited-paper passage, not the bare judge-context node
+    assert any(
+        'Paper local:paper_a ("Test paper local:paper_a"), passage' in u for _, _, u in llm.calls
+    )
+
+
 def test_unknown_metric_is_a_setup_error(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

@@ -8,10 +8,16 @@ Per run (see docs/decisions/stream-E.md):
   "Verdict", "Closest work", "Gaps" of render_report_markdown, Markdown escapes removed);
   retrieval_context = the passages of the judge context (what the judge saw), one node per
   passage, prefixed with its passage id.
-- contextual_precision: same retrieval_context; expected_output built only from existing
-  benchmark labels (expected verdict, expected paper ids, the label's "why"). Not applicable
-  to items without expected paper ids (no relevant node exists, the score would always be 0)
-  or to runs whose item has no label.
+  Faithfulness case "core" (--faithfulness-case core, for strict scoring): actual_output = the
+  judge's reasoning plus each closest-work paper's overlap statement, named by paper id and
+  title; retrieval_context = only the passages of those cited papers, each labelled with paper
+  id, title and passage id. Left out: verdict label, confidence, source names (no passage can
+  contain them), quotes (checked verbatim elsewhere), and the difference and gap statements
+  (claims of absence, which no passage can confirm).
+- contextual_precision: the judge-context passages as in the "report" case; expected_output
+  built only from existing benchmark labels (expected verdict, expected paper ids, the
+  label's "why"). Not applicable to items without expected paper ids (no relevant node
+  exists, the score would always be 0) or to runs whose item has no label.
 - tools_called: the searches the literature workers ran (source, query), descriptive only.
   Tool correctness is not scored: the benchmark has no expected-tools labels.
 
@@ -29,13 +35,20 @@ from pydantic import BaseModel, ConfigDict
 
 from mlsec_planner.agent.planner.report_markdown import render_report_markdown
 from mlsec_planner.benchmark.novelty import BenchmarkItem
-from mlsec_planner.contracts import JudgeContext, LiteratureFindings, ResearchReport
+from mlsec_planner.contracts import (
+    JudgeContext,
+    LiteratureFindings,
+    NoveltyAssessment,
+    ResearchReport,
+)
 
 FAITHFULNESS = "faithfulness"
 CONTEXTUAL_PRECISION = "contextual_precision"
 METRICS: tuple[str, ...] = (FAITHFULNESS, CONTEXTUAL_PRECISION)
 
 CLAIM_SECTIONS = ("Verdict", "Closest work", "Gaps")
+
+FAITHFULNESS_CASES: tuple[str, ...] = ("report", "core")
 
 # A backslash before ASCII punctuation (escape_md) and the word joiner it inserts.
 _MD_ESCAPE = re.compile(r"\\([!-/:-@\[-`{-~])")
@@ -125,6 +138,42 @@ def context_nodes(context: JudgeContext | None) -> list[str]:
     return [f"[{p.passage_id}] {p.text}" for p in context.passages]
 
 
+def _titles(context: JudgeContext) -> dict[str, str]:
+    return {p.paper_id: " ".join(p.title.split()) for p in context.papers}
+
+
+def _paper_name(paper_id: str, titles: Mapping[str, str]) -> str:
+    title = titles.get(paper_id)
+    return f'{paper_id} ("{title}")' if title else paper_id
+
+
+def core_claims(assessment: NoveltyAssessment, context: JudgeContext) -> str | None:
+    """The "core" faithfulness output: reasoning plus one overlap statement per closest-work
+    paper. None when the judge cited no closest work."""
+    judgement = assessment.judgement
+    if not judgement.closest_work:
+        return None
+    titles = _titles(context)
+    parts = [" ".join(judgement.reasoning.split())]
+    parts += [
+        f"Paper {_paper_name(cw.paper_id, titles)}: {' '.join(cw.overlap.split())}"
+        for cw in judgement.closest_work
+    ]
+    return "\n\n".join(p for p in parts if p) + "\n"
+
+
+def cited_nodes(context: JudgeContext, paper_ids: Sequence[str]) -> list[str]:
+    """The passages of the cited papers, in prompt order, each labelled with paper id, title
+    and passage id (so the grader can tie a claim about a paper to that paper's text)."""
+    titles = _titles(context)
+    wanted = set(paper_ids)
+    return [
+        f"Paper {_paper_name(p.paper_id, titles)}, passage {p.passage_id}: {p.text}"
+        for p in context.passages
+        if p.paper_id in wanted
+    ]
+
+
 def expected_output(item: BenchmarkItem) -> str | None:
     """Expected output for contextual precision, from the item's labels only; None when the
     item has no expected paper ids."""
@@ -150,12 +199,16 @@ def build_run_cases(
     state: Mapping[str, Any] | None,
     item: BenchmarkItem | None,
     metrics: Sequence[str] = METRICS,
+    faithfulness_case: str = "report",
 ) -> RunCases:
     """Cases of one run. `state` is the final graph state (None: no checkpoint); `item` the
-    benchmark label of run.item_id (None: no label)."""
+    benchmark label of run.item_id (None: no label); `faithfulness_case` one of
+    FAITHFULNESS_CASES."""
     unknown = [m for m in metrics if m not in METRICS]
     if unknown:
         raise ValueError(f"unknown metrics {unknown}")
+    if faithfulness_case not in FAITHFULNESS_CASES:
+        raise ValueError(f"unknown faithfulness case {faithfulness_case!r}")
     base = {"item_id": run.item_id, "repeat": run.repeat}
     if run.outcome != "ok":
         return RunCases(
@@ -173,17 +226,28 @@ def build_run_cases(
         elif metric == FAITHFULNESS:
             report: ResearchReport | None = state.get("report")
             claims = None
+            faith_nodes = nodes
             if report is None:
                 skipped[metric] = "no report"
             elif report.assessment is None:
                 skipped[metric] = "no assessment in the report"
+            elif faithfulness_case == "core":
+                context: JudgeContext = state["judge_context"]
+                claims = core_claims(report.assessment, context)
+                cited = [cw.paper_id for cw in report.assessment.judgement.closest_work]
+                faith_nodes = cited_nodes(context, cited)
+                if claims is None:
+                    skipped[metric] = "no closest work cited"
+                elif not faith_nodes:
+                    claims = None
+                    skipped[metric] = "no passages of the cited papers in the judge context"
             else:
                 claims = claim_section(render_report_markdown(report))
                 if claims is None:
                     skipped[metric] = "no claim section in the report"
             if claims is not None:
                 cases[metric] = MetricCase(
-                    metric=metric, input=idea, actual_output=claims, retrieval_context=nodes
+                    metric=metric, input=idea, actual_output=claims, retrieval_context=faith_nodes
                 )
         elif metric == CONTEXTUAL_PRECISION:
             expected = expected_output(item) if item is not None else None

@@ -161,3 +161,50 @@ def test_idea_matches_folds_whitespace_and_case() -> None:
 def test_unknown_metric_rejected() -> None:
     with pytest.raises(ValueError, match="unknown metrics"):
         dc.build_run_cases(_ref(), _state(), _item(), metrics=["g_eval"])
+
+
+def test_core_faithfulness_case_grades_reasoning_and_overlaps_against_cited_papers() -> None:
+    rc = dc.build_run_cases(_ref(), _state(), _item(), faithfulness_case="core")
+    case = rc.cases[dc.FAITHFULNESS]
+    title_a = f"Test paper {f.PAPER_A}"
+    assert case.actual_output == (
+        "The attack exists; the generator differs.\n\n"
+        f'Paper {f.PAPER_A} ("{title_a}"): Same attack on the same data type.\n'
+    )
+    # only the cited paper's passages, labelled with paper id, title and passage id
+    assert case.retrieval_context == [
+        f'Paper {f.PAPER_A} ("{title_a}"), passage {f.PASSAGE_A}: {f.TEXT_A}'
+    ]
+    out = case.actual_output or ""
+    # not graded: verdict label, confidence, sources, quotes, difference, gaps
+    for absent in (
+        "Verdict",
+        "Confidence",
+        "local_kb",
+        f.QUOTE_A,
+        "Does not evaluate TVAE",
+        "TVAE not evaluated",
+    ):
+        assert absent not in out
+    # contextual precision is unchanged by the faithfulness case
+    report_rc = dc.build_run_cases(_ref(), _state(), _item())
+    assert rc.cases[dc.CONTEXTUAL_PRECISION] == report_rc.cases[dc.CONTEXTUAL_PRECISION]
+
+
+def test_core_faithfulness_not_applicable_without_closest_work() -> None:
+    report = f.research_report(
+        assessment=f.assessment(
+            judgement=f.novelty_out(
+                verdict=Verdict.NO_PRIOR_WORK_FOUND, closest_work=[], uncovered_dimension="none"
+            )
+        )
+    )
+    rc = dc.build_run_cases(
+        _ref(), f.planner_state(report=report), _item(), faithfulness_case="core"
+    )
+    assert rc.not_applicable[dc.FAITHFULNESS] == "no closest work cited"
+
+
+def test_unknown_faithfulness_case_rejected() -> None:
+    with pytest.raises(ValueError, match="unknown faithfulness case"):
+        dc.build_run_cases(_ref(), _state(), _item(), faithfulness_case="full")

@@ -62,6 +62,7 @@ from mlsec_planner.agent.planner.llm_client import (
 from mlsec_planner.benchmark.deepeval_cases import (
     CONTEXTUAL_PRECISION,
     FAITHFULNESS,
+    FAITHFULNESS_CASES,
     METRICS,
     MetricCase,
     RunCases,
@@ -113,6 +114,14 @@ SYSTEM = (
 FAITHFULNESS_DEFAULT_NOTE = (
     "Faithfulness uses DeepEval's default scoring: claims the passages neither support nor "
     "contradict (verdict 'borderline') pass; only contradicted claims lower the score."
+)
+FAITHFULNESS_CORE_NOTE = (
+    "Faithfulness case 'core' (--faithfulness-case core): graded text = the judge's reasoning "
+    "plus each cited paper's overlap statement; context = only the cited papers' passages, "
+    "labelled with paper id and title. Verdict label, confidence, sources, quotes (checked "
+    "verbatim elsewhere) and the difference and gap statements (claims of absence) are not "
+    "graded. DeepEval still grades against truths it first extracts from these passages, so a "
+    "claim can fail when that extraction drops a detail."
 )
 FAITHFULNESS_STRICT_NOTE = (
     "Faithfulness is strict (--strict-faithfulness, DeepEval penalize_ambiguous_claims): "
@@ -248,7 +257,10 @@ def check_test_set(
 
 
 def build_cases(
-    runs: Sequence[LoadedRun], labels: dict[str, BenchmarkItem], metrics: Sequence[str] = METRICS
+    runs: Sequence[LoadedRun],
+    labels: dict[str, BenchmarkItem],
+    metrics: Sequence[str] = METRICS,
+    faithfulness_case: str = "report",
 ) -> list[RunCases]:
     out: list[RunCases] = []
     for run in runs:
@@ -264,7 +276,11 @@ def build_cases(
                 )
             )
         else:
-            out.append(build_run_cases(run.ref, run.state, labels.get(run.ref.item_id), metrics))
+            out.append(
+                build_run_cases(
+                    run.ref, run.state, labels.get(run.ref.item_id), metrics, faithfulness_case
+                )
+            )
     return out
 
 
@@ -542,10 +558,13 @@ def _metric(api: DeepEvalAPI, name: str, model: Any, strict_faithfulness: bool =
     return api.contextual_precision(**kwargs)
 
 
-def limitations(strict_faithfulness: bool) -> list[str]:
-    if not strict_faithfulness:
-        return list(LIMITATIONS)
-    return [FAITHFULNESS_STRICT_NOTE if t == FAITHFULNESS_DEFAULT_NOTE else t for t in LIMITATIONS]
+def limitations(strict_faithfulness: bool, faithfulness_case: str = "report") -> list[str]:
+    out = list(LIMITATIONS)
+    if strict_faithfulness:
+        out = [FAITHFULNESS_STRICT_NOTE if t == FAITHFULNESS_DEFAULT_NOTE else t for t in out]
+    if faithfulness_case == "core":
+        out.append(FAITHFULNESS_CORE_NOTE)
+    return out
 
 
 def _test_case(api: DeepEvalAPI, case: MetricCase) -> Any:
@@ -661,7 +680,8 @@ def render_markdown(payload: dict[str, Any]) -> str:
         "# DeepEval scores",
         "",
         f"Run dir: {payload['run_dir']}. Grader: {payload['model']}. Faithfulness: "
-        + ("strict (ambiguous claims fail)." if payload.get("strict_faithfulness") else "default."),
+        + ("strict (ambiguous claims fail)" if payload.get("strict_faithfulness") else "default")
+        + f", case {payload.get('faithfulness_case', 'report')}.",
         "",
         "## Overall (95 % cluster bootstrap CI)",
         "",
@@ -715,18 +735,20 @@ def write_outputs(
     seed: int,
     n_resamples: int,
     strict_faithfulness: bool = False,
+    faithfulness_case: str = "report",
 ) -> dict[str, Any]:
     payload: dict[str, Any] = {
         "run_dir": str(run_dir),
         "model": model,
         "strict_faithfulness": strict_faithfulness,
+        "faithfulness_case": faithfulness_case,
         **summarize(results, seed=seed, n_resamples=n_resamples),
         "runs": [r.model_dump(mode="json") for r in results],
         "spent_usd": grader.spent,
         "n_calls": len(grader.calls),
         "max_total_usd": grader.max_total,
         "stop_reason": stop,
-        "limitations": limitations(strict_faithfulness),
+        "limitations": limitations(strict_faithfulness, faithfulness_case),
     }
     out.mkdir(parents=True, exist_ok=True)
     (out / OUT_JSON).write_text(json.dumps(payload, indent=2), encoding="utf-8")
@@ -760,6 +782,13 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="ambiguous claims (verdict 'borderline') fail instead of pass",
     )
+    parser.add_argument(
+        "--faithfulness-case",
+        choices=FAITHFULNESS_CASES,
+        default="report",
+        help="report: claim section vs all judge passages; core: reasoning and overlaps vs the "
+        "cited papers' passages (see deepeval_cases.py)",
+    )
     parser.add_argument("--allow-test-set", action="store_true", help="Chris only")
     parser.add_argument("--dry-run", action="store_true", help="count and estimate; no calls")
     return parser
@@ -792,6 +821,7 @@ def _write(
         args.seed,
         args.resamples,
         strict_faithfulness=args.strict_faithfulness,
+        faithfulness_case=args.faithfulness_case,
     )
 
 
@@ -828,7 +858,7 @@ def main(
             if args.metrics == "all"
             else [m.strip() for m in args.metrics.split(",") if m.strip()]
         )
-        cases = build_cases(runs, labels, metrics)
+        cases = build_cases(runs, labels, metrics, args.faithfulness_case)
         out = args.out or args.run_dir
         check_out(out)
         plan = make_plan(args.run_dir, cases, cm, settings.llm.max_retries, args.max_total, out)
