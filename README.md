@@ -67,6 +67,7 @@ pinned in `config/settings.yaml`.
 | `uv run python scripts/run_planner_e2e.py --idea-id dev-01 --budget 0.15 --auto-gate1 approve --auto-gate2 approve` | one end-to-end run on a benchmark idea | paid |
 | `uv run python scripts/run_eval.py --benchmark benchmarks/novelty/dev.yaml --repeats 3 --budget-per-run 0.15 --max-total 2.00 --dry-run` | benchmark eval with bootstrap CIs (drop `--dry-run` to run) | paid |
 | `uv run --group eval python scripts/plot_eval.py --run-dir runs/eval/<stamp>` | figures (SVG + PNG) from a stored eval run; `--compare A B --labels ...`, `--critic FILE` | free |
+| `uv run --group eval python scripts/run_deepeval.py --run-dir runs/eval/<stamp> --max-total 0.30 --dry-run` | DeepEval faithfulness and contextual precision on a stored eval run (drop `--dry-run` to run) | paid |
 | `uv run python scripts/replay_judge.py ... --dry-run` | judge only, on stored contexts | paid |
 | `uv run python scripts/replay_critic_o3.py ... --dry-run` | overclaim check on planted errors | paid |
 | `uv run python scripts/openrouter_usage.py` | key usage and limit | free |

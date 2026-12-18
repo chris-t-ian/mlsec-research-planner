@@ -118,6 +118,13 @@ LIMITATIONS = [
     "Contextual precision scores the judge-context order (passages grouped per paper, in "
     "prompt order), not a retriever ranking; the expected output is built from the benchmark "
     "labels only (expected verdict, expected paper ids, the label's 'why').",
+    "Expected paper ids mean 'any of' in the benchmark (e.g. dev-05: either paper suffices), "
+    "but the expected output lists all of them; passages of every listed paper can therefore "
+    "count as relevant.",
+    "The per-case budget pre-check is a heuristic (template size plus counted passages and "
+    "report at the output cap): a case can still be cut off midway when actual usage is "
+    "higher, then it is not scored. The budget guard checks every single attempt, so spending "
+    "never goes over --max-total.",
     "Tool correctness is not scored: the benchmark has no expected-tools labels. Tools called "
     "(source, query) are listed per run.",
     "The claim section graded for faithfulness is written by the judge model; the grader "
@@ -687,7 +694,7 @@ def write_outputs(
 
 
 def is_test_set(path: Path) -> bool:
-    return path.name.startswith("test")
+    return path.name.casefold().startswith("test")
 
 
 def build_parser() -> argparse.ArgumentParser:
