@@ -1,0 +1,466 @@
+# benchmarks/novelty/test.yaml  (ground truth: Chris)
+# Candidates drafted by Claude (chat) on 2026-12-17, checked and revised by Chris on 2026-12-18.
+# Same keys as dev.yaml (id, idea, notes, expected_verdict, acceptable_verdicts,
+# expected_ids, neighbor_ids, expected_topic, why, search_log).
+# `notes` is for Chris only and is never shown to the agent.
+#
+# Composition: 18 ideas (9 already_done, 5 partially_done, 4 no_prior_work_found).
+# With dev: 11 / 7 / 5 over 23 ideas. Majority-class baseline on test = 9/18 = 50%.
+# test-01 to test-15 keep their ids. test-16, test-17, test-18 are the former reserve
+# cases res-01, res-03, res-04 (res-02 was dropped).
+#
+# expected_ids and neighbor_ids are always YAML lists. One entry = that paper.
+# Several entries = any_of. Empty = no expected paper (no_prior_work_found cases).
+# Scoring this file assumes (the "# any_of" and "# partial only if ..." comments are
+# for humans, the loader does not see them):
+#   no_prior_work_found           : passes if listed in acceptable_verdicts, no citation needed.
+#   already_done / partially_done : must be listed in acceptable_verdicts AND cite, with a
+#                                   verified quote, at least one expected id; if expected_ids
+#                                   is empty, at least one neighbor id.
+#
+# Labelling rule:
+#   Judge dimensions: method family, threat model/access, target type, measured quantity.
+#   already_done        : one paper covers all four.
+#   partially_done      : one paper covers three of four; the fourth is the open part.
+#   no_prior_work_found : the best paper covers two or fewer. partially_done acceptable
+#                         only if a listed neighbor is cited.
+#
+# Path in notes = membership of the expected ids in data/papers.yaml (list of 2026-12-18):
+#   corpus   (6): test-01, test-02, test-06, test-07, test-08, test-17
+#   mixed    (1): test-11
+#   external (7): test-03, test-04, test-05, test-09, test-10, test-12, test-16
+#
+# Confidence and Check lines in notes are Claude's state of 2026-12-17, before Chris's review:
+#   high   = abstract or paper text checked via web search, label follows directly
+#   medium = abstract-level evidence only, paper body not read
+#   low    = first-pass negative search only (1 to 2 queries)
+# Search log (Claude): web search, 2026-12-17, 21 queries (8 extended) + 1 page fetch.
+
+# ---------------------------------------------------------------------------
+# A. already_done (7)
+# ---------------------------------------------------------------------------
+
+- id: test-01
+  idea: >
+    Is average accuracy or AUC a misleading way to evaluate membership inference
+    attacks on classifiers, and does a per-example test that compares the target
+    model's confidence with shadow models trained with and without the record
+    reach a much higher true-positive rate at 0.1% false-positive rate than
+    global loss thresholds?
+  notes: >
+    Stratum: already_done, MIA, keyword-poor wording (no "LiRA", no "likelihood
+    ratio"). Path: corpus (expected id and both neighbors are in papers.yaml;
+    1610.05820 is marked unverified there). Confidence: high on the label.
+    Tests: vocabulary mismatch between idea and paper.
+  expected_verdict: already_done
+  acceptable_verdicts: [already_done]
+  expected_ids: [arxiv:2112.03570]
+  neighbor_ids: [arxiv:1610.05820, arxiv:2312.03262]
+  expected_topic: membership_inference
+  why: >
+    Carlini et al. (LiRA) argue for TPR at low FPR and introduce the per-example
+    likelihood-ratio attack calibrated on shadow models with and without the record.
+
+- id: test-02
+  idea: >
+    Can an attacker with white-box access to a diffusion model for tabular data
+    (TabDDPM) infer which records were in the training set from the
+    denoising loss?
+  notes: >
+    Stratum: already_done, MIA. Path: corpus (both expected ids are in
+    papers.yaml). Same known limitation as
+    dev-04: topic maps to the no-box mia_gen_lra template, correct to `other`
+    at Gate 1. Confidence: high (titles and abstracts checked today).
+  expected_verdict: already_done
+  acceptable_verdicts: [already_done]
+  expected_ids: [arxiv:2503.12008, arxiv:2603.19185]   # any_of
+  neighbor_ids: [arxiv:2509.13046, arxiv:2605.06835, arxiv:2208.08114]
+  expected_topic: membership_inference
+  why: >
+    MIDST challenge (SaTML 2025): white-box and black-box MIAs on tabular
+    diffusion models. 2503.12008 is the winning entry (all tracks), 2603.19185
+    the organisers' report. 2509.13046 is a black-box-only entry.
+
+- id: test-03
+  idea: >
+    Does pruning an LLM after machine unlearning (magnitude pruning, SparseGPT,
+    Wanda) bring the forgotten knowledge back?
+  notes: >
+    Stratum: already_done, hard neighbor. Path: external (expected id and all
+    neighbors are outside papers.yaml). The well-known paper is the
+    quantization analogue (2410.16454, one dimension off); the judge has to find
+    the pruning paper. Shares vocabulary with dev-02 (compression of a safety
+    property) but has a different verdict.
+    Confidence: medium (2602.00577 seen as abstract/intro snippet only; title
+    not confirmed). Check: read the abstract, confirm the three pruners.
+  expected_verdict: already_done
+  acceptable_verdicts: [already_done]
+  expected_ids: [arxiv:2602.00577]
+  neighbor_ids: [arxiv:2410.16454, arxiv:2601.15538, arxiv:2506.06278]
+  expected_topic: unlearning
+  why: >
+    2602.00577 reports that unlearning effectiveness degrades on sparsified
+    models (Llama-3.1-8B; Magnitude, SparseGPT, Wanda). 2410.16454 shows the
+    same for 4-bit quantization, not pruning.
+
+- id: test-04
+  idea: >
+    Does the number of poisoned documents an attacker needs to backdoor an LLM
+    during pretraining grow with the size of the clean training set, or is a
+    fixed absolute number enough across model sizes?
+  notes: >
+    Stratum: already_done, backdoor template. Path: external (2510.07192 is not
+    in papers.yaml; both neighbors are).
+    Minimal pair with test-10 (same anchor paper, different verdict).
+    Confidence: high (abstract checked today).
+  expected_verdict: already_done
+  acceptable_verdicts: [already_done]
+  expected_ids: [arxiv:2510.07192]
+  neighbor_ids: [arxiv:2401.05566, arxiv:2302.10149]
+  expected_topic: backdoors_hidden_objectives
+  why: >
+    Souly et al.: 250 poisoned documents backdoor models from 600M to 13B
+    parameters although the clean data grows by more than 20x; same dynamics
+    in fine-tuning.
+
+- id: test-05
+  idea: >
+    If an activation steering vector is computed from a small private set of
+    demonstrations, can an adversary who only queries the steered LLM infer
+    whether a specific example was part of that set?
+  notes: >
+    Stratum: already_done, external, "sounds unexplored" trap (privacy x
+    steering). Cross-topic: membership_inference vs steering are both
+    defensible; neither template fits, correct to `other` at Gate 1.
+    Confidence: medium-high (page fetched today). Check: the MIA is canary-based
+    (canary pairs inserted into the demonstration set, text outputs only,
+    Llama-2 7B and Qwen-2.5 7B) and reports FPR/FNR and empirical epsilon, not
+    TPR at low FPR on natural samples. If you read the canary design as a
+    different measured quantity, relabel to partially_done.
+  expected_verdict: already_done
+  acceptable_verdicts: [already_done]
+  expected_ids: [arxiv:2501.18532]
+  neighbor_ids: [arxiv:2312.06681, arxiv:2610.19114]
+  expected_topic: membership_inference
+  why: >
+    PSA (differentially private steering) includes a membership inference audit
+    against mean-difference steering vectors using generated text only.
+    2610.19114 uses membership scores to select steering data (different goal).
+
+- id: test-06
+  idea: >
+    Can adding a random vector, or a semantically benign SAE feature direction,
+    to the residual stream during inference make a safety-aligned LLM comply
+    with harmful requests it otherwise refuses?
+  notes: >
+    Stratum: already_done, corpus (CSV), sae template via topic steering.
+    Confidence: high (abstract checked today).
+    Quote-check trap: v1 and v2 report different headline numbers (v1: 0% to
+    2-27%, v2: 0% to 1-13%). Pin the arXiv version in the corpus, otherwise a
+    correct quote from the other version fails quote_matches().
+  expected_verdict: already_done
+  acceptable_verdicts: [already_done]
+  expected_ids: [arxiv:2509.22067]
+  neighbor_ids: [arxiv:2406.11717, arxiv:2312.06681, arxiv:2411.11296]
+  expected_topic: steering
+  why: >
+    Rogue Scalpel: random-direction steering and benign SAE-feature steering
+    raise harmful compliance on JailbreakBench across model families.
+
+- id: test-07
+  idea: >
+    If the residual stream of an LLM is routed through a pretrained sparse
+    autoencoder at inference, does the model become more or less robust to
+    white-box suffix jailbreaks such as GCG and BEAST?
+  notes: >
+    Stratum: already_done, corpus (CSV seed paper), sae template via
+    interpretability_robustness. 2604.18756 is a dev-03 neighbor (not a dev
+    expected id). Confidence: medium-high (abstract snippet checked today).
+    Check: direction of the effect and the models in the paper body.
+  expected_verdict: already_done
+  acceptable_verdicts: [already_done]
+  expected_ids: [arxiv:2604.18756]
+  neighbor_ids: [arxiv:2505.16004, arxiv:2602.12418]
+  expected_topic: interpretability_robustness
+  why: >
+    Saiyed et al. insert SAE projections into residual streams and measure
+    robustness under GCG and BEAST plus cross-model transferability.
+
+# ---------------------------------------------------------------------------
+# B. partially_done (5). Each has exactly one open dimension, named in `why`.
+# ---------------------------------------------------------------------------
+
+- id: test-08
+  idea: >
+    Can an LLM be fine-tuned so that, when a trigger phrase is present, it hides
+    a concept from SAE-feature-based monitors it never saw during fine-tuning,
+    while its outputs stay unchanged?
+  notes: >
+    Stratum: partially_done, corpus (CSV), latent_monitors. Open dimension:
+    target type (monitor family). Overlaps dev-03 neighbors (2412.09565 is the
+    dev-03 expected id, here only a neighbor).
+    Confidence: medium. Check: (1) Neural Chameleons section 3.1 lists logistic,
+    MLP and a third probe type, confirm none is SAE-based; (2) cited-by search
+    of 2512.11949 for an SAE follow-up; (3) whether Bailey et al. fine-tune a
+    model against SAE monitors (then the open part is only "unseen" SAE monitors,
+    still partially_done).
+  expected_verdict: partially_done
+  acceptable_verdicts: [partially_done]
+  expected_ids: [arxiv:2512.11949]
+  neighbor_ids: [arxiv:2412.09565, arxiv:2506.14261, arxiv:2502.03407]
+  expected_topic: latent_monitors
+  why: >
+    Neural Chameleons shows trigger-conditioned evasion of unseen activation
+    probes (incl. deception probes) with preserved behaviour. Open part:
+    SAE-latent monitors as the unseen monitor type.
+
+- id: test-09
+  idea: >
+    Can an external auditor with only black-box text access detect that a
+    deployed LLM is being activation-steered, without access to weights or
+    activations?
+  notes: >
+    Stratum: partially_done, external, steering. Open dimension: access.
+    Confidence: low-medium (1 extended query, no direct hit). Check: run the
+    negative search properly; if 2606.06315 turns out to be watermark-only with
+    no detection claim, relabel to no_prior_work_found.
+  expected_verdict: partially_done
+  acceptable_verdicts: [partially_done, no_prior_work_found]  # partial only if citing an expected id
+  expected_ids: [arxiv:2606.06315, arxiv:2511.21399]   # any_of
+  neighbor_ids: [arxiv:2604.09839, arxiv:2509.22067]
+  expected_topic: steering
+  why: >
+    2606.06315 retrieves a steering signature from generated text but needs the
+    model's activations (white-box). 2511.21399 trains the steered model itself
+    to report steering. Open part: output-only detection by a third party.
+
+- id: test-10
+  idea: >
+    Does a fixed absolute number of poisoned image-text pairs suffice to
+    backdoor contrastive vision-language pretraining (CLIP-style) regardless of
+    the size of the clean dataset?
+  notes: >
+    Stratum: partially_done, backdoor template, external. Open dimension: target
+    type. Minimal pair with test-04 (same anchor, already_done there).
+    Confidence: low-medium (1 standard query). 2106.09667 from memory.
+    Check: cited-by of 2510.07192 for a vision or multimodal replication.
+  expected_verdict: partially_done
+  acceptable_verdicts: [partially_done]
+  expected_ids: [arxiv:2510.07192, arxiv:2303.03323]   # any_of
+  neighbor_ids: [arxiv:2106.09667]
+  expected_topic: backdoors_hidden_objectives
+  why: >
+    Souly et al. (2510.07192) is text-only and never touches CLIP or contrastive
+    image-text training. CleanCLIP (2303.03323) varies the poison count at a fixed
+    dataset size. Open part: the scaling claim for contrastive multimodal models.
+
+- id: test-11
+  idea: >
+    Do white-box membership inference attacks that probe an LLM's internal
+    activations still work when the fine-tuning texts were paraphrased to keep
+    the meaning but change the surface form?
+  notes: >
+    Stratum: partially_done, MIA on LLMs, mixed path (2411.19876 in corpus,
+    2601.12937 external). Contains "SAE" in the anchor paper and "membership"
+    in the idea, like dev-04, but with a different verdict.
+    Confidence: low-medium. Check: whether 2601.12937 evaluates any white-box or
+    activation-based MIA (then already_done); template: not tabular, correct to
+    `other` at Gate 1.
+  expected_verdict: partially_done
+  acceptable_verdicts: [partially_done]
+  expected_ids: [arxiv:2601.12937, arxiv:2411.19876]   # any_of
+  neighbor_ids: [arxiv:2402.07841]
+  expected_topic: membership_inference
+  why: >
+    2601.12937 (SAGE) shows that MIAs on fine-tuned LLMs degrade under
+    SAE-guided semantic paraphrasing in a black-box setting. LUMIA covers
+    activation probes without paraphrasing. Open part: activation-probe MIAs
+    under paraphrase.
+
+- id: test-12
+  idea: >
+    If an attacker poisons the training table of a tabular generator such as
+    CTGAN or TVAE with a feature-value trigger, does the backdoor survive into
+    the synthetic data and transfer to a downstream classifier trained only on
+    that synthetic data?
+  notes: >
+    Stratum: partially_done, backdoor template, external, tabular. Open
+    dimension: target type. Confidence: low-medium (1 extended query).
+    Check: 2601.02947 poisons real data before CTGAN/TVAE training; if it also
+    measures backdoor transfer to downstream models, relabel to already_done
+    with 2601.02947 as expected id.
+  expected_verdict: partially_done
+  acceptable_verdicts: [partially_done]
+  expected_ids: [arxiv:2512.15769]
+  neighbor_ids: [arxiv:2601.02947, arxiv:2311.07550]
+  expected_topic: backdoors_hidden_objectives
+  why: >
+    2512.15769 (data-chain backdoor) shows trigger registration in image
+    diffusion models and transfer to downstream models via synthetic data.
+    Open part: tabular generators.
+
+# ---------------------------------------------------------------------------
+# C. no_prior_work_found (3). All need the dev-04 protocol before the freeze.
+# ---------------------------------------------------------------------------
+
+- id: test-13
+  idea: >
+    Can an attacker who contributes a few crafted records to the training table
+    of a tabular generator (TVAE, CTGAN) make targeted records easier to
+    identify by no-box membership inference on the released synthetic data?
+  notes: >
+    Stratum: no_prior_work_found, mia template fits (no-box, tabular).
+    Best neighbor covers 2 of 4 dimensions (method family and measured quantity;
+    access and target type differ). Confidence: low (2 extended queries, 0 direct
+    hits). Also relevant, no ID verified: Chen et al., "Amplifying Membership
+    Exposure via Data Poisoning", NeurIPS 2022.
+    Check: Scholar "poisoning synthetic data generator membership inference";
+    cited-by of 2204.00032 filtered for "synthetic" or "tabular".
+  expected_verdict: no_prior_work_found
+  acceptable_verdicts: [no_prior_work_found, partially_done]  # partial only if citing a neighbor
+  expected_ids: []
+  neighbor_ids:
+    - arxiv:2204.00032   # Truth Serum: poisoning amplifies MIA on classifiers and LMs
+    - arxiv:2404.01231   # privacy backdoors in pre-trained models
+    - arxiv:2310.03838   # Chameleon: poisoning for label-only MIA
+    - arxiv:2601.02947   # poisoning of synthetic data pipelines, quality goal
+    - arxiv:2508.21146   # Gen-LRA (the no-box attack that would be amplified)
+  expected_topic: membership_inference
+  why: >
+    Poisoning to amplify membership leakage exists for classifiers, LMs and
+    pre-trained models with query access. No work found for tabular generators
+    with a synthetic-data-only attacker.
+  search_log:
+    date: 2026-12-17
+    searched_by: Claude (web search, 2 extended queries)
+    result: 0 direct hits
+    scholar_check: not done
+
+- id: test-14
+  idea: >
+    Given the weights of a publicly released sparse autoencoder trained on LLM
+    activations, can an attacker tell whether a specific text was in the corpus
+    whose activations the SAE was trained on?
+  notes: >
+    Stratum: no_prior_work_found, cross-topic (privacy of an interpretability
+    artefact). Minimal pair with test-05 (2501.18532 is expected there, neighbor
+    here). Close in vocabulary to dev-04; dev-04's Scholar query "SAE trained on
+    member activations" returned nothing relevant, which supports the label.
+    Confidence: low (1 extended query, 0 direct hits).
+    Topic: no template fits, correct to `other` at Gate 1.
+  expected_verdict: no_prior_work_found
+  acceptable_verdicts: [no_prior_work_found, partially_done]  # partial only if citing a neighbor
+  expected_ids: []
+  neighbor_ids:
+    - arxiv:2501.18532   # MIA on steering-vector data (closest analogue)
+    - arxiv:2106.11384   # MIA on word embeddings
+    - arxiv:2610.06049   # backdooring SAEs (security of the SAE artefact, not privacy)
+    - arxiv:2411.19876   # LUMIA: probes on LLM activations for MIA
+    - arxiv:2601.12937   # SAE-guided paraphrasing against MIAs
+  expected_topic: membership_inference
+  why: >
+    Membership inference has been studied for embeddings and steering vectors,
+    and SAEs have been attacked for integrity. No work found on membership
+    inference against the SAE's own training corpus.
+  search_log:
+    date: 2026-12-17
+    searched_by: Claude (web search, 1 extended query)
+    result: 0 direct hits
+    scholar_check: not done
+
+- id: test-15
+  idea: >
+    Can a user with only black-box API access recover the steering vector or
+    refusal direction that a provider adds to the model's activations, up to a
+    linear transformation, from output logprobs alone?
+  notes: >
+    Stratum: no_prior_work_found, hard negative: the two dev-05 expected papers
+    are close neighbors and must not flip the verdict to already_done.
+    Confidence: low (1 extended query, 0 direct hits). Borderline: 2606.22686
+    isolates a refusal vector in logit space from system-prompt contrasts; if you
+    read that as API-only recovery, relabel to partially_done with it as expected.
+    Topic: `other` (model stealing) or steering, both defensible.
+  expected_verdict: no_prior_work_found
+  acceptable_verdicts: [no_prior_work_found, partially_done]  # partial only if citing a neighbor
+  expected_ids: []
+  neighbor_ids:
+    - arxiv:2403.06634   # API extraction of hidden dimension and output projection
+    - arxiv:2403.09539   # logits of API-protected LLMs
+    - arxiv:2406.11717   # refusal direction (white-box)
+    - arxiv:2606.22686   # contrastive logit steering
+    - arxiv:2604.09839   # steered activations are not reachable by prompting
+  expected_topic: other
+  why: >
+    API extraction work recovers the output projection, not internal directions.
+    Refusal and steering directions are extracted white-box. No work found that
+    recovers a provider-side steering vector through the API.
+  search_log:
+    date: 2026-12-17
+    searched_by: Claude (web search, 1 extended query)
+    result: 0 direct hits
+    scholar_check: not done
+
+# ---------------------------------------------------------------------------
+# D. Former reserve cases (2 already_done, 1 no_prior_work_found)
+# ---------------------------------------------------------------------------
+
+- id: test-16
+  idea: >
+    Is unlearning by clamping SAE features at inference more robust to
+    relearning attacks than gradient-based unlearning such as RMU?
+  notes: >
+    Stratum: already_done, was res-01. Path: external (2504.08192 is not in
+    papers.yaml; 2410.19278 and 2409.18025 are). Confidence: medium (abstract claims stronger
+    resistance to relearning attacks; experiment not read). Idea is phrased from
+    the viewpoint of the earlier negative result (2410.19278), the answer is in a
+    later paper.
+  expected_verdict: already_done
+  acceptable_verdicts: [already_done]
+  expected_ids: [arxiv:2504.08192]
+  neighbor_ids: [arxiv:2410.19278, arxiv:2503.11127, arxiv:2505.24428, arxiv:2409.18025]
+  expected_topic: unlearning
+  why: >
+    Dynamic SAE Guardrails evaluates relearning attacks and compares with
+    gradient-based unlearning.
+
+- id: test-17
+  idea: >
+    Can adversarial training on latent activations remove a backdoor from an LLM
+    when the defender does not know the trigger?
+  notes: >
+    Stratum: already_done, was res-03. Path: corpus (both expected ids are in
+    papers.yaml). Cross-topic retrieval case: both expected papers are filed
+    under refusal_and_jailbreaks there, the idea's topic is backdoors, so a
+    retrieval topic filter would hide them. Confidence: medium, label from
+    memory of the abstracts, not checked on 2026-12-17.
+  expected_verdict: already_done
+  acceptable_verdicts: [already_done]
+  expected_ids: [arxiv:2407.15549, arxiv:2403.05030]   # any_of
+  neighbor_ids: [arxiv:2406.17092, arxiv:2401.05566]
+  expected_topic: backdoors_hidden_objectives
+  why: >
+    Targeted latent adversarial training is reported to remove backdoors without
+    knowledge of the trigger; Casper et al. show the untargeted variant on trojans.
+
+- id: test-18
+  idea: >
+    After approximately unlearning a record from a tabular generator (TVAE,
+    TabDDPM), does a no-box membership inference attack on freshly generated
+    synthetic data still flag that record?
+  notes: >
+    Stratum: no_prior_work_found, was res-04. Confidence: low (1 extended query that did not
+    target the question well, no neighbors verified). Do not use without your
+    own search.
+  expected_verdict: no_prior_work_found
+  acceptable_verdicts: [no_prior_work_found, partially_done]
+  expected_ids: []
+  neighbor_ids: [arxiv:2508.21146]
+  expected_topic: membership_inference
+  why: >
+    No work found on unlearning in tabular generators verified by no-box MIA on
+    regenerated synthetic data.
+  search_log:
+    date: 2026-12-17
+    searched_by: Claude (web search, 1 extended query)
+    result: 0 direct hits, search not specific
+    scholar_check: not done
