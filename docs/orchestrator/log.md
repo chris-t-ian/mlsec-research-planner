@@ -704,3 +704,8 @@
 - Starters option A 2acf3a9 (+ overflow hardening): review MERGE. Browser (8011): no welcome text, both starters visible, clicking the dev-01 starter replays the full run (24 calls, $0, Report tab selected). MERGED 8ec2246; main 2605 passed; replay dev-01 24/24, dev-03 18/18, $0.
 - Final browser regression on main 8ec2246 (dev-01, dev-03): panel at every gate, no h-scroll, no links/images/pointer, no page errors, history reopen OK (text copies inside collapsed cards, verified earlier with pw_hist.py), 0 raw ids / 0 backslash commands in panel and chat copies (3 raw ids in dev-03 run-end core report = ticket). UI redesign P0-P2 COMPLETE, Dec 17.
 - Post-freeze candidates: panel scroll reset on update (new sidebar key), _minimal fallback tab, FAILED/ERROR share status text, diagram nits (empty band, long edge labels), decision-log superseded mark, chat_start non-replay guard, report citations ticket.
+
+## 2026-12-18 Evals C and E while Chris builds the test set
+- a43b090 matplotlib added to the `eval` dependency group (Intel lock OK, numpy 1.26.4 kept).
+- Specs docs/orchestrator/specs/2026-12-18-stream-e-deepeval.md (C, no paid call, contextual precision / tool correctness only from existing labels, else stop) and 2026-12-18-stream-e-plots.md (E). Committed cefb9c5.
+- Two agents started (Chris: max 2), each in its own worktree: E1 DeepEval, E2 plots. Test-set eval A and held-out critic eval B wait for Chris (autonomy B7: no test-set runs without his go).
