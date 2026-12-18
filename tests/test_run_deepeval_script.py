@@ -147,9 +147,10 @@ def _schema_answer(schema: type[BaseModel], verdicts: Sequence[str]) -> BaseMode
 class FakeLLM:
     """HookableStructuredLLM: answers every DeepEval schema, runs the budget hooks."""
 
-    def __init__(self, fail_on: str | None = None) -> None:
+    def __init__(self, fail_on: str | None = None, input_tokens: int = 1000) -> None:
         self.calls: list[tuple[str, str, str]] = []
         self.fail_on = fail_on
+        self.input_tokens = input_tokens
 
     def invoke_structured(
         self,
@@ -162,7 +163,11 @@ class FakeLLM:
     ) -> tuple[BaseModel, TokenUsage]:
         if hooks is not None:
             hooks.before(1)
-        usage = TokenUsage(input_tokens=1000, output_tokens=100, total_tokens=1100)
+        usage = TokenUsage(
+            input_tokens=self.input_tokens,
+            output_tokens=100,
+            total_tokens=self.input_tokens + 100,
+        )
         if hooks is not None:
             hooks.after(1, usage, 0.01)
         self.calls.append((schema.__module__, system, user))
@@ -411,6 +416,7 @@ def test_scores_with_fake_grader(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     md = (out / "deepeval.md").read_text()
     assert "| faithfulness | 0.500, no CI (1 items, 2 runs) |" in md
     assert "## Limitations" in md and "do not spotlight" in md
+    assert "'any of'" in md and "never goes over --max-total" in md
 
 
 def test_cap_stops_before_any_call(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -465,3 +471,35 @@ def test_grader_model_is_our_wrapper(monkeypatch: pytest.MonkeyPatch) -> None:
     assert metric.model is model and metric.using_native_model is False
     with pytest.raises(script.GraderError):
         model.generate("prompt without schema")
+
+
+@pytest.mark.parametrize("name", ["Test.yaml", "TEST_set.yaml", "test.yaml"])
+def test_test_benchmark_guard_ignores_case(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], name: str
+) -> None:
+    assert script.is_test_set(Path(name)) and not script.is_test_set(Path("dev.yaml"))
+    argv = ["--run-dir", str(tmp_path), "--max-total", "1", "--benchmark", str(tmp_path / name)]
+    assert _main([*argv, "--dry-run"]) == 2
+    assert script.TEST_SET_NOTICE in capsys.readouterr().out
+
+
+def test_budget_exceeded_inside_measure_stops_the_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # the pre-check passes (single-attempt worst case ~$0.007 <= $0.0075), but the first call
+    # bills $0.0071, so guarded_call refuses the second attempt inside metric.measure()
+    llm = FakeLLM(input_tokens=7000)
+    code, out = _real_run(tmp_path, monkeypatch, llm, max_total="0.0075")
+    assert code == 1
+    assert len(llm.calls) == 1
+    payload = json.loads((out / "deepeval.json").read_text())
+    assert payload["stop_reason"] == "cap"
+    first = payload["runs"][0]["metrics"]["faithfulness"]
+    assert first["status"] == "skipped" and first["score"] is None
+    assert first["reason"] == "max-total reached"
+    assert first["cost_usd"] == pytest.approx(7100 / 1e6)  # the billed attempt is kept
+    statuses = {m["status"] for r in payload["runs"] for m in r["metrics"].values()}
+    assert statuses == {"skipped"}
+    assert payload["spent_usd"] == pytest.approx(7100 / 1e6)
+    assert payload["spent_usd"] <= 0.0075
+    assert payload["overall"]["faithfulness"]["n_runs"] == 0

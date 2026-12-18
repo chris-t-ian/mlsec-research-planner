@@ -411,3 +411,9 @@ def test_commit_error_keeps_record_and_is_friendly(
     assert "could not be saved" in cap.out
     assert str(exc) not in cap.out + cap.err
     assert "Traceback" not in cap.out + cap.err
+
+
+@pytest.mark.parametrize("name", ["Test.yaml", "TEST_set.yaml", "test.yaml"])
+def test_is_test_set_ignores_case(name: str) -> None:
+    assert script.is_test_set(Path(name))
+    assert not script.is_test_set(Path("dev.yaml"))

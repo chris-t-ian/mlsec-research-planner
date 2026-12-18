@@ -508,7 +508,7 @@ def parse_sources(value: str) -> list[Source] | None:
 
 
 def is_test_set(path: Path) -> bool:
-    return path.name.startswith("test")
+    return path.name.casefold().startswith("test")
 
 
 def build_parser() -> argparse.ArgumentParser:
