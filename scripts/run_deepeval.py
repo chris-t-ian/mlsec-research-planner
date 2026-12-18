@@ -127,8 +127,10 @@ LIMITATIONS = [
     "never goes over --max-total.",
     "Tool correctness is not scored: the benchmark has no expected-tools labels. Tools called "
     "(source, query) are listed per run.",
-    "The claim section graded for faithfulness is written by the judge model; the grader "
-    "(models.eval_judge) is from the same provider family as the judge.",
+    "The claim section graded for faithfulness is written by the judge model. The grader "
+    "(models.eval_judge) is chosen from a different provider family than judge and main "
+    "(Chris 2026-12-18), but it is a single small model and its scores are not calibrated "
+    "against human labels.",
 ]
 
 
