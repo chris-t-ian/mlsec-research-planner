@@ -721,3 +721,8 @@
 - Tracing review FIX FIRST: flaky tag order (+ Langfuse one client per public key), mask gaps (objects, error text), unbounded flush, test-set traces. Fixed 1dddf6d (mask_otel_spans export-stage, bounded flush 5 s, run_eval never traces test sets); re-review FIX FIRST: OTel status description unmasked -> 9ec17e8 MaskingCallbackHandler; re-review MERGE. Residual documented: ToolMessage status "error" path. MERGED tracing into main.
 - Main after tracing merge: 2676 passed. Replay dev-01 (e2e script, replay + demo mode): COMPLETED, 24 calls, $0, log 'Langfuse tracing off: demo mode is offline'.
 - 0839148 paid_run allows run_deepeval (Chris yes; grader gemini-3.1 kept, limitation). Wrapper dry-run REFUSED (B6): usage 18.3799 vs ledger 18.3156, $0.0643 outside the ledger since Dec 16. All paid runs stopped; asked Chris.
+
+- 2026-12-18 DeepEval paid run 1 (grader gpt-5.4-nano, Chris's commit 938c229): all 27 cases
+  GuardedLLMCallError within ~0.4 s each, billed $0.0000 (ledger row complete). Cause not
+  recorded; run_deepeval now keeps the LLMCallError text and HTTP status. Probe next: dev-01
+  only, --max-total 0.05, out runs/eval/20261215-175631/probe.
