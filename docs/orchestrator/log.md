@@ -773,3 +773,10 @@
   cefb9c5, 0 commits not on main, 0 uncommitted changes; removal is Chris's.
   Eval A started (direct, test set, 54 runs, --max-total 1.50); usage before 18.7167 (third
   small gap today, 0.0145 since the last ledger row).
+
+## 2026-12-18 eval A done (test set, 18 items x 3)
+- Run dir runs/eval/20261218-173221, exit 0, stop reason done. 54 runs, 0 failed, 1 judge failure (test-02 r2).
+- Verdict accuracy 73.6% [55.8, 90.6] (18 items, 53 runs); expected-paper retrieval 97.6% [90.5, 100] (14 items);
+  citation with verified quote 61.0% [38.1, 82.9] (14 items); design reached 96.3% [88.9, 100]; mean cost/run $0.018.
+- Weak items: test-03 and test-16 at 0% verdict accuracy, test-05 and test-06 at 33%. No tuning on test results.
+- Billed 0.7824 (usage 18.7167 -> 19.4991); measured (price-table estimate) 0.9801. Ledger row completed.
