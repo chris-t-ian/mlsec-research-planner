@@ -52,6 +52,7 @@ from mlsec_planner.events import EventSink
 from mlsec_planner.llm import LLMConfigError, ReplayMissError, open_run_store
 from mlsec_planner.llm_replay import RunReplayStore, commit_staged
 from mlsec_planner.retrieval.strategies import RetrievalDeps
+from mlsec_planner.tracing import make_run_tracer
 
 logger = logging.getLogger("app.planner")
 
@@ -334,6 +335,7 @@ async def handle_idea(idea: str) -> None:
             ask_gate2=gate2,
             offload=offload,
             on_papers=citations.set_papers,
+            tracer=make_run_tracer(settings, tags=["app"]),
         )
     except (ConfigError, LLMConfigError):
         logger.exception("Planner setup failed")

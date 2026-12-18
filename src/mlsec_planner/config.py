@@ -371,6 +371,19 @@ class BudgetConfig(BaseModel):
     token_estimate_factor: float = Field(ge=1.0, le=4.0)
 
 
+class TracingConfig(BaseModel):
+    """Optional Langfuse tracing of planner runs (src/mlsec_planner/tracing.py). Observability
+    only: a tracing failure never stops a run. Needs LANGFUSE_PUBLIC_KEY and
+    LANGFUSE_SECRET_KEY in .env; always off in demo mode (replay / sources.demo_mode), which must
+    stay offline."""
+
+    enabled: bool = False
+    base_url: str = "https://cloud.langfuse.com"
+    # Langfuse "environment" attribute of every trace (lowercase letters, digits, - and _).
+    environment: str = Field(default="development", pattern=r"^[a-z0-9_-]{1,40}$")
+    flush_timeout_s: float = Field(default=10.0, gt=0, le=60)
+
+
 class Settings(BaseSettings):
     """Merged settings. Priority: init kwargs > environment > .env > settings.yaml."""
 
@@ -392,6 +405,9 @@ class Settings(BaseSettings):
     demo_password: SecretStr | None = None
     # Signs Chainlit session tokens (read by Chainlit itself; here only checked at startup).
     chainlit_auth_secret: SecretStr | None = None
+    # Langfuse Cloud keys for the optional tracing (tracing: section of settings.yaml).
+    langfuse_public_key: str | None = None
+    langfuse_secret_key: SecretStr | None = None
 
     # Non-secret config (from settings.yaml).
     models: ModelsConfig
@@ -410,6 +426,7 @@ class Settings(BaseSettings):
     planner: PlannerConfig
     sources: SourcesConfig = SourcesConfig()
     budget: BudgetConfig
+    tracing: TracingConfig = TracingConfig()
 
     @classmethod
     def settings_customise_sources(

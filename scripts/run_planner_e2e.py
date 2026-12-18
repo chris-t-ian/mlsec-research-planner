@@ -14,7 +14,8 @@ automatically with --auto-gate1 approve (= continue at every Gate 1). Gate 2 lik
 
 Prints the plan, retrieved vs judged paper ids, verdict with quotes and the quote check,
 failed sources and the total cost from the LLMCalls; writes the full state as JSON to
-runs/e2e/<timestamp>.json and .md (checkpoints next to it). Not part of the test suite.
+runs/e2e/<timestamp>.json and .md (checkpoints next to it). Langfuse trace when tracing is on
+(src/mlsec_planner/tracing.py), unless --no-trace. Not part of the test suite.
 """
 
 from __future__ import annotations
@@ -53,6 +54,7 @@ from mlsec_planner.llm import LLMConfigError, open_run_store
 from mlsec_planner.llm_replay import RunReplayStore, StagedReplayStore, commit_staged
 from mlsec_planner.retrieval.strategies import RetrievalDeps
 from mlsec_planner.tools.sources.local_kb import LocalKBConfigError
+from mlsec_planner.tracing import RunTracer, make_run_tracer
 
 logger = logging.getLogger("run_planner_e2e")
 
@@ -151,11 +153,14 @@ def run_graph(
     run_id: str,
     auto_gate1: str | None,
     auto_gate2: str | None = None,
+    tracer: RunTracer | None = None,
 ) -> Any:
     """Invoke the graph, answering Gate 1 and Gate 2 (automatically with "approve", else on the
     terminal); closes the source infra and checkpoints always."""
     graph = build_graph(wiring.deps)
-    config = {"configurable": {"thread_id": run_id}}
+    config: dict[str, Any] = {"configurable": {"thread_id": run_id}}
+    if tracer is not None:
+        config = tracer.run_config(config, run_id)
 
     def answer(request: Gate1Request | Gate2Request) -> Any:
         if isinstance(request, Gate2Request):
@@ -166,6 +171,8 @@ def run_graph(
         return drive_graph(graph, state, config, answer)
     finally:
         wiring.close()
+        if tracer is not None:
+            tracer.flush()
 
 
 def show_gate1(request: Gate1Request) -> None:
@@ -286,6 +293,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="comma-separated subset of local_kb,arxiv,semantic_scholar,openalex, or 'all' "
         f"(all enabled sources; default {DEFAULT_SOURCES}: Semantic Scholar only when named)",
     )
+    parser.add_argument(
+        "--no-trace",
+        action="store_true",
+        help="no Langfuse trace even when tracing.enabled (settings.yaml) and keys are set",
+    )
     return parser
 
 
@@ -330,7 +342,8 @@ def main() -> int:
     collector = FailureCollector()
     llm_client.logger.addHandler(collector)
     try:
-        result = run_graph(wiring, state, run_id, args.auto_gate1, args.auto_gate2)
+        tracer = None if args.no_trace else make_run_tracer(settings, tags=["e2e"])
+        result = run_graph(wiring, state, run_id, args.auto_gate1, args.auto_gate2, tracer)
     except KeyboardInterrupt:
         _finish_recording(staged, False)
         print("\ninterrupted; checkpoints kept")

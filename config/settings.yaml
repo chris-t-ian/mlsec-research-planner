@@ -206,3 +206,12 @@ sources:
 budget:
   # Prompt-token estimate = tiktoken o200k_base count x this factor (models use other tokenizers).
   token_estimate_factor: 1.25
+
+# Langfuse tracing of planner runs (src/mlsec_planner/tracing.py; observability, not an eval).
+# Needs LANGFUSE_PUBLIC_KEY and LANGFUSE_SECRET_KEY in .env, else off. Always off in demo mode
+# (llm.replay_mode replay or sources.demo_mode) and in tests (tests/conftest.py).
+tracing:
+  enabled: true
+  base_url: https://cloud.langfuse.com
+  environment: development
+  flush_timeout_s: 10
