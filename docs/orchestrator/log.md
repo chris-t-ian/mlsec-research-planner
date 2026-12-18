@@ -748,3 +748,11 @@
   (3) even verbatim quotes are reported absent (truth extraction over ~50 nodes is lossy).
   Fix would be in deepeval_cases (E1-1: node header with id/title, drop meta lines). Not
   reported in README. Asked Chris.
+- 2026-12-18 Chris: fix strict faithfulness; run eval A and B today above the day cap.
+  Eval B (direct run, Chris's go): runs/critic_o3/20261218-170025-shipped-heldout.md, shipped
+  critic_overclaim.md + gemini-3.1-flash-lite, 3 repeats: recall 18/21 (86%), hedged FP 2/21
+  (10%), control 0/3, rubric 18/18, 45 calls ok, billed $0.0197. Small usage gaps outside the
+  ledger today: 0.0082 (before the strict run) and 0.0046 (before eval B), under the B6
+  threshold; probably Chris's app use, to confirm.
+  Eval A blocked: run_eval setup refuses benchmarks/novelty/test.yaml, item test-13 lacks
+  search_log.queries (required field). Test set is Chris's; asked him.
