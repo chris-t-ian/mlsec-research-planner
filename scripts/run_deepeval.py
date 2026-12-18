@@ -127,6 +127,8 @@ LIMITATIONS = [
     "never goes over --max-total.",
     "Tool correctness is not scored: the benchmark has no expected-tools labels. Tools called "
     "(source, query) are listed per run.",
+    "Faithfulness uses DeepEval's default scoring: claims the passages neither support nor "
+    "contradict (verdict 'idk') pass; only contradicted claims lower the score.",
     "The claim section graded for faithfulness is written by the judge model. The grader "
     "(models.eval_judge) is chosen from a different provider family than judge and main "
     "(Chris 2026-12-18), but it is a single small model and its scores are not calibrated "

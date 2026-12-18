@@ -731,3 +731,10 @@
   cap 0.15): every grader call HTTP 403 OpenAIPermissionDeniedError. OpenRouter refuses
   openai/gpt-5.4-nano-20260317 for this key (org allowlist / provider or data policy, as with
   gpt-oss-120b on Dec 16). Not fixable in code; DeepEval paused, asked Chris.
+- 2026-12-18 Chris switched eval_judge to anthropic/claude-haiku-5.5-20261007 with prices
+  (6436d2a). Probe dev-01: 6/6 scored, billed $0.0329. Full DeepEval (eval C, Dec 15 dev run,
+  out runs/eval/20261215-175631/deepeval-haiku): 27/27 scored, billed $0.1357, day $0.1686,
+  total $1.1191. Faithfulness 1.000 [1.000, 1.000] (5 items, 15 runs); contextual precision
+  0.242 [0.100, 0.387] (4 items, 12 runs; dev-04 n/a). Faithfulness at ceiling: DeepEval
+  default lets 'idk' claims pass (penalize_ambiguous_claims=False). README limitation and
+  run_deepeval limitations updated. Open for Chris: strict rerun of faithfulness?

@@ -103,9 +103,15 @@ pinned in `config/settings.yaml`.
 - **Small benchmark.** 5 dev ideas were used for development and tuning; reported results
   come from a separate test set and a held-out planted-error set, each small, so confidence
   intervals are wide.
-- **LLM grading.** The eval judge (a model family different from the judge) scored poorly
-  on the related critic task, so reported metrics are deterministic (verdict against labels,
-  expected paper retrieved and cited, quote validity).
+- **LLM grading is supplementary.** Reported metrics are deterministic (verdict against
+  labels, expected paper retrieved and cited, quote validity). DeepEval on the dev eval run
+  (5 ideas x 3 runs, grader claude-haiku-5.5, a different family from judge and worker
+  model) gave faithfulness 1.00 in all 15 runs and contextual precision 0.24 [95 % CI 0.10,
+  0.39] (4 ideas, 12 runs). DeepEval's faithfulness only counts claims the passages
+  contradict (ambiguous claims pass), so 1.00 means "no contradiction found", not "every
+  claim supported"; support is what the verbatim-quote check covers. Contextual precision
+  scores the order of the judge's passages (grouped per paper), not a relevance ranking. The
+  grader is one small model, not calibrated against human labels.
 - **Model choice is constrained** by an organisation allowlist on the OpenRouter key.
 
 ## Future work
