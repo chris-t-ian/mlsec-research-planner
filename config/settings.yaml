@@ -11,7 +11,7 @@ models:
   # allowlist. To add one: `fallback: <id>` plus a price entry.
   # Additional models offered in the UI model setting (main, and fallback if set, are always offered).
   selectable: []
-  eval_judge: openai/gpt-5.4-nano-20260317
+  eval_judge: anthropic/claude-haiku-5.5-20261007
   # USD per 1M input / output tokens, for the planner's budget guard. Startup check: every
   # model ID configured above has an entry here.
   prices:
@@ -33,6 +33,9 @@ models:
     google/gemini-3.5-flash-lite-20260721:  # list price as of 2026-12-11
       usd_per_1m_in: 0.30
       usd_per_1m_out: 2.50
+    anthropic/claude-haiku-5.5-20261007:
+      usd_per_1m_in: 0.1
+      usd_per_1m_out: 0.5
     
 
 llm:
