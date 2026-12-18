@@ -42,11 +42,14 @@ TOTAL_CAP = Decimal("3.00")
 RESERVE = Decimal("2.50")
 UNEXPLAINED = Decimal("0.05")
 
-# script -> flag that carries the per-run (or, for replay_judge, whole-run) budget.
+# script -> flag that carries the per-run (or, for replay_judge / run_deepeval, whole-run)
+# budget.
 ALLOWED_SCRIPTS: dict[str, str] = {
     "scripts/run_planner_e2e.py": "--budget",
     "scripts/run_eval.py": "--budget-per-run",
     "scripts/replay_judge.py": "--max-total",
+    # Chris 2026-12-18. Needs the eval group: start the wrapper with `uv run --group eval`.
+    "scripts/run_deepeval.py": "--max-total",
 }
 # Extra flags whose value is a total over the whole command and must fit the worst case too.
 TOTAL_FLAGS = {"--max-total"}
@@ -209,10 +212,12 @@ def _script_parser(script: str) -> argparse.ArgumentParser:
     assert spec and spec.loader
     mod = importlib.util.module_from_spec(spec)
     sys.path.insert(0, str(path.parent))
+    sys.modules[spec.name] = mod  # dataclasses in the target resolve their module through it
     try:
         spec.loader.exec_module(mod)
     finally:
         sys.path.remove(str(path.parent))
+        sys.modules.pop(spec.name, None)
     return mod.build_parser()
 
 

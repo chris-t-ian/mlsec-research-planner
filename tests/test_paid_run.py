@@ -264,6 +264,21 @@ def test_replay_judge_max_total_is_its_budget(tmp_path: Path) -> None:
     assert code != 0 and not ran
 
 
+def test_run_deepeval_max_total_is_its_budget(tmp_path: Path) -> None:
+    cmd = ["scripts/run_deepeval.py", "--run-dir", "runs/eval/x", "--max-total", "0.40"]
+    code, _, _, ran = _call(tmp_path, command=cmd, runs=3, cap="0.15", usage=Usage(_u(), _u(18.3)))
+    assert code == 0 and ran
+    code, _out, _, ran = _call(tmp_path, command=[*cmd[:-1], "0.50"], runs=3, cap="0.15")
+    assert code != 0 and not ran  # above runs x cap
+
+
+def test_run_deepeval_test_set_refused(tmp_path: Path) -> None:
+    base = ["scripts/run_deepeval.py", "--run-dir", "runs/eval/x", "--max-total", "0.10"]
+    for extra in (["--allow-test-set"], ["--benchmark", "benchmarks/novelty/test.yaml"]):
+        code, out, _, ran = _call(tmp_path, command=[*base, *extra])
+        assert code != 0 and "B7" in out[0] and not ran
+
+
 def test_incomplete_ledger_row_refuses(tmp_path: Path) -> None:
     row = "| 2026-12-16 | x | q | s | 18.2829 | pending | pending | pending | pending |"
     code, out, _, ran = _call(tmp_path, ledger=_ledger(tmp_path, [BACKFILL, row]))
