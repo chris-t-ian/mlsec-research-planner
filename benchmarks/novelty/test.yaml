@@ -332,8 +332,26 @@
     with a synthetic-data-only attacker.
   search_log:
     date: 2026-12-17
-    searched_by: Claude (web search, 2 extended queries)
+    searched_by: Chris (web search, 2 extended queries)
     result: 0 direct hits
+    queries:
+            - "poisoning attack amplify membership inference synthetic tabular data generator CTGAN TVAE"
+            - "data poisoning increases privacy leakage synthetic data generation membership inference crafted records"
+            - "'Truth Serum' poisoning membership inference generative models synthetic data tabular"
+            - "poisoning tabular generative model amplify membership leakage target records synthetic data release 'poison'"
+            - "active membership inference synthetic data adversary injects records training set generator privacy amplification poisoning GAN"
+            - "privacy poisoning attack diffusion model GAN membership inference amplification training data poisoning generative"
+            - "data poisoning attacks on tabular synthetic data generators CTGAN TVAE poisoned training records"
+            - "'poisoning' 'synthetic data' 'membership inference' tabular generator adversary inserts records targets outliers amplify 'TabDDPM' OR 'CTGAN'"
+            - "membership inference poisoning diffusion models training data injection amplify leakage target samples generative 'poisoning' arXiv 2025 2026"
+            - "malicious data contributor collaborative synthetic data generation privacy attack other contributors membership tabular"
+            - "Truth Serum poisoning extended to generative models GAN VAE diffusion membership inference 'poisoning' 'generative models' amplify privacy leakage first study"
+            - "'synthetic data' poisoning 'privacy leakage' 'tabular' generator 'targeted records' OR 'target records' amplif membership inference injected records distance to closest record"
+            - "property inference poisoning GAN generative model 'poisoning' 'property inference' synthetic data tabular"
+            - "adversarial canaries worst-case dataset auditing synthetic tabular data membership inference crafted records outlier neighbors effect on vulnerability"
+            - "'synthetic data' generator 'data poisoning' 'membership inference' amplification 'Truth Serum' tabular TVAE CTGAN TabDDPM poisoned records target"
+            - "poisoning attack makes synthetic data leak more: adversarial training records increase memorization of target in tabular diffusion or GAN, 2026 arXiv"
+            - "Chen Shen Shen Wang Zhang 'Amplifying Membership Exposure via Data Poisoning' generative models extension GAN 'clean-label' synthetic"
     scholar_check: not done
 
 - id: test-14
@@ -366,6 +384,21 @@
     date: 2026-12-17
     searched_by: Claude (web search, 1 extended query)
     result: 0 direct hits
+    queries:
+          - 'membership inference attack sparse autoencoder weights'
+          - 'sparse autoencoder training data leakage LLM activations privacy'
+          - 'do sparse autoencoders memorize their training activations membership inference'
+          - 'privacy risks of releasing sparse autoencoders dictionary learning interpretability membership inference'
+          - 'membership inference against sparse autoencoders: was this text in the SAE training corpus'
+          - 'SAE reconstruction error training vs held-out text overfitting sparse autoencoder language model activations generalization gap'
+          - 'membership inference dictionary learning sparse coding released dictionary'
+          - 'sparse autoencoder features depend on SAE training dataset, data leakage through released SAE weights'
+          - 'interpretability artifacts as privacy attack surface: sparse autoencoders, transcoders, crosscoders leak training data'
+          - 'dataset inference sparse autoencoder which corpus was the SAE trained on'
+          - 'SAE memorization rare features single training example dictionary feature memorized sequence'
+          - '''sparse autoencoder'' ''membership inference'' SAE as target model activations corpus arXiv 2026'
+          - 'membership inference embedding model released probe or auxiliary model trained on LLM hidden states leaks its training texts'
+          - 'membership inference attacks autoencoders reconstruction error generative models VAE white-box'
     scholar_check: not done
 
 - id: test-15
@@ -397,6 +430,17 @@
   search_log:
     date: 2026-12-17
     searched_by: Claude (web search, 1 extended query)
+    queries:
+          - 'recover steering vector black-box API logprobs'
+          - 'extract refusal direction black-box logits only'
+          - 'stealing activation steering vector model extraction attack'
+          - 'logits leak hidden state linear transformation softmax bottleneck API'
+          - 'detect activation steering from model outputs black-box'
+          - 'reverse-engineering hidden steering intervention deployed LLM API query access'
+          - 'identifiability steering vector from output distribution logit shift'
+          - 'black-box refusal direction estimation logprobs closed-source model'
+          - 'stealing steering vectors query access confidentiality of activation interventions'
+          - 'Carlini stealing part of production language model follow-up hidden states recovery logprobs intermediate'
     result: 0 direct hits
     scholar_check: not done
 
@@ -463,4 +507,12 @@
     date: 2026-12-17
     searched_by: Claude (web search, 1 extended query)
     result: 0 direct hits, search not specific
+    queries:
+      - "machine unlearning tabular generative models TabDDPM TVAE membership inference synthetic data"
+      - "unlearning tabular synthetic data generator membership inference evaluation forget set"
+      - "diffusion model unlearning tabular data no-box membership inference DOMIAS synthetic"
+      - "machine unlearning for tabular data generators CTGAN TVAE forget records synthetic data privacy"
+      - "unlearning tabular generative model TabDDPM forget set membership inference after unlearning"
+      - "right to be forgotten synthetic data generator unlearning record removal membership inference synthetic output"
+      - "unlearning tabular diffusion models synthetic data generation paper 2026 arXiv"
     scholar_check: not done
