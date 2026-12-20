@@ -183,6 +183,11 @@ session per run (one trace per graph invocation: start, after Gate 1, after Gate
 - Retrieval: target-aware queries for all sources, full text for external papers, and an
   evaluation of rerank / chunk diversity at larger scale.
 - A larger benchmark and LLM-graded report faithfulness calibrated against human labels.
+- Expose the planner as MCP tools, so other agents and clients can call it.
+- One chat entry point for questions and ideas: combine this planner with the earlier
+  [MLsec Research Assistant](https://github.com/chris-t-ian/MLsec-Research-Assistant).
+  Questions about existing work go to the RAG assistant, new research ideas go to the
+  planner agent.
 
 ## Documentation
 

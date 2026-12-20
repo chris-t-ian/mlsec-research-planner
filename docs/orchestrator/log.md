@@ -815,3 +815,12 @@
 
 ## 2026-12-20 UI: welcome message
 - Chris: shorter welcome with a title. 64fcbfa: "### Machine Learning Privacy and Security Research Planner" + short description (verdict list dropped, stays in chainlit.md). "Assistant" blocked by the wording guard (old name); Chris: keep "Planner". Checked in the browser (live mode); tests 2687 passed.
+
+## 2026-12-20 Wrap-up
+- Chris: wrap up. README Future work: two roadmap items added (planner as MCP tools; one chat entry point that routes
+  questions about existing work to the MLsec Research Assistant RAG and new ideas to the planner).
+- State check on main: all stream branches (a, b, c, d, e1, e2, tracing) fully merged, their worktrees clean;
+  only critic-overclaim-v1.x has unmerged commits (v1.1-v1.3, rejected, kept by Chris's choice). main not ahead of origin/main
+  before this commit. Tests: 2687 passed, 3 skipped.
+- Left for Chris (Chris-only or denied to Claude Code): push, remove worktrees and branches, runs/ -shm/-wal files,
+  empty src/mlsec_planner/export/ (only __pycache__), handoff update, walkthrough.
