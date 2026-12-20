@@ -57,10 +57,10 @@ from mlsec_planner.tracing import make_run_tracer
 logger = logging.getLogger("app.planner")
 
 WELCOME = (
-    "Describe an ML security research idea. I map prior work, give a quote-backed verdict "
-    "(already done, partially done, or no prior work found among N papers judged) and design "
-    "an experiment plan. You confirm the research plan before the search and review the "
-    "experiment plan before it is final. Nothing is executed."
+    "### Machine Learning Privacy and Security Research Planner\n\n"
+    "Describe a research idea. I map prior work, give a quote-backed verdict and design an "
+    "experiment plan. You confirm the plan before the search and review the experiment plan "
+    "before it is final. Nothing is executed."
 )
 INVALID_IDEA = "Please enter your research idea as text."
 
