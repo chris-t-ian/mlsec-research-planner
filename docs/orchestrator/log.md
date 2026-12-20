@@ -824,3 +824,4 @@
   before this commit. Tests: 2687 passed, 3 skipped.
 - Left for Chris (Chris-only or denied to Claude Code): push, remove worktrees and branches, runs/ -shm/-wal files,
   empty src/mlsec_planner/export/ (only __pycache__), handoff update, walkthrough.
+- Chris: "update handoff.md" -> docs/handoff.md section 14 (Dec 19 to 20, wrap-up) added; header points to it. File is gitignored (local only).
