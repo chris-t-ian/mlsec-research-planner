@@ -185,3 +185,47 @@ def test_the_panel_props_carry_the_diagrams_json_safe_and_deterministic() -> Non
     dev = experiment_section(card, developer=True)
     assert any(n.tag and n.tag.text == "warn · N3" for n in dev.diagrams[0].nodes)
     assert experiment_section(build_card(prose_request())).diagrams == ()
+
+
+def test_column_layout_arrows_tags_labels_and_bands_do_not_collide() -> None:
+    """Forward arrows run down the centre; tags sit inside their box; each edge label has its own
+    row in the gap above its target, clear of boxes, band borders and band titles; unconnected
+    nodes (the run grid) come last."""
+    from diagram_model import BAND_CHARS, SPINE_X
+
+    for card in _cards():
+        for view in card_diagrams(card, _clean)[0]:
+            boxes = {n.id: n for n in view.nodes}
+            for n in view.nodes:
+                if n.tag:
+                    assert n.x < n.tag.x and n.tag.x + n.tag.w < n.x + n.w
+                    assert n.y < n.tag.y and n.tag.y + n.tag.h < min(t.y for t in n.lines)
+            rows = []
+            for e in view.edges:
+                nums = [int(x) for x in re.findall(r"-?\d+", e.d)]
+                if len(nums) == 4:  # forward: a vertical line at the centre
+                    assert nums[0] == nums[2] == SPINE_X
+                if e.label:
+                    dst = boxes[e.dst]
+                    assert e.ly < dst.y and all(
+                        not (n.y - 4 <= e.ly <= n.y + n.h + 4) for n in view.nodes
+                    )
+                    for b in view.bands:
+                        assert abs(e.ly - b.y) > 4 and abs(e.ly - (b.y + b.h)) > 4
+                        assert not (b.y <= e.ly <= b.lines[-1].y + 4)
+                    rows.append(e.ly)
+            assert len(rows) == len(set(rows))  # one row per label
+            for b in view.bands:
+                assert b.lines and all(len(t.t) <= BAND_CHARS for t in b.lines)
+            if view.kind == "pipeline":
+                assert max(view.nodes, key=lambda n: n.y).id == "runs"
+
+
+def test_threat_model_shows_the_flow_into_the_membership_score() -> None:
+    view = card_diagrams(_cards()[0], _clean)[0][1]
+    assert {(e.src, e.dst) for e in view.edges} == {
+        ("train", "generator"),
+        ("generator", "synthetic"),
+        ("synthetic", "score"),
+        ("reference", "score"),
+    }

@@ -825,3 +825,18 @@
 - Left for Chris (Chris-only or denied to Claude Code): push, remove worktrees and branches, runs/ -shm/-wal files,
   empty src/mlsec_planner/export/ (only __pycache__), handoff update, walkthrough.
 - Chris: "update handoff.md" -> docs/handoff.md section 14 (Dec 19 to 20, wrap-up) added; header points to it. File is gitignored (local only).
+
+## 2026-12-20 Post-freeze UI fixes (Chris asked)
+- Setup pause (5 to 10 s after sending an idea): measured, no LLM call. Opening Chroma + BM25 0.8 s (2.3 s first run);
+  the local KB warm-up (205314f) reloads bge-small for every run, 4.5 s (18.8 s on the first run incl. torch import).
+  Chris chose a status line: "Loading the paper index", sent by wiring_factory before the index loads; the first step
+  replaces it. A setup error after it now closes the card as an error, not "stopped by you". Model reuse across runs:
+  after submission.
+- Diagrams (panel column layout): forward arrows down the centre, tags inside their box, each edge label on its own
+  row above its target (no overlap with band borders or titles), band titles wrapped left of the arrow, unconnected
+  nodes (run grid) last. Threat sketch: three unlabeled arrows added (T -> generator, S -> score, R -> score); no new
+  wording; test_threat_model_wording_is_spec_text now pins the four edges.
+- Parameters: a table with columns Parameter / Value / Allowed / Why (check badge under the name), flex rows with
+  relative widths so the panel still never scrolls sideways (the no-table/no-grid guard is unchanged). Technical
+  details keep stacked rows.
+- Tests 2693 passed. Not checked in the browser by Claude Code (no browser here): Chris to click through.

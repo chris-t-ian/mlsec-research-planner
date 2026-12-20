@@ -139,7 +139,12 @@ def test_threat_model_wording_is_spec_text() -> None:
     assert sorted(line for n in spec.nodes for line in n.lines) == sorted(
         ["Training data T", "Generator", "Synthetic S", "Reference R", "Membership score"]
     )
-    assert [e.label for e in spec.edges] == ["released"]
+    assert [(e.src, e.dst, e.label) for e in spec.edges] == [
+        ("train", "generator", None),
+        ("generator", "synthetic", "released"),
+        ("synthetic", "score", None),
+        ("reference", "score", None),
+    ]
     assert spec.labels[0].text == THREAT_NOT_ACCESSIBLE
     assert THREAT_NOT_ACCESSIBLE == (
         "Not accessible to the attacker: training records, model weights, queries to the generator."

@@ -208,18 +208,53 @@ function Row({ label, value, allowed, why, check }) {
   )
 }
 
+// Parameters as a table with columns (Parameter, Value, Allowed, Why) built from flex rows with
+// relative widths: the cells wrap, so the panel never scrolls sideways.
 function ParamRows({ rows, withRange }) {
   return (
-    <div className="rp-rows">
+    <div className="rp-params" role="table">
+      <div className="rp-prow rp-phead" role="row">
+        <div className="rp-pcell rp-pname" role="columnheader">
+          Parameter
+        </div>
+        <div className="rp-pcell rp-pvalue" role="columnheader">
+          Value
+        </div>
+        {withRange ? (
+          <div className="rp-pcell rp-prange" role="columnheader">
+            Allowed
+          </div>
+        ) : null}
+        {withRange ? (
+          <div className="rp-pcell rp-pwhy" role="columnheader">
+            Why
+          </div>
+        ) : null}
+      </div>
       {(rows || []).map((r, i) => (
-        <Row
-          key={i}
-          label={r.label}
-          value={r.value}
-          allowed={withRange ? r.range : null}
-          why={withRange ? r.why : null}
-          check={withRange ? r.check : null}
-        />
+        <div key={i} className="rp-prow" role="row">
+          <div className="rp-pcell rp-pname" role="cell">
+            <div className="rp-row-label">{r.label}</div>
+            {withRange && r.check ? (
+              <div className="rp-row-badge">
+                <Badge variant="outline">{r.check}</Badge>
+              </div>
+            ) : null}
+          </div>
+          <div className="rp-pcell rp-pvalue" role="cell">
+            {r.value}
+          </div>
+          {withRange ? (
+            <div className="rp-pcell rp-prange rp-muted" role="cell">
+              {r.range}
+            </div>
+          ) : null}
+          {withRange ? (
+            <div className="rp-pcell rp-pwhy rp-muted" role="cell">
+              {r.why}
+            </div>
+          ) : null}
+        </div>
       ))}
     </div>
   )
@@ -271,9 +306,17 @@ function Diagram({ d }) {
           {(d.bands || []).map((b) => (
             <g key={b.id}>
               <rect className="rp-svg-band" x={b.x} y={b.y} width={b.w} height={b.h} rx="6" />
-              <text className="rp-svg-muted-text" x={b.tx} y={b.ty}>
-                {b.label}
-              </text>
+              {b.lines && b.lines.length > 0 ? (
+                b.lines.map((l, j) => (
+                  <text key={j} className="rp-svg-muted-text" x={l.x} y={l.y}>
+                    {l.t}
+                  </text>
+                ))
+              ) : (
+                <text className="rp-svg-muted-text" x={b.tx} y={b.ty}>
+                  {b.label}
+                </text>
+              )}
             </g>
           ))}
           {(d.edges || []).map((e, i) => (

@@ -256,3 +256,10 @@ def test_the_diagram_scrolls_inside_its_own_box_with_theme_colours() -> None:
             assert "var(--" in value or value.strip() == "none", (selector, value)
         assert not re.search(r"#[0-9a-fA-F]{3,8}\b|rgb\(", body), selector
     assert "url(" not in (ROOT / "public" / "custom.css").read_text()
+
+
+def test_parameters_are_a_table_with_column_headers_that_wraps_in_the_panel() -> None:
+    text, rules = JSX.read_text(), _css_rules()
+    for part in ('role="table"', 'role="columnheader"', "Parameter", "Allowed", "Why"):
+        assert part in text
+    assert "min-width: 0" in rules[".rp-pcell"] and "overflow-wrap: anywhere" in rules[".rp-pcell"]

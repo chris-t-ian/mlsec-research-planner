@@ -285,6 +285,15 @@ class ProgressSink:
             self._send(self._layer.close(key, view.lines, error=view.failed))
             self._status_after(parent)
 
+    def preparing(self, text: str) -> None:
+        """The status while the run's tools are built, before the first step (any thread), so
+        the chat shows activity at once. The first step's activity text replaces it."""
+        if self._closed:
+            return
+        with self._send_lock:
+            self._status_text, self._status_state = text, RUNNING_STATE
+            self._status_after(None)
+
     def token(self, text: str) -> None:
         pass
 

@@ -224,7 +224,12 @@ def threat_spec(card: ExperimentCard) -> DiagramSpec | None:
         width=CANVAS_W,
         height=CANVAS_H,
         nodes=tuple(nodes_list),
-        edges=(_edge(nodes, "generator", "right", "synthetic", "left", "released"),),
+        edges=(
+            _edge(nodes, "train", "right", "generator", "left", None),
+            _edge(nodes, "generator", "right", "synthetic", "left", "released"),
+            _edge(nodes, "synthetic", "right", "score", "left", None),
+            _edge(nodes, "reference", "right", "score", "left", None),
+        ),
         bands=(
             Band(id="holder", x=0, y=0, w=456, h=288, label="Data holder"),
             Band(

@@ -396,3 +396,40 @@ def test_suspend_runs_before_then_shows_waiting_below_it() -> None:
 
     run_inline(sink.suspend(failing))  # contained: the gate must still be asked
     assert log.status[-1][1] == "waiting"
+
+
+# ------------------------------------------------------------------ preparing (setup status)
+
+
+def test_preparing_shows_a_running_status_at_once_and_the_first_step_replaces_it() -> None:
+    from progress_model import PREPARING
+
+    sink, log = milestone_sink()
+    sink.preparing(PREPARING)
+    assert log.status[-1][:2] == (PREPARING, "running")
+    sink.step_started("planner", "Planner", None)
+    assert log.status[-1][0] == "Planning the research" and log.status[-1][1] == "running"
+
+
+def test_preparing_after_close_all_does_nothing() -> None:
+    sink, log = milestone_sink()
+    run_inline(sink.close_all())
+    before = list(log.status)
+    sink.preparing("Loading the paper index")
+    assert log.status == before
+
+
+def test_wiring_factory_shows_the_setup_status_before_loading_the_index(monkeypatch) -> None:
+    import planner_chat as chat
+    from progress_model import PREPARING
+
+    order: list[str] = []
+
+    class Sink:
+        def preparing(self, text: str) -> None:
+            order.append(text)
+
+    monkeypatch.setattr(chat.RetrievalDeps, "from_settings", lambda s: order.append("index"))
+    monkeypatch.setattr(chat, "build_graph_deps", lambda *a, **k: order.append("deps") or "w")
+    assert chat.wiring_factory("s", "p", Sink()) == "w"  # type: ignore[arg-type]
+    assert order == [PREPARING, "index", "deps"]

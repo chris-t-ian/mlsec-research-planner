@@ -35,6 +35,7 @@ from placement import detach_from_run_step
 from planner_run import new_run_id, run_planner
 from progress_card import EndKind, GateKind, end_kind_for
 from progress_cards import SHOW_PANEL_ACTION, SHOW_PANEL_LABEL, CardController
+from progress_model import PREPARING
 from progress_render import ChainlitLayer, ChainlitStatus, ProgressSink, QuietLayer
 from run_end import RUN_FAILED, SETUP_ERROR, run_end_markdown
 from shown import card_texts, gate1_texts
@@ -160,6 +161,12 @@ def wiring_factory(
     sink: EventSink,
     staged: RunReplayStore | None = None,
 ) -> Wiring:
+    """The run's tools. Loading the paper index and the embedding model takes seconds (about 5 s
+    on the dev Mac, longer on the first run), so a sink that has a setup status (ProgressSink)
+    shows one first."""
+    preparing = getattr(sink, "preparing", None)
+    if callable(preparing):
+        preparing(PREPARING)
     retrieval = RetrievalDeps.from_settings(settings)
     return build_graph_deps(settings, sink, path, retrieval, replay_store=staged)
 
@@ -355,7 +362,8 @@ async def handle_idea(idea: str) -> None:
     finally:
         sink.completed = state is not None and state.get("status") == RunStatus.COMPLETED
         if cards is not None:
-            cards.set_end(_card_end(state, failure, timeout["hit"], sink))
+            ended = StopReason.ERROR if setup_failed and failure is None else failure
+            cards.set_end(_card_end(state, ended, timeout["hit"], sink))
         await sink.close_all()
         if staged is not None and recording:  # replay mode never commits
             # Also reached on error, stop and cancellation (state is None then): discard.

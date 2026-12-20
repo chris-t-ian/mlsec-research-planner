@@ -372,3 +372,39 @@ a.element-link:focus-visible {
   stroke: hsl(var(--muted-foreground));
   stroke-dasharray: 2 3;
 }
+
+/* Parameter table (Workspace.jsx ParamRows): flex rows with relative column widths; cells wrap,
+   so the table always fits the panel width. */
+.rp-params {
+  margin: 0.25rem 0 0.75rem;
+  border-top: 1px solid hsl(var(--border));
+}
+.rp-prow {
+  display: flex;
+  gap: 0.5rem;
+  align-items: flex-start;
+  padding: 0.4rem 0;
+  border-bottom: 1px solid hsl(var(--border));
+}
+.rp-phead {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: hsl(var(--muted-foreground));
+}
+.rp-pcell {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.rp-pname {
+  flex-grow: 3;
+}
+.rp-pvalue {
+  flex-grow: 2;
+}
+.rp-prange {
+  flex-grow: 2;
+}
+.rp-pwhy {
+  flex-grow: 3;
+}

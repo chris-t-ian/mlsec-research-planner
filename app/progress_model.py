@@ -260,6 +260,9 @@ _ACTIVITY = {
     "writer": "Writing the report",
 }
 GATE_DECIDED = "Applying your decision"
+# shown from the moment an idea is sent until the planner step starts (building the run's
+# tools: paper index, embedding model, source clients; ~5 s on the dev Mac, longer on the first run)
+PREPARING = "Loading the paper index"
 
 
 def activity_text(

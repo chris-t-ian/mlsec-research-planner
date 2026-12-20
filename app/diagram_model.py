@@ -1,9 +1,10 @@
 """SVG view model of the experiment diagrams (pure: imports neither chainlit nor plotly).
 
 Built only from a typed ``DiagramSpec`` (card_diagram): the same nodes, edges, bands, tags and
-labels, laid out again for the narrow panel: one column, top to bottom, in spec order, view box
-``VIEW_W`` wide so the drawing is never wider than its box (vertical scrolling only). Forward
-neighbours are joined by a straight arrow, every other edge runs in a lane at the right. Long
+labels, laid out again for the narrow panel: one column, top to bottom, in spec order (unconnected
+nodes last), view box ``VIEW_W`` wide so the drawing is never wider than its box (vertical
+scrolling only). Forward neighbours are joined by a straight arrow down the centre, every other
+edge runs in a lane at the right. Long
 text is wrapped here (bounded). All wording is the spec's (typed config values and static
 strings); every string passes the ``clean`` function the caller injects (panel_text). No
 colours here: the JSX picks rp- classes by status.
@@ -14,7 +15,7 @@ from __future__ import annotations
 import math
 from collections.abc import Callable
 
-from card_diagram import THREAT_NO_SKETCH, DiagramSpec, Node, pipeline_spec, threat_spec
+from card_diagram import THREAT_NO_SKETCH, DiagramSpec, Edge, Node, pipeline_spec, threat_spec
 from card_model import ExperimentCard
 from pydantic import BaseModel, ConfigDict
 
@@ -32,7 +33,7 @@ NODE_X = 10
 NODE_W = 330
 NODE_CHARS = int((NODE_W - 16) / CHAR_W)
 LABEL_CHARS = 58
-ARROW_X = NODE_X + NODE_W - 24
+SPINE_X = NODE_X + NODE_W // 2  # forward arrows and node text run down the centre
 LANE_X = 352
 LANE_STEP = 12
 LANES = 5
@@ -41,6 +42,12 @@ TAG_H = 20
 BAND_HEAD = 22
 HEAD_LEN = 9
 HEAD_HALF = 4
+NODE_PAD = 8
+GAP_PAD = 10  # space between a box (or band border) and the first label row or the next box
+LABEL_ROW = 14
+BAND_PAD = 8
+BAND_LINE = 15
+BAND_CHARS = int((SPINE_X - 8 - NODE_X) / CHAR_W)  # band titles stay left of the centre arrow
 TRUNCATED_NOTE = "Diagram truncated: some nodes or edges are not shown."
 TITLES = {"pipeline": "Pipeline", "threat": "Threat model"}
 
@@ -96,6 +103,7 @@ class BandView(_Frozen):
     w: int
     h: int
     label: str
+    lines: tuple[TextView, ...] = ()  # the title, wrapped left of the centre arrow
     tx: int
     ty: int
 
@@ -158,9 +166,22 @@ def _path(points: list[tuple[int, int]]) -> str:
     return "M" + " L".join(f"{x} {y}" for x, y in points)
 
 
+def _column_order(n: int, edges: list[tuple[int, int]]) -> list[int]:
+    """Spec order, except that nodes without any edge go to the end (they are not part of the
+    flow, e.g. the run grid), so no unconnected box sits between connected ones."""
+    linked = {i for e in edges for i in e}
+    return [i for i in range(n) if i in linked] + [i for i in range(n) if i not in linked]
+
+
 def diagram_view(spec: DiagramSpec, clean: Clean) -> DiagramView:
     """Typed spec -> drawing data. Nodes, edges, bands and labels are capped; an edge whose
-    node is not shown is dropped. Either cut gives the one fixed truncation note."""
+    node is not shown is dropped. Either cut gives the one fixed truncation note.
+
+    Layout: one column. An edge to the next box in the column is a straight arrow down the
+    centre (``SPINE_X``); every other edge runs in a lane at the right and enters its target
+    from the right. Edge labels sit in the gap above their target, one row each (forward label
+    right of the arrow, lane labels right-aligned at the box edge), so no label touches a box,
+    a band border or another label. Status tags sit inside their box (top left)."""
     nodes = spec.nodes[:MAX_NODES]
     index = {n.id: i for i, n in enumerate(nodes)}
     edges = [e for e in spec.edges if e.src in index and e.dst in index][:MAX_EDGES]
@@ -179,65 +200,76 @@ def diagram_view(spec: DiagramSpec, clean: Clean) -> DiagramView:
                 return j
         return None
 
-    labelled: dict[int, int] = {}
-    for e in edges:
-        if e.label is not None:
-            labelled[index[e.src]] = labelled.get(index[e.src], 0) + 1
+    order = _column_order(len(nodes), [(index[e.src], index[e.dst]) for e in edges])
+    pos = {i: k for k, i in enumerate(order)}  # spec index -> row in the column
 
-    node_views: list[NodeView] = []
+    def forward(e: Edge) -> bool:
+        return pos[index[e.dst]] == pos[index[e.src]] + 1
+
+    # label rows in the gap above each node: the forward label first, then lane labels
+    rows_above: dict[int, list[int]] = {}
+    for k, e in enumerate(edges):
+        if e.label is not None:
+            rows_above.setdefault(index[e.dst], []).append(k)
+    for ks in rows_above.values():
+        ks.sort(key=lambda k: not forward(edges[k]))
+    label_y: dict[int, int] = {}
+
+    band_titles = [wrap(clean(b.label, CAP_LINE), BAND_CHARS, 3) for b in bands]
+    views: dict[int, NodeView] = {}
     band_rows: dict[int, list[int]] = {}  # band index -> [top, bottom]
-    gaps: list[int] = []  # y of the bottom of each node
-    tops: list[int] = []  # y where an arrow into the node ends (tag or node top)
     y = 8
     prev_band: int | None = None
-    for i, n in enumerate(nodes):
+    for k, i in enumerate(order):
+        n = nodes[i]
         b = band_of(n)
+        if k > 0 or rows_above.get(i):
+            y += GAP_PAD + (6 if prev_band is not None and b != prev_band else 0)
+            for r, ek in enumerate(rows_above.get(i, [])):
+                label_y[ek] = y + 11 + LABEL_ROW * r
+            y += LABEL_ROW * len(rows_above.get(i, [])) + GAP_PAD
         if b is not None and b != prev_band:
             band_rows[b] = [y, y]
-            y += BAND_HEAD
+            y += BAND_PAD + BAND_LINE * len(band_titles[b])
         prev_band = b
         tag = None
-        top = y
+        text_top = y + NODE_PAD
         if n.tag is not None:
             text = clean(n.tag.text, CAP_TAG)
             tag = TagView(
                 status=n.tag.status,
                 text=text,
-                x=NODE_X,
-                y=y,
+                x=NODE_X + 6,
+                y=y + 6,
                 w=len(text) * TAG_CHAR_W + 12,
                 h=TAG_H,
-                tx=NODE_X + 6,
-                ty=y + 14,
+                tx=NODE_X + 12,
+                ty=y + 6 + 14,
             )
-            y += TAG_H + 4
+            text_top = y + 6 + TAG_H + 4
         raw = [clean(t, CAP_LINE) for t in n.lines]
         wrapped: list[str] = []
         for t in raw:
             wrapped.extend(wrap(t, NODE_CHARS, 2))
         wrapped = wrapped[:MAX_LINES]
-        h = LINE_H * max(len(wrapped), 1) + 16
-        node_views.append(
-            NodeView(
-                id=clean(n.id, CAP_LINE),
-                x=NODE_X,
-                y=y,
-                w=NODE_W,
-                h=h,
-                lines=tuple(
-                    TextView(t=t, x=NODE_X + NODE_W // 2, y=y + 8 + LINE_H * (k + 1) - 4)
-                    for k, t in enumerate(wrapped)
-                ),
-                tag=tag,
-            )
+        h = text_top - y + LINE_H * max(len(wrapped), 1) + NODE_PAD
+        views[i] = NodeView(
+            id=clean(n.id, CAP_LINE),
+            x=NODE_X,
+            y=y,
+            w=NODE_W,
+            h=h,
+            lines=tuple(
+                TextView(t=t, x=SPINE_X, y=text_top + LINE_H * (r + 1) - 4)
+                for r, t in enumerate(wrapped)
+            ),
+            tag=tag,
         )
-        tops.append(top)
         y += h
-        gaps.append(y)
         if b is not None:
             band_rows[b][1] = y + 8
-        y += 22 + 14 * labelled.get(i, 0)
-    y += 4
+            y += 8
+    y += 12
     label_views: list[LabelView] = []
     for lb in labels:
         text = clean(lb.text, CAP_LINE * 2)
@@ -246,7 +278,7 @@ def diagram_view(spec: DiagramSpec, clean: Clean) -> DiagramView:
             LabelView(
                 text=text,
                 lines=tuple(
-                    TextView(t=t, x=NODE_X, y=y + 12 + LINE_H * k) for k, t in enumerate(rows)
+                    TextView(t=t, x=NODE_X, y=y + 12 + LINE_H * r) for r, t in enumerate(rows)
                 ),
             )
         )
@@ -254,37 +286,31 @@ def diagram_view(spec: DiagramSpec, clean: Clean) -> DiagramView:
 
     edge_views: list[EdgeView] = []
     lane = 0
-    used: dict[int, int] = {}
-    for e in edges:
-        s, d = index[e.src], index[e.dst]
+    for k, e in enumerate(edges):
+        s, d = views[index[e.src]], views[index[e.dst]]
         label = None if e.label is None else clean(e.label, CAP_LINE)
-        k = used.get(s, 0)
-        if label is not None:
-            used[s] = k + 1
-        ly = gaps[s] + 12 + 14 * k
-        if d == s + 1:
-            x1, y1, x2, y2 = ARROW_X, gaps[s], ARROW_X, tops[d]
-            pts = [(x1, y1), (x2, y2)]
-            head = _head(x1, y1, x2, y2)
+        if forward(e):
+            pts = [(SPINE_X, s.y + s.h), (SPINE_X, d.y)]
+            lx, anchor = SPINE_X + 8, "start"
         else:
-            lx = LANE_X + LANE_STEP * (lane % LANES)
+            x = LANE_X + LANE_STEP * (lane % LANES)
             lane += 1
             sx = NODE_X + NODE_W
-            sy = node_views[s].y + node_views[s].h // 2
-            ty = node_views[d].y + node_views[d].h // 2
-            if d == s:
-                ty = sy + 12
-            pts = [(sx, sy), (lx, sy), (lx, ty), (sx, ty)]
-            head = _head(lx, ty, sx, ty)
+            sy = s.y + s.h // 2
+            ty = d.y + d.h // 2 + (12 if d is s else 0)
+            pts = [(sx, sy), (x, sy), (x, ty), (sx, ty)]
+            lx, anchor = NODE_X + NODE_W - 4, "end"
+        (x1, y1), (x2, y2) = pts[-2], pts[-1]
         edge_views.append(
             EdgeView(
                 src=clean(e.src, CAP_LINE),
                 dst=clean(e.dst, CAP_LINE),
                 label=label,
                 d=_path(pts),
-                head=head,
-                lx=ARROW_X - 6,
-                ly=ly,
+                head=_head(x1, y1, x2, y2),
+                lx=lx,
+                ly=label_y.get(k, 0),
+                anchor=anchor,
             )
         )
 
@@ -293,7 +319,7 @@ def diagram_view(spec: DiagramSpec, clean: Clean) -> DiagramView:
         title=TITLES[spec.kind],
         width=VIEW_W,
         height=y + 8,
-        nodes=tuple(node_views),
+        nodes=tuple(views[i] for i in range(len(nodes))),
         edges=tuple(edge_views),
         bands=tuple(
             BandView(
@@ -303,6 +329,10 @@ def diagram_view(spec: DiagramSpec, clean: Clean) -> DiagramView:
                 w=VIEW_W - 4,
                 h=bottom - top,
                 label=clean(bands[j].label, CAP_LINE),
+                lines=tuple(
+                    TextView(t=t, x=NODE_X, y=top + 15 + BAND_LINE * r)
+                    for r, t in enumerate(band_titles[j])
+                ),
                 tx=NODE_X,
                 ty=top + 15,
             )
