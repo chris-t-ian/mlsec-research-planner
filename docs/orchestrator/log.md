@@ -809,3 +809,6 @@
 - Chris: "Update handoff" -> docs/handoff.md section 13 (Dec 17 to 18) added; header points to it. File is gitignored (local only).
 - Offline replay check on main 3f94257 (replay + demo mode, invalid API key): dev-01 completed, Gate 2, $0 over 24 calls; dev-03 completed, Gate 2, $0 over 18 calls; tracing off.
 - Reminder for Chris scheduled Dec 19 09:07 (session-only cron).
+
+## 2026-12-20 Langfuse check confirmed
+- Chris sees the smoke-test trace and the dev-01 session via direct links (cloud.langfuse.com, project "My Project"); not in the list views (likely a list filter). Accepted as fine.
