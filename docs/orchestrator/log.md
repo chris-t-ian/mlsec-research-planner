@@ -812,3 +812,6 @@
 
 ## 2026-12-20 Langfuse check confirmed
 - Chris sees the smoke-test trace and the dev-01 session via direct links (cloud.langfuse.com, project "My Project"); not in the list views (likely a list filter). Accepted as fine.
+
+## 2026-12-20 UI: welcome message
+- Chris: shorter welcome with a title. 64fcbfa: "### Machine Learning Privacy and Security Research Planner" + short description (verdict list dropped, stays in chainlit.md). "Assistant" blocked by the wording guard (old name); Chris: keep "Planner". Checked in the browser (live mode); tests 2687 passed.
