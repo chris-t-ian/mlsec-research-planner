@@ -133,6 +133,10 @@ class PanelController:
     def opened(self) -> bool:
         return self._opened
 
+    @property
+    def run_id(self) -> str:
+        return self._run_id
+
     # -- the states of spec section 8 (rows 2, 4, 8, 10, 12, 13, 14)
 
     async def start(self, idea: str) -> None:

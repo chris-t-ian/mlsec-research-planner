@@ -38,6 +38,7 @@ from progress_cards import SHOW_PANEL_ACTION, SHOW_PANEL_LABEL, CardController
 from progress_model import PREPARING
 from progress_render import ChainlitLayer, ChainlitStatus, ProgressSink, QuietLayer
 from run_end import RUN_FAILED, SETUP_ERROR, run_end_markdown
+from saved_workspace import save_workspace
 from shown import card_texts, gate1_texts
 
 from mlsec_planner.agent.planner.wiring import Wiring, build_graph_deps
@@ -132,6 +133,12 @@ async def show_panel() -> None:
 
 
 LAST_ACTION_KEY = "show_panel_message"
+
+
+async def save_panel(panel: PanelController) -> None:
+    """Keep a copy of the panel's current view in this chat, for the history view (see
+    ``saved_workspace``). Never raises."""
+    await save_workspace(panel.view, panel.run_id)
 
 
 async def send_with_panel_action(text: str) -> None:
@@ -241,6 +248,7 @@ async def handle_idea(idea: str) -> None:
         cite = citations.for_display((e.paper_id for e in view.evidence), gate1_texts(view))
         if panel is not None:
             await panel.gate1(view, cite)
+            await save_panel(panel)
 
         async def show() -> None:
             if view.verdict_label is not None:
@@ -275,6 +283,7 @@ async def handle_idea(idea: str) -> None:
         cite = citations.for_display((e.paper_id for e in card.evidence), card_texts(card))
         if panel is not None:
             await panel.gate2(card, request.assessment, cite)
+            await save_panel(panel)
         if cards is not None:
             cards.set_gate(GateKind.EXPERIMENT)
 
@@ -378,6 +387,8 @@ async def handle_idea(idea: str) -> None:
                 commit_failed = True
         if panel is not None:
             await end_panel(panel, state, failure, setup_failed, timeout["hit"], sink, tracker)
+            if not setup_failed:
+                await save_panel(panel)
     if state.get("assessment") is not None:  # the verdict milestone, if no earlier trigger said it
         await sink.say_verdict(verdict_head(state["assessment"].label))
     end = run_end_markdown(

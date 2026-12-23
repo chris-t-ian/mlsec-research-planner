@@ -17,7 +17,6 @@ import logging
 import uuid
 
 import chainlit as cl
-from chainlit.data.sql_alchemy import SQLAlchemyDataLayer
 from planner_chat import (
     DEVELOPER_KEY,
     SHOW_PANEL_ACTION,
@@ -27,6 +26,7 @@ from planner_chat import (
     show_panel,
     welcome,
 )
+from saved_workspace import PlannerDataLayer
 from starters import starters_for
 
 from mlsec_planner.auth import check_demo_credentials
@@ -57,9 +57,9 @@ def _error_id() -> str:
 
 
 @cl.data_layer
-def chat_data_layer() -> SQLAlchemyDataLayer:
+def chat_data_layer() -> PlannerDataLayer:
     path = init_db(get_settings().paths.resolve().chat_db)  # idempotent
-    return SQLAlchemyDataLayer(conninfo=sqlalchemy_url(path))
+    return PlannerDataLayer(conninfo=sqlalchemy_url(path))
 
 
 @cl.password_auth_callback
