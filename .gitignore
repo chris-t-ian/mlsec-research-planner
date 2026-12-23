@@ -35,3 +35,6 @@ runs/
 
 # Created by deepeval on import (eval dependency group)
 .deepeval/
+
+# Eval summaries with test-set labels stay local (Markdown tables are committed)
+docs/results/**/summary.json
